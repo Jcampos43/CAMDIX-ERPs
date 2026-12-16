@@ -17,6 +17,7 @@ const ConciliacionBancariaPage = lazy(() => import('./ConciliacionBancariaPage.j
 const FacturasProveedorPage = lazy(() => import('./FacturasProveedorPage.jsx').then((module) => ({ default: module.FacturasProveedorPage })));
 const DocumentoFinancieroVentaPage = lazy(() => import('./DocumentoFinancieroVentaPage.jsx').then((module) => ({ default: module.DocumentoFinancieroVentaPage })));
 const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
+const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -94,6 +95,7 @@ const MODULES = [
   { id: 'existencias', label: 'Existencias', icon: '▧', permission: 'inventario.ver', endpoint: '/inventario/existencias', key: 'existencias', columns: [
     ['almacen.nombre', 'Almacén'], ['producto.codigo', 'Código'], ['producto.nombre', 'Producto'], ['cantidad', 'Saldo'], ['costo_promedio', 'Costo promedio'],
   ] },
+  { id: 'niveles_stock', label: 'Niveles de stock', icon: '⇅', permission: 'inventario.ver' },
   { id: 'kardex', label: 'Kardex', icon: '↗', permission: 'inventario.ver' },
   { id: 'compras', label: 'Compras', icon: '⇩', permission: 'compras.ver', endpoint: '/compras', key: 'compras', createPermission: 'compras.crear', fields: [
     { name: 'numero', label: 'Número de orden', required: true }, { name: 'tercero_id', label: 'Proveedor', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/terceros?tipo=proveedor', optionsKey: 'terceros', optionLabel: 'razon_social', optionValue: 'id', selectedLabelPath: 'proveedor.razon_social' },
@@ -179,7 +181,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', kardex: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', niveles_stock: 'inventario', kardex: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
@@ -805,6 +807,8 @@ function App() {
             ? <CompanyProfilePage key={`${company.id}-perfil`} token={token} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'kardex'
               ? <KardexPage key={`${company.id}-kardex`} token={token} company={company} permissions={permisosVisibles} />
+            : activeModule?.id === 'niveles_stock'
+              ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
               ? <ReportsPage key={`${company.id}-reportes`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'antiguedad_saldos'

@@ -9,6 +9,7 @@ export const RUTAS_ERP = [
   { key: 'compras', page: 'compras', label: 'Órdenes y recepciones', group: 'compras', route: 'compras/ordenes-y-recepciones', icon: 'cart' },
   { key: 'facturas_proveedor', page: 'facturas_proveedor', label: 'Facturas de proveedores', group: 'compras', route: 'compras/facturas-de-proveedores', icon: 'receipt' },
   { key: 'existencias', page: 'existencias', label: 'Existencias', group: 'almacenes', route: 'almacenes/existencias', icon: 'boxes' },
+  { key: 'niveles_stock', page: 'niveles_stock', label: 'Niveles de stock', group: 'almacenes', route: 'almacenes/niveles-de-stock', icon: 'layers' },
   { key: 'kardex', page: 'kardex', label: 'Kardex', group: 'almacenes', route: 'almacenes/kardex', icon: 'layers' },
   { key: 'cuentas_por_cobrar', page: 'cuentas_por_cobrar', label: 'Cuentas por cobrar', group: 'tesoreria', route: 'tesoreria/cuentas-por-cobrar', icon: 'wallet' },
   { key: 'cuentas_por_pagar', page: 'cuentas_por_pagar', label: 'Cuentas por pagar', group: 'tesoreria', route: 'tesoreria/cuentas-por-pagar', icon: 'wallet' },

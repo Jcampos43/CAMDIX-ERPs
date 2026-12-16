@@ -4,9 +4,12 @@ Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código,
 
 ## Estado de control
 
+- Rama actual para el siguiente bloque: `feature/umbrales-inventario`; el bloque visual ya quedó integrado localmente desde `feature/reorganizacion-interfaz` en `b7d1268`. `v0.1.0-rc.1` conserva el commit candidato original.
+- La implementación de umbrales informativos tiene dos migraciones aditivas Pending. No se han ejecutado; antes de aplicarlas, confirmar destino y respaldo según `AGENTS.md`.
+
 - Candidata preservada: `v0.1.0-rc.1`, commit `0f58ca8`.
-- Rama de trabajo: `feature/reorganizacion-interfaz`, iniciada desde el mismo commit candidato.
-- Primer bloque cerrado: navegación modular, estados de suscripción fail-closed, accesibilidad del menú y E2E adaptadas; suite Playwright **178 aprobadas / 3 optativas omitidas** confirmada el 2026-12-16.
+- Rama del bloque visual: `feature/reorganizacion-interfaz`, iniciada desde el mismo commit candidato e integrada en `b7d1268`.
+- Primer bloque cerrado: navegación modular, estados de suscripción fail-closed, accesibilidad del menú y E2E adaptadas; suite Playwright completa **178 aprobadas / 3 optativas omitidas** confirmada el 2026-12-16.
 - Progreso base documentado: ERP 70% / MVP navegable 98%. Recalcular solo con evidencia de circuitos implementados y probados.
 - No se habilita emisión fiscal real; no se afirma conformidad tributaria ni contable.
 
@@ -14,7 +17,7 @@ Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código,
 
 | Orden | Fase | Dependencias | Criterio de aceptación |
 | --- | --- | --- | --- |
-| 1 | Navegación y regresiones de interfaz — implementada; validar corrida final | Registro actual de permisos, planes y pantallas | Grupos compactos, rutas anidadas, migas y pestañas; módulos vacíos/no implementados ocultos; portal global separado; responsive y teclado; Playwright conserva todos los escenarios existentes y cubre los cambios. |
+| 1 | Navegación y regresiones de interfaz — cerrada | Registro actual de permisos, planes y pantallas | Grupos compactos, rutas anidadas, migas y pestañas; módulos vacíos/no implementados ocultos; portal global separado; responsive y teclado; Playwright conserva todos los escenarios existentes y cubre los cambios. |
 | 2 | Brechas previas de interfaz — implementadas y cubiertas | Contratos de API y permisos existentes | Medios de pago se muestran con permisos aceptados por API; fechas usan límites del servidor; sucursales usan API y permisos empresariales. No repetir estos módulos sin una regresión nueva. |
 | 3 | Idempotencia financiera — verificada en implementación y pruebas existentes | Esquema de reversión ya migrado; contratos existentes | Claves ajenas en reversiones de cobros/pagos, movimientos y transferencias tienen pruebas específicas; conservar rollback y trazabilidad. No se encontró una brecha que justifique duplicar código o crear DDL. |
 | 4 | Cierre funcional de comercial, compras e inventario | Maestros, documentos y libro de inventario actuales | Matriz de flujos existente revisada; completar únicamente brechas verificadas en despachos, facturación parcial, devoluciones, recepciones, transferencias, ajustes y trazabilidad, con aislamiento y concurrencia probados. |
@@ -29,6 +32,14 @@ Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código,
 ## Bloque cerrado: reorganización de interfaz — 2026-12-16
 
 La navegación está implementada en `frontend/src/navegacion.js`, `NavegacionERP.jsx` y `navegacion.css`, y reutiliza la visibilidad efectiva existente de permisos y módulos del plan. No se crean accesos ficticios para contabilidad, fabricación, gestiones fiscales ni operaciones aún ausentes. Playwright cubre selección de módulos, rutas hash, colapso, pestañas, foco, teclado, panel móvil, respuesta 503 de suscripción y separación del portal. La suite final pasó **178 pruebas y omitió 3 integraciones optativas**; esas integraciones reales se ejecutaron aparte y pasaron 3/3 durante el cierre local registrado en `PROGRESO.md`. La aceptación manual con lector de pantalla sigue pendiente.
+
+## Umbrales informativos de inventario — 2026-12-16
+
+Se implementó configuración de cantidades mínimas/máximas por producto inventariable y almacén, con CRUD API protegido por `inventario.niveles.gestionar`, aislamiento mediante `empresa_actual`, lectura paginada del stock actual y estado de alerta derivado. La UI React se integró en Almacenes, usa selectores paginados y conserva los permisos y restricciones de solo lectura de la suscripción. Los límites no alteran el saldo ni bloquean operaciones.
+
+Migraciones nuevas: `2026_12_16_140000_create_inventario_niveles_stock_table.php` y `2026_12_16_141000_grant_inventario_niveles_permission.php`; ambas están Pending en `camdix_erp`. `migrate --pretend` mostró DDL MariaDB 10.4.32 válido con `DECIMAL(22,6) UNSIGNED`, clave única por empresa/almacén/producto y claves foráneas compuestas. No se ejecutó migración real. PHPUnit SQLite valida lógica e integridad relacional, no concurrencia real.
+
+Verificación: suite backend **393/393, 4.907 aserciones**; frontend unitarias **26/26**; Playwright dirigida **1/1** y completa **179 aprobadas / 3 optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados. Se estabilizó una prueba del dashboard usando una barrera compartida para todas las respuestas simultáneas. Siguiente tarea concreta: auditar el soporte real de lotes, series y vencimientos para delimitar una extensión segura sin alterar el kardex existente.
 
 ## Riesgos y bloqueos documentados
 

@@ -182,6 +182,11 @@ class Empresa extends Model
         return $this->hasMany(ExistenciaAlmacen::class, 'empresa_id');
     }
 
+    public function nivelesStockInventario(): HasMany
+    {
+        return $this->hasMany(NivelStockInventario::class, 'empresa_id');
+    }
+
     public function operacionesInventario(): HasMany
     {
         return $this->hasMany(OperacionInventario::class, 'empresa_id');

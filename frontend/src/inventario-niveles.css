@@ -1,0 +1,11 @@
+.inventory-levels-page{display:flex;flex-direction:column;gap:14px}
+.inventory-levels-form-card{padding:16px}
+.inventory-levels-form-heading h2{margin:0;font-size:15px;color:#243247}
+.inventory-levels-form-heading p{margin:5px 0 14px;color:var(--muted);font-size:10px}
+.inventory-levels-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.inventory-levels-form .form-field{min-width:0}
+.inventory-levels-form .selector-remoto{width:100%}
+.inventory-levels-form-actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px}
+.inventory-levels-error{grid-column:1/-1;margin:0;color:#a32e39;font-size:11px}
+.inventory-levels-page .badge-warning{background:#fff2d5;color:#815609}
+@media(max-width:700px){.inventory-levels-form{grid-template-columns:minmax(0,1fr)}.inventory-levels-form-actions{grid-column:auto}.inventory-levels-form-heading h2{font-size:14px}}

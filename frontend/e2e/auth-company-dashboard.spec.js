@@ -111,6 +111,9 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
   const controlFacturasProveedor = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlSaldosFavor = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlResumenOperativo = { empresaAPendiente: false, liberarEmpresaA: null };
+  let liberarResumenOperativoEmpresaA;
+  const esperaResumenOperativoEmpresaA = new Promise((resolve) => { liberarResumenOperativoEmpresaA = resolve; });
+  controlResumenOperativo.liberarEmpresaA = liberarResumenOperativoEmpresaA;
   const controlServiciosDashboard = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlProductosDespachados = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlReporteVentas = { fallarProximaConsulta: false, fallarResumenProximaConsulta: false, fallarVentasHastaReintentar: false, fallarResumenHastaReintentar: false };
@@ -977,10 +980,9 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
         return responder(503, { message: 'El resumen temporalmente no esta disponible.' });
       }
       const esSegundaEmpresa = empresaActiva?.id === segundaEmpresa.id;
-      if (demorarResumenOperativoEmpresaA && !esSegundaEmpresa && !controlResumenOperativo.empresaAPendiente) {
+      if (demorarResumenOperativoEmpresaA && !esSegundaEmpresa) {
         controlResumenOperativo.empresaAPendiente = true;
-        await new Promise((resolve) => { controlResumenOperativo.liberarEmpresaA = resolve; });
-        controlResumenOperativo.liberarEmpresaA = null;
+        await esperaResumenOperativoEmpresaA;
       }
       if (resumenOperativoPorEmpresa) {
         const moneda = esSegundaEmpresa ? 'USD' : 'PEN';
@@ -2531,6 +2533,64 @@ test('consulta, pagina, imprime y exporta el kardex del almacen y producto activ
   await expect(page.getByRole('button', { name: 'Exportar Kardex CSV', exact: true })).toBeHidden();
   await expect(page.getByText('REFERENCIA-2', { exact: true })).toBeVisible();
   await expect(page.getByText('REFERENCIA-1', { exact: true })).toHaveCount(0);
+});
+
+test('configura niveles de stock desde la empresa activa y no envía un identificador de empresa', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'productos.ver',
+  ]);
+  const solicitudes = [];
+  const nivel = {
+    id: 17,
+    almacen_id: 1,
+    almacen_codigo: 'PRI-01',
+    almacen_nombre: 'Almacén principal',
+    producto_id: 7,
+    producto_codigo: 'PROD-01',
+    producto_nombre: 'Producto demostrativo',
+    cantidad_actual: '3.000000',
+    cantidad_minima: '5.000000',
+    cantidad_maxima: null,
+    estado_nivel: 'bajo',
+  };
+  let existente = { ...nivel };
+  await page.route('**/api/inventario/niveles**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const solicitud = { path: url.pathname, method: request.method(), body: request.postDataJSON?.() ?? null };
+    solicitudes.push(solicitud);
+    api.solicitudes.push({ path: url.pathname, metodo: request.method(), autorizacion: request.headers().authorization, query: url.searchParams.toString() });
+    if (request.method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ niveles_stock: { data: existente ? [existente] : [], current_page: 1, last_page: 1, per_page: 25, total: existente ? 1 : 0 } }) });
+    }
+    if (request.method() === 'PUT') {
+      existente = { ...nivel, cantidad_minima: solicitud.body.cantidad_minima, cantidad_maxima: solicitud.body.cantidad_maxima };
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Niveles actualizados.', nivel_stock: existente }) });
+    }
+    if (request.method() === 'DELETE') {
+      existente = null;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: 'Configuración retirada.' }) });
+    }
+
+    return route.fulfill({ status: 405, contentType: 'application/json', body: JSON.stringify({ message: 'Método no permitido.' }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Niveles de stock');
+  await expect(page.getByRole('heading', { name: 'Niveles de stock', exact: true })).toBeVisible();
+  await expect(page.getByText('Bajo mínimo', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Editar', exact: true }).click();
+  await page.getByLabel('Cantidad mínima').fill('4.500000');
+  await page.getByLabel('Cantidad máxima').fill('12');
+  await page.getByRole('button', { name: 'Guardar niveles' }).click();
+  await expect(page.getByText('4.500000', { exact: true })).toBeVisible();
+  expect(solicitudes.some(({ method, body }) => method === 'PUT' && body?.cantidad_minima === '4.500000' && body?.cantidad_maxima === '12' && !Object.hasOwn(body, 'empresa_id'))).toBe(true);
+
+  page.once('dialog', (dialog) => dialog.accept());
+  await page.getByRole('button', { name: 'Retirar', exact: true }).click();
+  await expect(page.getByText('No hay niveles configurados', { exact: true })).toBeVisible();
+  expect(solicitudes.some(({ method, path }) => method === 'DELETE' && path === '/api/inventario/niveles/1/7')).toBe(true);
+  expect(api.solicitudes.filter(({ path }) => path === '/api/inventario/niveles').every(({ query }) => !query.includes('empresa_id'))).toBe(true);
 });
 
 test('permite reintentar la carga de almacenes y productos para consultar el kardex', async ({ page }) => {

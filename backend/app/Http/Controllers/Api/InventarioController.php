@@ -9,11 +9,14 @@ use App\Models\OperacionInventario;
 use App\Models\User;
 use App\Services\InventarioService;
 use App\Support\CsvSeguro;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InventarioController extends Controller
@@ -48,6 +51,150 @@ class InventarioController extends Controller
         }
 
         return response()->json(['existencias' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function nivelesStock(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['sometimes', 'integer', 'min:1'],
+            'producto_id' => ['sometimes', 'integer', 'min:1'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = DB::table('inventario_niveles_stock as ns')
+            ->join('almacenes as a', function ($join): void {
+                $join->on('a.empresa_id', '=', 'ns.empresa_id')
+                    ->on('a.id', '=', 'ns.almacen_id');
+            })
+            ->join('productos as p', function ($join): void {
+                $join->on('p.empresa_id', '=', 'ns.empresa_id')
+                    ->on('p.id', '=', 'ns.producto_id');
+            })
+            ->leftJoin('existencias_almacen as ea', function ($join): void {
+                $join->on('ea.empresa_id', '=', 'ns.empresa_id')
+                    ->on('ea.almacen_id', '=', 'ns.almacen_id')
+                    ->on('ea.producto_id', '=', 'ns.producto_id');
+            })
+            ->where('ns.empresa_id', $empresa->getKey())
+            ->whereNull('a.deleted_at')
+            ->whereNull('p.deleted_at')
+            ->select([
+                'ns.id', 'ns.almacen_id', 'a.codigo as almacen_codigo', 'a.nombre as almacen_nombre',
+                'ns.producto_id', 'p.codigo as producto_codigo', 'p.nombre as producto_nombre',
+                'ns.cantidad_minima', 'ns.cantidad_maxima',
+                DB::raw('COALESCE(ea.cantidad, 0) as cantidad_actual'),
+                DB::raw("CASE WHEN ns.cantidad_minima IS NOT NULL AND COALESCE(ea.cantidad, 0) < ns.cantidad_minima THEN 'bajo' WHEN ns.cantidad_maxima IS NOT NULL AND COALESCE(ea.cantidad, 0) > ns.cantidad_maxima THEN 'sobre' ELSE 'normal' END as estado_nivel"),
+            ])
+            ->orderBy('a.nombre')
+            ->orderBy('p.nombre')
+            ->orderBy('ns.id');
+
+        foreach (['almacen_id', 'producto_id'] as $filtro) {
+            if (isset($filtros[$filtro])) {
+                $consulta->where('ns.'.$filtro, $filtros[$filtro]);
+            }
+        }
+
+        $niveles = $consulta->paginate($filtros['por_pagina'] ?? 20);
+        $niveles->getCollection()->transform(function (object $nivel): object {
+            $nivel->cantidad_actual = (string) BigDecimal::of((string) $nivel->cantidad_actual)
+                ->toScale(6, RoundingMode::Unnecessary);
+
+            return $nivel;
+        });
+
+        return response()->json(['niveles_stock' => $niveles]);
+    }
+
+    public function guardarNivelStock(Request $request, string $almacen, string $producto): JsonResponse
+    {
+        $this->authorize('inventario.niveles.gestionar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'cantidad_minima' => ['present', 'nullable', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'cantidad_maxima' => ['present', 'nullable', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+        ]);
+
+        if ($datos['cantidad_minima'] === null && $datos['cantidad_maxima'] === null) {
+            throw ValidationException::withMessages([
+                'cantidad_minima' => 'Define un mínimo o un máximo; usa DELETE para retirar la configuración.',
+            ]);
+        }
+
+        if ($datos['cantidad_minima'] !== null && $datos['cantidad_maxima'] !== null
+            && BigDecimal::of((string) $datos['cantidad_minima'])->isGreaterThan((string) $datos['cantidad_maxima'])) {
+            throw ValidationException::withMessages([
+                'cantidad_maxima' => 'La cantidad máxima debe ser igual o superior a la mínima.',
+            ]);
+        }
+
+        $nivel = DB::transaction(function () use ($empresa, $almacen, $producto, $datos) {
+            $empresaBloqueada = Empresa::query()
+                ->whereKey($empresa->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $empresaBloqueada->almacenes()
+                ->whereKey($almacen)
+                ->where('activo', true)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $empresaBloqueada->productos()
+                ->whereKey($producto)
+                ->where('tipo', 'producto')
+                ->where('controla_existencias', true)
+                ->where('activo', true)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $nivel = $empresaBloqueada->nivelesStockInventario()
+                ->where('almacen_id', $almacen)
+                ->where('producto_id', $producto)
+                ->lockForUpdate()
+                ->first();
+
+            if ($nivel === null) {
+                $nivel = $empresaBloqueada->nivelesStockInventario()->create([
+                    'almacen_id' => $almacen,
+                    'producto_id' => $producto,
+                    'cantidad_minima' => $datos['cantidad_minima'],
+                    'cantidad_maxima' => $datos['cantidad_maxima'],
+                ]);
+            } else {
+                $nivel->fill([
+                    'cantidad_minima' => $datos['cantidad_minima'],
+                    'cantidad_maxima' => $datos['cantidad_maxima'],
+                ])->save();
+            }
+
+            return $nivel->load(['almacen', 'producto']);
+        });
+
+        return response()->json(['message' => 'Niveles de existencias guardados correctamente.', 'nivel_stock' => $nivel]);
+    }
+
+    public function eliminarNivelStock(Request $request, string $almacen, string $producto): JsonResponse
+    {
+        $this->authorize('inventario.niveles.gestionar');
+        $empresa = $this->empresaDelContexto($request);
+
+        DB::transaction(function () use ($empresa, $almacen, $producto): void {
+            $empresaBloqueada = Empresa::query()
+                ->whereKey($empresa->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $empresaBloqueada->nivelesStockInventario()
+                ->where('almacen_id', $almacen)
+                ->where('producto_id', $producto)
+                ->lockForUpdate()
+                ->firstOrFail()
+                ->delete();
+        });
+
+        return response()->json(['message' => 'Configuración de niveles de existencias retirada correctamente.']);
     }
 
     public function kardex(Request $request): JsonResponse

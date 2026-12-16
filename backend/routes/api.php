@@ -243,6 +243,11 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::delete('/almacenes/{almacen}', [AlmacenController::class, 'destroy']);
 
     Route::get('/inventario/existencias', [InventarioController::class, 'existencias']);
+    Route::get('/inventario/niveles', [InventarioController::class, 'nivelesStock']);
+    Route::put('/inventario/niveles/{almacen}/{producto}', [InventarioController::class, 'guardarNivelStock'])
+        ->whereNumber(['almacen', 'producto']);
+    Route::delete('/inventario/niveles/{almacen}/{producto}', [InventarioController::class, 'eliminarNivelStock'])
+        ->whereNumber(['almacen', 'producto']);
     Route::get('/inventario/kardex/exportar', [InventarioController::class, 'exportarKardex']);
     Route::get('/inventario/kardex', [InventarioController::class, 'kardex']);
     Route::post('/inventario/saldos-iniciales', [InventarioController::class, 'storeSaldoInicial']);
