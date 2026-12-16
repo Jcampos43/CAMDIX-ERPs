@@ -6,6 +6,7 @@ Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código,
 
 - Rama actual para el siguiente bloque: `feature/umbrales-inventario`; el bloque visual ya quedó integrado localmente desde `feature/reorganizacion-interfaz` en `b7d1268`. `v0.1.0-rc.1` conserva el commit candidato original.
 - La implementación de umbrales informativos tiene dos migraciones aditivas Pending. No se han ejecutado; antes de aplicarlas, confirmar destino y respaldo según `AGENTS.md`.
+- La auditoría confirmó que lotes, series y vencimientos no existen; su implementación espera la decisión funcional solicitada. Las fuentes SUNAT están parcialmente identificadas, pero falta confirmar el archivo/catálogo de unidad efectivamente vigente.
 
 - Candidata preservada: `v0.1.0-rc.1`, commit `0f58ca8`.
 - Rama del bloque visual: `feature/reorganizacion-interfaz`, iniciada desde el mismo commit candidato e integrada en `b7d1268`.
@@ -39,11 +40,12 @@ Se implementó configuración de cantidades mínimas/máximas por producto inven
 
 Migraciones nuevas: `2026_12_16_140000_create_inventario_niveles_stock_table.php` y `2026_12_16_141000_grant_inventario_niveles_permission.php`; ambas están Pending en `camdix_erp`. `migrate --pretend` mostró DDL MariaDB 10.4.32 válido con `DECIMAL(22,6) UNSIGNED`, clave única por empresa/almacén/producto y claves foráneas compuestas. No se ejecutó migración real. PHPUnit SQLite valida lógica e integridad relacional, no concurrencia real.
 
-Verificación: suite backend **393/393, 4.907 aserciones**; frontend unitarias **26/26**; Playwright dirigida **1/1** y completa **179 aprobadas / 3 optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados. Se estabilizó una prueba del dashboard usando una barrera compartida para todas las respuestas simultáneas. Siguiente tarea concreta: auditar el soporte real de lotes, series y vencimientos para delimitar una extensión segura sin alterar el kardex existente.
+Verificación: suite backend **393/393, 4.907 aserciones**; frontend unitarias **26/26**; Playwright dirigida **1/1** y completa **179 aprobadas / 3 optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados. Se estabilizó una prueba del dashboard usando una barrera compartida para todas las respuestas simultáneas. Siguiente tarea concreta: implementar lotes/series/vencimientos tras recibir la política funcional, o continuar la verificación documental del Catálogo 03 sin habilitar emisión fiscal.
 
 ## Riesgos y bloqueos documentados
 
-- El acceso a los artefactos técnicos oficiales SUNAT sigue sin verificarse; no inferir Catálogo 03 ni habilitar emisión fiscal.
+- Fuentes oficiales CPE revisadas el 2026-12-16: Anexo V accesible identifica Catálogo 03 con UN/ECE Rec. 20 Rev. 4; falta confirmar la lista/versionado actualmente aceptado por el validador. La RS 000143-2026 mueve a 2027-01-01/2027-04-01 fechas específicas de la RS 000048; evaluar su alcance, sin habilitar emisión.
+- Lotes/series/vencimientos no existen en el kardex actual; primero debe acordarse la política de asignación, vencidos y costo, luego diseñar DDL aditivo que vincule recepciones, despachos y devoluciones.
 - La aceptación manual con NVDA/lector equivalente sigue pendiente.
 - La recuperación de empresas sin administrador válido requiere flujo independiente autorizado.
 - Seguridad, TLS, secretos, monitoreo, RPO/RTO y restauración cifrada de producción requieren validación del entorno y responsables; no desplegar desde esta tarea.
