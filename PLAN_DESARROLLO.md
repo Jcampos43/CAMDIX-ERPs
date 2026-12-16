@@ -5,7 +5,7 @@ Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código,
 ## Estado de control
 
 - Rama actual para el siguiente bloque: `feature/umbrales-inventario`; el bloque visual ya quedó integrado localmente desde `feature/reorganizacion-interfaz` en `b7d1268`. `v0.1.0-rc.1` conserva el commit candidato original.
-- La implementación de umbrales informativos tiene dos migraciones aditivas: `Ran` solo en la demo ficticia `camdix_erp_demo_20261216_d4388109`, después de respaldo y restauración verificados; continúan `Pending` en `camdix_erp` y la copia de verificación. No se migró la base principal.
+- La implementación de umbrales informativos tiene dos migraciones aditivas: `Ran` solo en la demo ficticia `camdix_erp_demo_20261216_d4388109`, después de respaldo y restauración verificados; continúan `Pending` en `camdix_erp`, el esquema de concurrencia y la copia de verificación. No se migró la base principal ni el esquema de concurrencia.
 - La auditoría confirmó que lotes, series y vencimientos no existen; su implementación espera la decisión funcional solicitada. Las fuentes SUNAT están parcialmente identificadas, pero falta confirmar el archivo/catálogo de unidad efectivamente vigente.
 
 - Candidata preservada: `v0.1.0-rc.1`, commit `0f58ca8`.
@@ -38,7 +38,7 @@ La navegación está implementada en `frontend/src/navegacion.js`, `NavegacionER
 
 Se implementó configuración de cantidades mínimas/máximas por producto inventariable y almacén, con CRUD API protegido por `inventario.niveles.gestionar`, aislamiento mediante `empresa_actual`, lectura paginada del stock actual y estado de alerta derivado. La UI React se integró en Almacenes, usa selectores paginados y conserva los permisos y restricciones de solo lectura de la suscripción. Los límites no alteran el saldo ni bloquean operaciones.
 
-Migraciones nuevas: `2026_12_16_140000_create_inventario_niveles_stock_table.php` y `2026_12_16_141000_grant_inventario_niveles_permission.php`. Se ejecutaron solo en la demo ficticia `camdix_erp_demo_20261216_d4388109`, tras respaldo y restauración verificados, y sus constraints e índices se comprobaron en MariaDB 10.4.32. Siguen Pending en `camdix_erp` y en el esquema aislado de restauración. PHPUnit SQLite valida lógica e integridad relacional, no concurrencia real.
+Migraciones nuevas: `2026_12_16_140000_create_inventario_niveles_stock_table.php` y `2026_12_16_141000_grant_inventario_niveles_permission.php`. Se ejecutaron solo en la demo ficticia `camdix_erp_demo_20261216_d4388109`, tras respaldo y restauración verificados, y sus constraints e índices se comprobaron en MariaDB 10.4.32. Siguen Pending en `camdix_erp`, el esquema de concurrencia y el de restauración. PHPUnit SQLite valida lógica e integridad relacional, no concurrencia real.
 
 Verificación: suite backend **393/393, 4.907 aserciones**; frontend unitarias **26/26**; Playwright dirigida **1/1** y completa **179 aprobadas / 3 optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados. Se estabilizó una prueba del dashboard usando una barrera compartida para todas las respuestas simultáneas. Siguiente tarea concreta: implementar lotes/series/vencimientos tras recibir la política funcional, o continuar la verificación documental del Catálogo 03 sin habilitar emisión fiscal.
 
