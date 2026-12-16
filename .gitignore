@@ -55,3 +55,14 @@ coverage/
 .DS_Store
 Thumbs.db
 Desktop.ini
+# Respaldos y bases locales; nunca versionar datos exportados
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+/backups/
+**/backups/
