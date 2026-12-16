@@ -1,0 +1,648 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Almacen;
+use App\Models\Empresa;
+use App\Models\MovimientoInventario;
+use App\Models\Producto;
+use App\Models\UnidadMedida;
+use App\Models\User;
+use App\Services\ProvisionarAdministradorInicialService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use LogicException;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class InventarioApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private PermissionRegistrar $registrar;
+
+    private int $documento = 93100000000;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->registrar = app(PermissionRegistrar::class);
+        $this->registrar->setPermissionsTeamId(null);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->registrar->setPermissionsTeamId(null);
+
+        parent::tearDown();
+    }
+
+    public function test_promedio_ponderado_movil_kardex_salida_y_prohibicion_de_stock_negativo(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'CENTRAL');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10.0000',
+            'costo_unitario' => '2.0000000000',
+            'referencia' => 'APERTURA-01',
+        ])->assertCreated()
+            ->assertJsonPath('operacion.tipo', 'saldo_inicial')
+            ->assertJsonPath('operacion.movimientos.0.costo_promedio_posterior', '2.0000000000');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10',
+            'costo_unitario' => '4',
+        ])->assertCreated()
+            ->assertJsonPath('operacion.movimientos.0.costo_promedio_posterior', '3.0000000000');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/salidas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '5',
+        ])->assertCreated()
+            ->assertJsonPath('operacion.movimientos.0.costo_unitario', '3.0000000000')
+            ->assertJsonPath('operacion.movimientos.0.cantidad_posterior', '15.000000');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/salidas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '15.0001',
+        ])->assertStatus(409);
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertStatus(409);
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/existencias?almacen_id='.$almacen->id)
+            ->assertOk()
+            ->assertJsonPath('existencias.data.0.cantidad', '15.000000')
+            ->assertJsonPath('existencias.data.0.costo_promedio', '3.0000000000');
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/kardex?almacen_id='.$almacen->id.'&producto_id='.$producto->id)
+            ->assertOk()
+            ->assertJsonCount(3, 'movimientos.data')
+            ->assertJsonPath('movimientos.data.2.tipo', 'salida');
+
+        $this->assertDatabaseCount('movimientos_inventario', 3);
+        $this->assertDatabaseHas('empresa_usuario', ['empresa_id' => $empresa->id, 'user_id' => $usuario->id, 'activo' => true]);
+    }
+
+    public function test_exportacion_kardex_entrega_historial_completo_y_neutraliza_texto_de_formula(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'EXPORTAR');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10.25',
+            'costo_unitario' => '3.125',
+            'referencia' => '=HYPERLINK("https://example.test")',
+        ])->assertCreated();
+
+        $respuesta = $this->solicitudConToken($token)->get(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacen->id.'&producto_id='.$producto->id
+        )->assertOk();
+
+        $contenido = $respuesta->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $contenido);
+        $this->assertStringContainsString('almacen_codigo,almacen,producto_codigo,producto,fecha_hora', $contenido);
+        $this->assertStringContainsString("'=HYPERLINK", $contenido);
+        $lineas = preg_split('/\r\n|\n|\r/', ltrim($contenido, "\xEF\xBB\xBF"));
+        $campos = str_getcsv($lineas[1]);
+        $this->assertMatchesRegularExpression('/^10\.25(?:0*)$/', $campos[10]);
+
+        $this->solicitudConToken($token)->getJson(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacen->id.'&producto_id='.$producto->id.'&empresa_id='.$empresa->id
+        )->assertUnprocessable();
+        $this->solicitudConToken($token)->getJson(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacen->id.'&producto_id='.$producto->id.'&page=1'
+        )->assertUnprocessable();
+    }
+
+    public function test_exportacion_kardex_rechaza_referencias_de_otra_empresa(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB] = $this->prepararAdministrador();
+        [$almacenB, $productoB] = $this->prepararArticulo($empresaB, 'AJENA');
+
+        $this->solicitudConToken($tokenA)->get(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacenB->id.'&producto_id='.$productoB->id
+        )->assertNotFound();
+    }
+
+    public function test_exportacion_kardex_requiere_permisos_de_inventario_y_exportacion(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'PERMISOS');
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'consulta', 'activo' => true]);
+        $token = $this->crearToken($usuario, $empresa, 'sin-permisos-exportar');
+
+        $this->solicitudConToken($token)->get(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacen->id.'&producto_id='.$producto->id
+        )->assertForbidden();
+
+        $this->solicitudConToken($tokenAdmin)->getJson(
+            '/api/inventario/kardex/exportar?almacen_id='.$almacen->id.'&producto_id='.$producto->id.'&por_pagina=50'
+        )->assertUnprocessable();
+    }
+
+    public function test_transferencia_es_atomica_y_conserva_costo_entre_almacenes(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$origen, $producto] = $this->prepararArticulo($empresa, 'ORIGEN');
+        $destino = $this->crearAlmacen($empresa, 'DESTINO');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '8',
+            'costo_unitario' => '2.5000000000',
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '3',
+            'referencia' => 'TRASLADO-01',
+        ])->assertCreated()
+            ->assertJsonCount(2, 'operacion.movimientos')
+            ->assertJsonPath('operacion.movimientos.0.costo_unitario', '2.5000000000')
+            ->assertJsonPath('operacion.movimientos.1.costo_unitario', '2.5000000000');
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '5.0000',
+        ]);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '3.0000',
+            'costo_promedio' => '2.5000000000',
+        ]);
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '99',
+        ])->assertStatus(409);
+
+        $this->assertDatabaseCount('operaciones_inventario', 2);
+        $this->assertDatabaseCount('movimientos_inventario', 3);
+    }
+
+    public function test_inventario_acepta_seis_decimales_y_rechaza_siete(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'PRECISION');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1.123456',
+            'costo_unitario' => '2.00',
+        ])->assertCreated()
+            ->assertJsonPath('operacion.movimientos.0.cantidad', '1.123456');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '0.000001',
+            'costo_unitario' => '2.00',
+        ])->assertCreated()
+            ->assertJsonPath('operacion.movimientos.0.cantidad_posterior', '1.123457');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '0.0000001',
+            'costo_unitario' => '2.00',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['cantidad']);
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/existencias?almacen_id='.$almacen->id)
+            ->assertOk()->assertJsonPath('existencias.data.0.cantidad', '1.123457');
+    }
+
+    public function test_empresa_activa_aisla_existencias_kardex_y_destinos_de_traslado(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        [$almacenA, $productoA] = $this->prepararArticulo($empresaA, 'A');
+        [$almacenB, $productoB] = $this->prepararArticulo($empresaB, 'B');
+
+        $this->solicitudConToken($tokenB)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacenB->id,
+            'producto_id' => $productoB->id,
+            'cantidad' => '2',
+            'costo_unitario' => '7',
+        ])->assertCreated();
+
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/existencias')
+            ->assertOk()
+            ->assertJsonCount(0, 'existencias.data');
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/kardex?almacen_id='.$almacenB->id.'&producto_id='.$productoB->id)
+            ->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/existencias?empresa_id='.$empresaB->id)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/kardex?almacen_id='.$almacenA->id.'&producto_id='.$productoA->id.'&empresa_id='.$empresaB->id)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenA)->postJson('/api/inventario/transferencias', [
+            'almacen_origen_id' => $almacenA->id,
+            'almacen_destino_id' => $almacenB->id,
+            'producto_id' => $productoA->id,
+            'cantidad' => '1',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['almacen_destino_id']);
+        $this->solicitudConToken($tokenA)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacenA->id,
+            'producto_id' => $productoB->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['producto_id']);
+        $this->solicitudConToken($tokenA)->postJson('/api/inventario/entradas', [
+            'empresa_id' => $empresaB->id,
+            'almacen_id' => $almacenA->id,
+            'producto_id' => $productoA->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresaB->id,
+            'almacen_id' => $almacenB->id,
+            'producto_id' => $productoB->id,
+            'cantidad' => '2.0000',
+        ]);
+    }
+
+    public function test_conteo_no_cambia_stock_hasta_que_otro_miembro_lo_aprueba(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'CONTEO');
+        $supervisor = $this->agregarMiembroConRol($empresa, 'supervisor');
+        $tokenSupervisor = $this->crearToken($supervisor, $empresa, 'supervisor');
+
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10',
+            'costo_unitario' => '4',
+        ])->assertCreated();
+
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '12',
+            'observacion' => 'Conteo físico',
+        ])->assertCreated()->assertJsonPath('ajuste.estado', 'pendiente');
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10.0000',
+        ]);
+
+        $ajuste = $empresa->ajustesInventario()->firstOrFail();
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/aprobar')->assertForbidden();
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/aprobar')
+            ->assertOk()
+            ->assertJsonPath('ajuste.estado', 'aprobado');
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '12.0000',
+            'costo_promedio' => '4.0000000000',
+        ]);
+        $this->assertDatabaseHas('movimientos_inventario', [
+            'empresa_id' => $empresa->id,
+            'tipo' => 'ajuste_entrada',
+            'cantidad' => '2.0000',
+        ]);
+
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '0',
+        ])->assertCreated();
+        $ajusteSalida = $empresa->ajustesInventario()->where('estado', 'pendiente')->firstOrFail();
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajusteSalida->id.'/aprobar')
+            ->assertOk()
+            ->assertJsonPath('ajuste.estado', 'aprobado');
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '0.0000',
+            'costo_promedio' => '0.0000000000',
+        ]);
+        $this->assertDatabaseHas('movimientos_inventario', [
+            'empresa_id' => $empresa->id,
+            'tipo' => 'ajuste_salida',
+            'cantidad' => '12.0000',
+        ]);
+    }
+
+    public function test_conteo_obsoleto_no_aplica_ajuste_y_puede_rechazarse(): void
+    {
+        [$usuarioAdmin, $empresa, $tokenAdmin] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'OBSOLETO');
+        $supervisor = $this->agregarMiembroConRol($empresa, 'supervisor');
+        $tokenSupervisor = $this->crearToken($supervisor, $empresa, 'supervisor');
+
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '5',
+            'costo_unitario' => '3',
+        ])->assertCreated();
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '7',
+        ])->assertCreated();
+
+        $ajuste = $empresa->ajustesInventario()->firstOrFail();
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '3',
+        ])->assertCreated();
+
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/aprobar')->assertStatus(409);
+        $this->assertDatabaseHas('ajustes_inventario', ['id' => $ajuste->id, 'estado' => 'pendiente']);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '6.0000',
+        ]);
+
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/rechazar', [
+            'motivo_rechazo' => 'El saldo cambió; se requiere un nuevo conteo.',
+        ])->assertOk()->assertJsonPath('ajuste.estado', 'rechazado');
+        $this->assertDatabaseHas('ajustes_inventario', [
+            'id' => $ajuste->id,
+            'estado' => 'rechazado',
+            'aprobado_por' => null,
+            'rechazado_por' => $usuarioAdmin->id,
+        ]);
+    }
+
+    public function test_el_aprobador_define_el_costo_de_un_conteo_que_agrega_existencias_sin_costo(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'COSTO-AJUSTE');
+        $supervisor = $this->agregarMiembroConRol($empresa, 'supervisor');
+        $tokenSupervisor = $this->crearToken($supervisor, $empresa, 'supervisor');
+
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '2',
+            'costo_unitario' => '0.01',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['costo_unitario']);
+
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '2',
+        ])->assertCreated();
+
+        $ajuste = $empresa->ajustesInventario()->firstOrFail();
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/aprobar')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['costo_unitario']);
+        $this->assertDatabaseHas('ajustes_inventario', ['id' => $ajuste->id, 'estado' => 'pendiente']);
+        $this->assertDatabaseCount('movimientos_inventario', 0);
+
+        $this->solicitudConToken($tokenAdmin)->postJson('/api/inventario/ajustes/'.$ajuste->id.'/aprobar', [
+            'costo_unitario' => '1.2500000000',
+        ])->assertOk()->assertJsonPath('ajuste.estado', 'aprobado');
+
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '2.0000',
+            'costo_promedio' => '1.2500000000',
+        ]);
+    }
+
+    public function test_no_permite_servicios_sin_control_de_stock_ni_operar_sin_permiso(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        $almacen = $this->crearAlmacen($empresa, 'SERVICIOS');
+        $unidad = $this->crearUnidad($empresa);
+        $servicio = $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->id,
+            'codigo' => 'SERVICIO-01',
+            'nombre' => 'Servicio de soporte',
+            'tipo' => 'servicio',
+            'precio_venta' => '20.00',
+            'controla_existencias' => false,
+        ]);
+        $supervisor = $this->agregarMiembroConRol($empresa, 'supervisor');
+        $tokenSupervisor = $this->crearToken($supervisor, $empresa, 'supervisor');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $servicio->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['producto_id']);
+
+        $producto = $this->crearProducto($empresa, $unidad, 'SOLO-LECTURA');
+        $this->solicitudConToken($tokenSupervisor)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertForbidden();
+
+        $lector = User::factory()->create();
+        $empresa->usuarios()->attach($lector->id, ['rol' => 'usuario', 'activo' => true]);
+        $tokenLector = $this->crearToken($lector, $empresa, 'sin-inventario');
+        $this->solicitudConToken($tokenLector)->getJson('/api/inventario/existencias')->assertForbidden();
+        $this->solicitudConToken($tokenLector)->getJson('/api/inventario/kardex?almacen_id='.$almacen->id.'&producto_id='.$producto->id)->assertForbidden();
+
+        $this->assertDatabaseCount('operaciones_inventario', 0);
+        $this->assertDatabaseCount('movimientos_inventario', 0);
+    }
+
+    public function test_no_se_puede_archivar_producto_ni_desactivar_almacen_con_stock(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'PROTECCION');
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '2',
+            'costo_unitario' => '5',
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->patchJson('/api/productos/'.$producto->id, [
+            'activo' => false,
+        ])->assertStatus(409);
+        $this->solicitudConToken($token)->deleteJson('/api/productos/'.$producto->id)->assertStatus(409);
+        $this->solicitudConToken($token)->patchJson('/api/almacenes/'.$almacen->id, [
+            'activo' => false,
+        ])->assertStatus(409);
+        $this->solicitudConToken($token)->deleteJson('/api/almacenes/'.$almacen->id)->assertStatus(409);
+
+        $this->assertDatabaseHas('productos', ['id' => $producto->id, 'deleted_at' => null, 'activo' => true]);
+        $this->assertDatabaseHas('almacenes', ['id' => $almacen->id, 'deleted_at' => null, 'activo' => true]);
+    }
+
+    public function test_historial_no_se_puede_actualizar_ni_eliminar_por_eloquent(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'INMUTABLE');
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '1',
+        ])->assertCreated();
+        $movimiento = MovimientoInventario::query()->firstOrFail();
+
+        try {
+            $movimiento->forceFill(['observacion' => 'cambio'])->save();
+            $this->fail('El historial no debió permitir actualización.');
+        } catch (LogicException $exception) {
+            $this->assertSame('Los movimientos de inventario son inmutables.', $exception->getMessage());
+        }
+
+        $this->expectException(LogicException::class);
+        $movimiento->delete();
+    }
+
+    public function test_sin_autenticacion_o_sin_empresa_activa_no_se_consulta_inventario(): void
+    {
+        [$usuario] = $this->prepararAdministrador();
+        $tokenSinEmpresa = $usuario->createToken('sin-empresa')->plainTextToken;
+
+        $this->solicitudConToken($tokenSinEmpresa)->getJson('/api/inventario/existencias')
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'empresa_activa_requerida');
+        $this->solicitudConToken($tokenSinEmpresa)->getJson('/api/inventario/kardex?almacen_id=1&producto_id=1')
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'empresa_activa_requerida');
+
+        Auth::forgetGuards();
+        $this->withToken('token-invalido')->getJson('/api/inventario/existencias')->assertUnauthorized();
+        $this->withToken('token-invalido')->getJson('/api/inventario/kardex?almacen_id=1&producto_id=1')->assertUnauthorized();
+    }
+
+    private function prepararAdministrador(): array
+    {
+        $usuario = User::factory()->create();
+        $empresa = Empresa::create([
+            'razon_social' => 'Empresa Inventario '.$this->documento,
+            'numero_documento' => (string) $this->documento++,
+            'activo' => true,
+        ]);
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'administrador', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
+
+        return [$usuario, $empresa, $this->crearToken($usuario, $empresa, 'admin')];
+    }
+
+    private function prepararArticulo(Empresa $empresa, string $codigoAlmacen): array
+    {
+        $almacen = $this->crearAlmacen($empresa, $codigoAlmacen);
+        $unidad = $this->crearUnidad($empresa);
+        $producto = $this->crearProducto($empresa, $unidad, 'PROD-'.$codigoAlmacen);
+
+        return [$almacen, $producto];
+    }
+
+    private function crearAlmacen(Empresa $empresa, string $codigo): Almacen
+    {
+        return $empresa->almacenes()->create([
+            'codigo' => $codigo,
+            'nombre' => 'Almacén '.$codigo,
+            'activo' => true,
+        ]);
+    }
+
+    private function crearUnidad(Empresa $empresa): UnidadMedida
+    {
+        return $empresa->unidadesMedida()->create([
+            'codigo' => 'UND',
+            'descripcion' => 'Unidad',
+            'simbolo' => 'und',
+            'activo' => true,
+        ]);
+    }
+
+    private function crearProducto(Empresa $empresa, UnidadMedida $unidad, string $codigo): Producto
+    {
+        return $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->id,
+            'codigo' => $codigo,
+            'nombre' => 'Producto '.$codigo,
+            'tipo' => 'producto',
+            'precio_venta' => '1.00',
+            'controla_existencias' => true,
+            'activo' => true,
+        ]);
+    }
+
+    private function agregarMiembroConRol(Empresa $empresa, string $codigoRol): User
+    {
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'usuario', 'activo' => true]);
+        $rol = Role::query()
+            ->where('empresa_id', $empresa->id)
+            ->where('codigo_sistema', $codigoRol)
+            ->firstOrFail();
+
+        $this->registrar->setPermissionsTeamId($empresa->id);
+
+        try {
+            $usuario->assignRole($rol);
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+            $usuario->unsetRelation('roles')->unsetRelation('permissions');
+        }
+
+        return $usuario;
+    }
+
+    private function crearToken(User $usuario, Empresa $empresa, string $nombre): string
+    {
+        $token = $usuario->createToken($nombre);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->id])->save();
+
+        return $token->plainTextToken;
+    }
+
+    private function solicitudConToken(string $token): self
+    {
+        Auth::forgetGuards();
+
+        return $this->withToken($token);
+    }
+}

@@ -1,0 +1,675 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\AjusteInventario;
+use App\Models\Almacen;
+use App\Models\Empresa;
+use App\Models\EmpresaUsuario;
+use App\Models\ExistenciaAlmacen;
+use App\Models\MovimientoInventario;
+use App\Models\OperacionInventario;
+use App\Models\Producto;
+use App\Models\User;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Closure;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class InventarioService
+{
+    private const ESCALA_CANTIDAD = 6;
+
+    private const ESCALA_COSTO = 10;
+
+    /**
+     * Registra el primer saldo de un producto en un almacÃ©n.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, costo_unitario: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarSaldoInicial(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+
+            if (BigDecimal::of($existencia->cantidad)->isGreaterThan('0')
+                || $empresaBloqueada->movimientosInventario()
+                    ->where('almacen_id', $almacen->getKey())
+                    ->where('producto_id', $producto->getKey())
+                    ->exists()) {
+                abort(409, 'El saldo inicial de este producto ya fue registrado en el almacÃ©n.');
+            }
+
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'saldo_inicial', $datos);
+            $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'saldo_inicial',
+                $datos['cantidad'],
+                $datos['costo_unitario'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, costo_unitario: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarEntrada(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'entrada', $datos);
+            $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'entrada',
+                $datos['cantidad'],
+                $datos['costo_unitario'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarSalida(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'salida', $datos);
+            $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'salida',
+                $datos['cantidad'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Repone existencias devueltas por un cliente al costo fotografiado en su despacho original.
+     * Se permite usar productos y almacenes retirados lógicamente para conservar el historial.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, costo_unitario: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarEntradaDevolucionVenta(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoHistoricos(
+                $empresaBloqueada,
+                (int) $datos['almacen_id'],
+                (int) $datos['producto_id'],
+            );
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $almacen, $producto);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'devolucion_venta', $datos);
+            $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'devolucion_venta_entrada',
+                $datos['cantidad'],
+                $datos['costo_unitario'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Retira del inventario bienes devueltos al proveedor al promedio móvil vigente.
+     * Se permite usar productos y almacenes retirados lógicamente para conservar el historial.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarSalidaDevolucionCompra(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoHistoricos(
+                $empresaBloqueada,
+                (int) $datos['almacen_id'],
+                (int) $datos['producto_id'],
+            );
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $almacen, $producto);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'devolucion_compra', $datos);
+            $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'devolucion_compra_salida',
+                $datos['cantidad'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Repone las existencias retiradas por una devolución de compra al costo real del movimiento original.
+     * La operación de reversión se añade al kardex; nunca se edita la devolución ni el movimiento original.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, costo_unitario: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarEntradaReversionDevolucionCompra(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoHistoricos(
+                $empresaBloqueada,
+                (int) $datos['almacen_id'],
+                (int) $datos['producto_id'],
+            );
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $almacen, $producto);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'reversion_devolucion_compra', $datos);
+            $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'reversion_devolucion_compra_entrada',
+                $datos['cantidad'],
+                $datos['costo_unitario'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Retira de existencias el producto repuesto por una devolución de venta al promedio móvil vigente.
+     * Si el saldo ya fue consumido, la validación de stock negativo rechaza la reversión y causa rollback.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function registrarSalidaReversionDevolucionVenta(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            [$almacen, $producto] = $this->almacenYProductoHistoricos(
+                $empresaBloqueada,
+                (int) $datos['almacen_id'],
+                (int) $datos['producto_id'],
+            );
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $almacen, $producto);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'reversion_devolucion_venta', $datos);
+            $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'reversion_devolucion_venta_salida',
+                $datos['cantidad'],
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Registra ambos lados del traslado dentro de una Ãºnica operaciÃ³n/transacciÃ³n.
+     *
+     * @param  array{almacen_origen_id: int, almacen_destino_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
+     */
+    public function transferir(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    {
+        if ((int) $datos['almacen_origen_id'] === (int) $datos['almacen_destino_id']) {
+            throw ValidationException::withMessages([
+                'almacen_destino_id' => 'El almacÃ©n de destino debe ser distinto al almacÃ©n de origen.',
+            ]);
+        }
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+            $almacenes = collect([$datos['almacen_origen_id'], $datos['almacen_destino_id']])
+                ->map(fn (int $id): int => (int) $id)
+                ->sort()
+                ->mapWithKeys(function (int $id) use ($empresaBloqueada): array {
+                    $almacen = $empresaBloqueada->almacenes()
+                        ->whereKey($id)
+                        ->where('activo', true)
+                        ->lockForUpdate()
+                        ->firstOrFail();
+
+                    return [$id => $almacen];
+                });
+            $origen = $almacenes->get((int) $datos['almacen_origen_id']);
+            $destino = $almacenes->get((int) $datos['almacen_destino_id']);
+            $producto = $this->productoActivo($empresaBloqueada, (int) $datos['producto_id']);
+            $existenciaOrigen = $this->obtenerOCrearExistencia($empresaBloqueada, $origen, $producto);
+            $existenciaDestino = $this->obtenerOCrearExistencia($empresaBloqueada, $destino, $producto);
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'transferencia', $datos);
+            $cantidad = $this->cantidad($datos['cantidad']);
+            $costo = BigDecimal::of($existenciaOrigen->costo_promedio)->toScale(self::ESCALA_COSTO, RoundingMode::HalfUp);
+
+            $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existenciaOrigen,
+                'transferencia_salida',
+                (string) $cantidad,
+            );
+            $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existenciaDestino,
+                'transferencia_entrada',
+                (string) $cantidad,
+                (string) $costo,
+            );
+
+            return $operacion->load('movimientos');
+        });
+    }
+
+    /**
+     * Guarda una solicitud de conteo sin cambiar el saldo hasta su aprobaciÃ³n.
+     *
+     * @param  array{almacen_id: int, producto_id: int, cantidad_contada: string, observacion?: ?string}  $datos
+     */
+    public function solicitarAjuste(Empresa $empresa, User $usuario, array $datos): AjusteInventario
+    {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): AjusteInventario {
+            [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+
+            $pendiente = $empresaBloqueada->ajustesInventario()
+                ->where('almacen_id', $almacen->getKey())
+                ->where('producto_id', $producto->getKey())
+                ->where('estado', AjusteInventario::ESTADO_PENDIENTE)
+                ->exists();
+
+            if ($pendiente) {
+                abort(409, 'Ya existe un conteo pendiente para este producto y almacÃ©n.');
+            }
+
+            $cantidadContada = $this->cantidad($datos['cantidad_contada']);
+            $cantidadSistema = $this->cantidad((string) $existencia->cantidad);
+
+            return $empresaBloqueada->ajustesInventario()->create([
+                'almacen_id' => $almacen->getKey(),
+                'producto_id' => $producto->getKey(),
+                'solicitado_por' => $usuario->getKey(),
+                'cantidad_sistema' => (string) $cantidadSistema,
+                'cantidad_contada' => (string) $cantidadContada,
+                'costo_unitario' => null,
+                'estado' => AjusteInventario::ESTADO_PENDIENTE,
+                'observacion' => $datos['observacion'] ?? null,
+            ]);
+        });
+    }
+
+    public function aprobarAjuste(Empresa $empresa, User $usuario, int $ajusteId, ?string $costoUnitario): AjusteInventario
+    {
+        return $this->resolverAjuste($empresa, $usuario, $ajusteId, true, null, $costoUnitario);
+    }
+
+    public function rechazarAjuste(Empresa $empresa, User $usuario, int $ajusteId, string $motivo): AjusteInventario
+    {
+        return $this->resolverAjuste($empresa, $usuario, $ajusteId, false, $motivo, null);
+    }
+
+    /**
+     * Todas las escrituras de inventario bloquean primero la empresa. Este orden comÃºn
+     * serializa las operaciones de una empresa y evita carreras al crear un saldo que aÃºn
+     * no existe. El costo es menor paralelismo entre productos; puede optimizarse luego
+     * conservando un orden de bloqueo Ãºnico y la misma integridad transaccional.
+     *
+     * @template T
+     *
+     * @param  Closure(Empresa): T  $operacion
+     * @return T
+     */
+    private function transaccionDeEmpresa(Empresa $empresa, User $usuario, Closure $operacion): mixed
+    {
+        return DB::transaction(function () use ($empresa, $usuario, $operacion): mixed {
+            $empresaBloqueada = Empresa::query()
+                ->whereKey($empresa->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            abort_unless($empresaBloqueada->activo, 409, 'La empresa activa no admite movimientos de inventario.');
+
+            $membresia = EmpresaUsuario::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('user_id', $usuario->getKey())
+                ->lockForUpdate()
+                ->first();
+
+            abort_unless($membresia?->activo, 403, 'Se requiere una membresÃ­a activa en la empresa.');
+
+            return $operacion($empresaBloqueada);
+        });
+    }
+
+    private function resolverAjuste(
+        Empresa $empresa,
+        User $usuario,
+        int $ajusteId,
+        bool $aprobar,
+        ?string $motivo,
+        ?string $costoUnitario,
+    ): AjusteInventario {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $ajusteId, $aprobar, $motivo, $costoUnitario): AjusteInventario {
+            $ajuste = $empresaBloqueada->ajustesInventario()->whereKey($ajusteId)->lockForUpdate()->firstOrFail();
+
+            if ($ajuste->estado !== AjusteInventario::ESTADO_PENDIENTE) {
+                abort(409, 'El conteo ya fue resuelto.');
+            }
+
+            if ((int) $ajuste->solicitado_por === (int) $usuario->getKey()) {
+                abort(403, 'La persona que registrÃ³ el conteo no puede resolver su propio ajuste.');
+            }
+
+            if (! $aprobar) {
+                $ajuste->forceFill([
+                    'estado' => AjusteInventario::ESTADO_RECHAZADO,
+                    'rechazado_por' => $usuario->getKey(),
+                    'motivo_rechazo' => $motivo,
+                    'rechazado_at' => now(),
+                ])->save();
+
+                return $ajuste->load(['almacen', 'producto', 'solicitante', 'rechazador']);
+            }
+
+            $almacen = $empresaBloqueada->almacenes()
+                ->whereKey($ajuste->almacen_id)
+                ->where('activo', true)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $producto = $this->productoActivo($empresaBloqueada, (int) $ajuste->producto_id);
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $sistemaAlContar = $this->cantidad((string) $ajuste->cantidad_sistema);
+            $cantidadActual = $this->cantidad((string) $existencia->cantidad);
+
+            if (! $sistemaAlContar->isEqualTo($cantidadActual)) {
+                abort(409, 'El saldo cambiÃ³ desde el conteo; registre un nuevo conteo antes de ajustar.');
+            }
+
+            $cantidadContada = $this->cantidad((string) $ajuste->cantidad_contada);
+            $diferencia = $cantidadContada->minus($cantidadActual)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+
+            if (! $diferencia->isZero()) {
+                $entrada = $diferencia->isGreaterThan('0');
+                $cantidadMovimiento = $diferencia->abs()->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+                $costoVigente = $this->costo((string) $existencia->costo_promedio);
+                $costo = $costoVigente;
+
+                if ($entrada && $costoVigente->isZero()) {
+                    if ($costoUnitario === null) {
+                        throw ValidationException::withMessages([
+                            'costo_unitario' => 'El aprobador debe indicar el costo para existencias que no tienen costo vigente.',
+                        ]);
+                    }
+
+                    $costo = $this->costo($costoUnitario);
+                } elseif ($costoUnitario !== null && ! $this->costo($costoUnitario)->isEqualTo($costoVigente)) {
+                    throw ValidationException::withMessages([
+                        'costo_unitario' => 'El ajuste debe conservar el costo promedio vigente del almacén.',
+                    ]);
+                }
+
+                $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'ajuste', [
+                    'observacion' => $ajuste->observacion,
+                ]);
+
+                if ($entrada) {
+                    $this->registrarEntradaEnSaldo(
+                        $empresaBloqueada,
+                        $operacion,
+                        $existencia,
+                        'ajuste_entrada',
+                        (string) $cantidadMovimiento,
+                        (string) $costo,
+                    );
+                } else {
+                    $this->registrarSalidaDeSaldo(
+                        $empresaBloqueada,
+                        $operacion,
+                        $existencia,
+                        'ajuste_salida',
+                        (string) $cantidadMovimiento,
+                    );
+                }
+            }
+
+            $ajuste->forceFill([
+                'estado' => AjusteInventario::ESTADO_APROBADO,
+                'aprobado_por' => $usuario->getKey(),
+                'costo_unitario' => ! $diferencia->isZero() ? (string) $costo : null,
+                'aprobado_at' => now(),
+            ])->save();
+
+            return $ajuste->load(['almacen', 'producto', 'solicitante', 'aprobador']);
+        });
+    }
+
+    /** @return array{Almacen, Producto} */
+    private function almacenYProductoActivos(Empresa $empresa, int $almacenId, int $productoId): array
+    {
+        $almacen = $empresa->almacenes()
+            ->whereKey($almacenId)
+            ->where('activo', true)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $producto = $this->productoActivo($empresa, $productoId);
+
+        return [$almacen, $producto];
+    }
+
+    private function productoActivo(Empresa $empresa, int $productoId): Producto
+    {
+        $producto = $empresa->productos()
+            ->whereKey($productoId)
+            ->where('activo', true)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        abort_unless(
+            $producto->tipo === 'producto' && $producto->controla_existencias,
+            422,
+            'Solo se permiten movimientos para productos con control de existencias habilitado.'
+        );
+
+        return $producto;
+    }
+
+    /** @return array{Almacen, Producto} */
+    private function almacenYProductoHistoricos(Empresa $empresa, int $almacenId, int $productoId): array
+    {
+        $almacen = $empresa->almacenes()
+            ->withTrashed()
+            ->whereKey($almacenId)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $producto = $empresa->productos()
+            ->withTrashed()
+            ->whereKey($productoId)
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        abort_unless(
+            $producto->tipo === 'producto' && $producto->controla_existencias,
+            422,
+            'La devolución solo puede afectar productos con control de existencias.'
+        );
+
+        return [$almacen, $producto];
+    }
+
+    private function obtenerOCrearExistencia(Empresa $empresa, Almacen $almacen, Producto $producto): ExistenciaAlmacen
+    {
+        $existencia = $empresa->existenciasAlmacen()
+            ->where('almacen_id', $almacen->getKey())
+            ->where('producto_id', $producto->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        if ($existencia !== null) {
+            return $existencia;
+        }
+
+        return $empresa->existenciasAlmacen()->create([
+            'almacen_id' => $almacen->getKey(),
+            'producto_id' => $producto->getKey(),
+            'cantidad' => '0.000000',
+            'costo_promedio' => '0.0000000000',
+        ]);
+    }
+
+    private function registrarEntradaEnSaldo(
+        Empresa $empresa,
+        OperacionInventario $operacion,
+        ExistenciaAlmacen $existencia,
+        string $tipo,
+        string $cantidadTexto,
+        string $costoTexto,
+    ): MovimientoInventario {
+        $cantidad = $this->cantidad($cantidadTexto);
+        $costoEntrada = $this->costo($costoTexto);
+        $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
+        $costoAnterior = $this->costo((string) $existencia->costo_promedio);
+        $cantidadPosterior = $cantidadAnterior->plus($cantidad)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+        $valorAnterior = $cantidadAnterior->multipliedBy($costoAnterior);
+        $valorEntrada = $cantidad->multipliedBy($costoEntrada);
+        $costoPosterior = $valorAnterior
+            ->plus($valorEntrada)
+            ->dividedBy($cantidadPosterior, self::ESCALA_COSTO, RoundingMode::HalfUp);
+
+        $existencia->forceFill([
+            'cantidad' => (string) $cantidadPosterior,
+            'costo_promedio' => (string) $costoPosterior,
+        ])->save();
+
+        return $this->crearMovimiento(
+            $empresa,
+            $operacion,
+            $existencia,
+            $tipo,
+            $cantidad,
+            $costoEntrada,
+            $cantidadAnterior,
+            $cantidadPosterior,
+            $costoAnterior,
+            $costoPosterior,
+        );
+    }
+
+    private function registrarSalidaDeSaldo(
+        Empresa $empresa,
+        OperacionInventario $operacion,
+        ExistenciaAlmacen $existencia,
+        string $tipo,
+        string $cantidadTexto,
+    ): MovimientoInventario {
+        $cantidad = $this->cantidad($cantidadTexto);
+        $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
+
+        if ($cantidad->isGreaterThan($cantidadAnterior)) {
+            abort(409, 'La operaciÃ³n dejarÃ­a existencias negativas; no hay saldo suficiente.');
+        }
+
+        $costoAnterior = $this->costo((string) $existencia->costo_promedio);
+        $cantidadPosterior = $cantidadAnterior
+            ->minus($cantidad)
+            ->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+        $costoPosterior = $cantidadPosterior->isZero()
+            ? BigDecimal::zero()->toScale(self::ESCALA_COSTO)
+            : $costoAnterior;
+
+        $existencia->forceFill([
+            'cantidad' => (string) $cantidadPosterior,
+            'costo_promedio' => (string) $costoPosterior,
+        ])->save();
+
+        return $this->crearMovimiento(
+            $empresa,
+            $operacion,
+            $existencia,
+            $tipo,
+            $cantidad,
+            $costoAnterior,
+            $cantidadAnterior,
+            $cantidadPosterior,
+            $costoAnterior,
+            $costoPosterior,
+        );
+    }
+
+    private function crearMovimiento(
+        Empresa $empresa,
+        OperacionInventario $operacion,
+        ExistenciaAlmacen $existencia,
+        string $tipo,
+        BigDecimal $cantidad,
+        BigDecimal $costoUnitario,
+        BigDecimal $cantidadAnterior,
+        BigDecimal $cantidadPosterior,
+        BigDecimal $costoPromedioAnterior,
+        BigDecimal $costoPromedioPosterior,
+    ): MovimientoInventario {
+        $movimiento = new MovimientoInventario([
+            'almacen_id' => $existencia->almacen_id,
+            'producto_id' => $existencia->producto_id,
+            'tipo' => $tipo,
+            'cantidad' => (string) $cantidad,
+            'costo_unitario' => (string) $costoUnitario,
+            'costo_total' => (string) $cantidad->multipliedBy($costoUnitario)->toScale(self::ESCALA_COSTO, RoundingMode::HalfUp),
+            'cantidad_anterior' => (string) $cantidadAnterior,
+            'cantidad_posterior' => (string) $cantidadPosterior,
+            'costo_promedio_anterior' => (string) $costoPromedioAnterior,
+            'costo_promedio_posterior' => (string) $costoPromedioPosterior,
+        ]);
+        $movimiento->forceFill(['empresa_id' => $empresa->getKey()]);
+        $operacion->movimientos()->save($movimiento);
+
+        return $movimiento;
+    }
+
+    /** @param array<string, mixed> $datos */
+    private function crearOperacion(Empresa $empresa, User $usuario, string $tipo, array $datos): OperacionInventario
+    {
+        return $empresa->operacionesInventario()->create([
+            'usuario_id' => $usuario->getKey(),
+            'tipo' => $tipo,
+            'referencia' => $datos['referencia'] ?? null,
+            'observacion' => $datos['observacion'] ?? null,
+        ]);
+    }
+
+    private function rechazarSiHayAjustePendiente(Empresa $empresa, Almacen $almacen, Producto $producto): void
+    {
+        $pendiente = $empresa->ajustesInventario()
+            ->where('almacen_id', $almacen->getKey())
+            ->where('producto_id', $producto->getKey())
+            ->where('estado', AjusteInventario::ESTADO_PENDIENTE)
+            ->exists();
+
+        if ($pendiente) {
+            abort(409, 'Resuelva el conteo pendiente antes de registrar el saldo inicial.');
+        }
+    }
+
+    private function cantidad(string $valor): BigDecimal
+    {
+        return BigDecimal::of($valor)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+    }
+
+    private function costo(string $valor): BigDecimal
+    {
+        return BigDecimal::of($valor)->toScale(self::ESCALA_COSTO, RoundingMode::HalfUp);
+    }
+}

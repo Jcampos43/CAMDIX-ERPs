@@ -1,0 +1,648 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\DocumentoFinancieroVenta;
+use App\Models\Empresa;
+use App\Models\PedidoVenta;
+use App\Models\Producto;
+use App\Models\User;
+use App\Services\ProvisionarAdministradorInicialService;
+use Brick\Math\BigDecimal;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class DocumentosFinancierosVentaApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $documento = 96000000000;
+
+    private PermissionRegistrar $registrar;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->registrar = app(PermissionRegistrar::class);
+        $this->registrar->setPermissionsTeamId(null);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->registrar->setPermissionsTeamId(null);
+        parent::tearDown();
+    }
+
+    public function test_solo_confirmar_el_documento_financiero_crea_cxc_y_el_reintento_es_idempotente(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'CXC');
+        $razonSocialEmisor = $empresa->razon_social;
+        $razonSocialReceptor = $cliente->razon_social;
+        $this->registrarStock($token, $almacen, $producto, '1');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-CXC');
+
+        $this->assertDatabaseCount('documentos_financieros_venta', 0);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 0);
+
+        $datos = $this->datosDocumento($pedido, 'venta-cxc-1');
+        $respuesta = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $datos)
+            ->assertCreated()
+            ->assertJsonPath('documento.naturaleza', 'comercial_no_fiscal')
+            ->assertJsonPath('documento.numero', 'DFV-000001')
+            ->assertJsonPath('documento.cuenta_por_cobrar.cuotas.0.fecha_vencimiento', '2026-12-07');
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $datos)
+            ->assertOk()
+            ->assertJsonPath('documento.id', $respuesta->json('documento.id'));
+
+        $conflictoIdempotencia = $datos;
+        $conflictoIdempotencia['fecha'] = '2026-12-08';
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $conflictoIdempotencia)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['idempotency_key']);
+
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 1);
+        $this->assertDatabaseCount('cuentas_por_cobrar_cuotas', 1);
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/documentos-financieros-venta/'.$respuesta->json('documento.id').'/preparacion-electronica')
+            ->assertOk()
+            ->assertJsonPath('preparacion.modo', 'solo_lectura')
+            ->assertJsonPath('preparacion.emision_fiscal_habilitada', false)
+            ->assertJsonPath('preparacion.estandar_referencial', 'UBL 2.1')
+            ->assertJsonPath('preparacion.fuente_financiera.cuenta_por_cobrar_id', $respuesta->json('documento.cuenta_por_cobrar.id'))
+            ->assertJsonPath('preparacion.fuente_financiera.naturaleza', 'comercial_no_fiscal')
+            ->assertJsonPath('preparacion.emisor.razon_social', $razonSocialEmisor)
+            ->assertJsonPath('preparacion.receptor.razon_social', $razonSocialReceptor)
+            ->assertJsonPath('preparacion.lineas.0.unidad_codigo_sunat', 'NIU')
+            ->assertJsonMissing(['codigo' => 'identidades_sin_snapshot_fiscal'])
+            ->assertJsonMissing(['codigo' => 'unidad_sunat_sin_snapshot'])
+            ->assertJsonFragment(['codigo' => 'catalogo_unidades_sunat_no_verificado']);
+
+        $empresa->forceFill(['razon_social' => 'Emisor modificado después'])->save();
+        $cliente->forceFill(['razon_social' => 'Receptor modificado después'])->save();
+        $producto->unidadMedida()->firstOrFail()->forceFill(['codigo_sunat' => 'KGM'])->save();
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/documentos-financieros-venta/'.$respuesta->json('documento.id').'/preparacion-electronica')
+            ->assertOk()
+            ->assertJsonPath('preparacion.emisor.razon_social', $razonSocialEmisor)
+            ->assertJsonPath('preparacion.receptor.razon_social', $razonSocialReceptor)
+            ->assertJsonPath('preparacion.lineas.0.unidad_codigo_sunat', 'NIU');
+
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 1);
+        $this->assertDatabaseCount('cuentas_por_cobrar_cuotas', 1);
+        $this->assertDatabaseHas('documentos_financieros_venta', [
+            'id' => $respuesta->json('documento.id'),
+            'empresa_id' => $empresa->getKey(),
+            'pedido_venta_id' => $pedido->getKey(),
+            'naturaleza' => 'comercial_no_fiscal',
+            'emisor_razon_social' => $razonSocialEmisor,
+            'receptor_razon_social' => $razonSocialReceptor,
+        ]);
+        $this->assertDatabaseHas('documento_financiero_venta_detalles', [
+            'documento_financiero_venta_id' => $respuesta->json('documento.id'),
+            'codigo_unidad_sunat' => 'NIU',
+        ]);
+    }
+
+    public function test_facturacion_parcial_no_supera_entregas_ni_duplica_cantidades_o_importes(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'PARCIAL');
+        $this->registrarStock($token, $almacen, $producto, '2');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '2']]);
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/aprobar')->assertOk();
+        $detalle = $pedido->detalles()->firstOrFail();
+
+        $sinEntrega = $this->datosDocumento($pedido, 'venta-parcial-0', $detalle->getKey(), '1');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $sinEntrega)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['detalles']);
+        $this->assertDatabaseCount('documentos_financieros_venta', 0);
+
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-PARCIAL-1');
+        $primero = $this->datosDocumento($pedido, 'venta-parcial-1', $detalle->getKey(), '1');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $primero)
+            ->assertCreated();
+
+        $segundoAntesDeEntrega = $this->datosDocumento($pedido, 'venta-parcial-2', $detalle->getKey(), '1');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $segundoAntesDeEntrega)
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-PARCIAL-2');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $segundoAntesDeEntrega)
+            ->assertCreated();
+
+        $documentos = DocumentoFinancieroVenta::query()->where('empresa_id', $empresa->getKey())->with('detalles')->get();
+        $cantidadFacturada = $documentos->flatMap->detalles->reduce(
+            fn (BigDecimal $suma, $linea): BigDecimal => $suma->plus((string) $linea->cantidad),
+            BigDecimal::zero()->toScale(6),
+        );
+        $importeFacturado = $documentos->reduce(
+            fn (BigDecimal $suma, DocumentoFinancieroVenta $documento): BigDecimal => $suma->plus((string) $documento->total),
+            BigDecimal::zero()->toScale(2),
+        );
+
+        $this->assertTrue($cantidadFacturada->isEqualTo((string) $detalle->cantidad));
+        $this->assertTrue($importeFacturado->isEqualTo((string) $pedido->total));
+        $this->assertDatabaseCount('cuentas_por_cobrar', 2);
+    }
+
+    public function test_devolucion_vigente_reduce_facturacion_y_reversion_restaura_el_pendiente(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'DEV-FACT');
+        $this->registrarStock($token, $almacen, $producto, '2');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '2']]);
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/aprobar')->assertOk();
+        $this->despachar($token, $pedido, $producto, $almacen, '2', 'DESP-DEV-FACT');
+        $despacho = $pedido->despachos()->with('detalles')->firstOrFail();
+        $detallePedido = $pedido->detalles()->firstOrFail();
+        $detalleDespacho = $despacho->detalles()->firstOrFail();
+        $urlDevolucion = '/api/ventas/'.$pedido->getKey().'/despachos/'.$despacho->getKey().'/devoluciones';
+
+        $devolucion = $this->solicitudConToken($token)->postJson($urlDevolucion, [
+            'clave_idempotencia' => 'a9f5e0d7-4979-4a03-a5a6-48290b8a13a0',
+            'fecha' => '2026-12-07',
+            'detalles' => [['detalle_origen_id' => $detalleDespacho->getKey(), 'cantidad' => '1']],
+        ])->assertCreated()->json('devolucion');
+
+        $facturarDos = $this->datosDocumento($pedido, 'factura-no-incluye-devuelta', $detallePedido->getKey(), '2');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $facturarDos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['detalles']);
+        $this->assertDatabaseCount('documentos_financieros_venta', 0);
+
+        $facturarUna = $this->datosDocumento($pedido, 'factura-neta-activa', $detallePedido->getKey(), '1');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $facturarUna)
+            ->assertCreated();
+
+        $this->solicitudConToken($token)->postJson($urlDevolucion.'/'.$devolucion['id'].'/revertir', [
+            'clave_idempotencia' => 'b89a7c5b-07d5-4870-b640-3c243a12b9a1',
+        ])->assertCreated();
+
+        $facturarRestante = $this->datosDocumento($pedido, 'factura-neto-revertida', $detallePedido->getKey(), '1');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $facturarRestante)
+            ->assertCreated();
+        $this->assertDatabaseCount('documentos_financieros_venta', 2);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 2);
+    }
+
+    public function test_nota_credito_aplica_a_deuda_facturada_y_debe_revertirse_antes_de_revertir_devolucion(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'NCV-APLICA');
+        $this->registrarStock($token, $almacen, $producto, '1');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-NCV-APLICA');
+        $documento = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'venta-ncv-aplica'))
+            ->assertCreated()
+            ->json('documento');
+        $devolucion = $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/despachos/'.$pedido->despachos()->firstOrFail()->getKey().'/devoluciones', [
+            'clave_idempotencia' => 'a73f5b20-ec08-4963-adef-1370f43f01a1',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $pedido->despachos()->firstOrFail()->detalles()->firstOrFail()->getKey(), 'cantidad' => '0.5']],
+        ])->assertCreated()->json('devolucion');
+
+        $payload = [
+            'clave_idempotencia' => 'nota-credito-devolucion-0001',
+            'fecha' => '2026-12-08',
+            'motivo' => 'Devolución parcial confirmada',
+        ];
+        $respuesta = $this->solicitudConToken($token)
+            ->postJson('/api/devoluciones-venta/'.$devolucion['id'].'/nota-credito', $payload)
+            ->assertCreated()
+            ->assertJsonPath('nota_credito.naturaleza', 'comercial_no_fiscal')
+            ->assertJsonPath('nota_credito.importe_total', '5.00')
+            ->assertJsonPath('nota_credito.importe_aplicado', '5.00')
+            ->assertJsonPath('nota_credito.saldo_favor_disponible', '0.00');
+        $notaId = $respuesta->json('nota_credito.id');
+
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        [$clienteB, $productoB, $almacenB] = $this->prepararCatalogo($empresaB, 'NCV-OTRA-EMPRESA');
+        $this->registrarStock($tokenB, $almacenB, $productoB, '1');
+        $pedidoB = $this->crearPedido($tokenB, (int) $clienteB->getKey(), [['producto_id' => $productoB->getKey(), 'cantidad' => '1']]);
+        $this->despachar($tokenB, $pedidoB, $productoB, $almacenB, '1', 'DESP-NCV-OTRA-EMPRESA');
+        $this->solicitudConToken($tokenB)
+            ->postJson('/api/ventas/'.$pedidoB->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedidoB, 'venta-ncv-otra-empresa'))
+            ->assertCreated();
+        $despachoB = $pedidoB->despachos()->firstOrFail();
+        $devolucionB = $this->solicitudConToken($tokenB)->postJson('/api/ventas/'.$pedidoB->getKey().'/despachos/'.$despachoB->getKey().'/devoluciones', [
+            'clave_idempotencia' => 'b73f5b20-ec08-4963-adef-1370f43f01a1',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $despachoB->detalles()->firstOrFail()->getKey(), 'cantidad' => '0.5']],
+        ])->assertCreated()->json('devolucion');
+        $this->solicitudConToken($tokenB)->postJson('/api/devoluciones-venta/'.$devolucionB['id'].'/nota-credito', [
+            'clave_idempotencia' => 'nota-credito-otra-empresa-0001',
+            'fecha' => '2026-12-08',
+            'motivo' => 'Devolución parcial confirmada',
+        ])->assertCreated();
+
+        $reporteNotas = $this->solicitudConToken($token)
+            ->getJson('/api/reportes/notas-credito-venta?desde=2026-12-01&hasta=2026-12-31&por_pagina=1')
+            ->assertOk()
+            ->assertJsonPath('reporte.cantidad_notas', 1)
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido', '5.00')
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido_vigente', '5.00')
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido_revertido', '0.00')
+            ->assertJsonPath('reporte.detalle.datos.0.cliente', 'Cliente NCV-APLICA')
+            ->assertJsonPath('reporte.detalle.datos.0.estado', 'vigente')
+            ->assertJsonPath('reporte.detalle.datos.0.naturaleza', 'comercial_no_fiscal')
+            ->assertJsonMissingPath('reporte.detalle.datos.0.empresa_id');
+        $this->assertStringNotContainsString('Cliente NCV-OTRA-EMPRESA', $reporteNotas->getContent());
+        $this->solicitudConToken($token)
+            ->getJson('/api/reportes/notas-credito-venta?desde=2026-12-01&hasta=2026-12-31&empresa_id='.$empresaB->getKey())
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('empresa_id');
+
+        $this->solicitudConToken($tokenB)
+            ->getJson('/api/reportes/notas-credito-venta?desde=2026-12-01&hasta=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('reporte.cantidad_notas', 1)
+            ->assertJsonPath('reporte.detalle.datos.0.cliente', 'Cliente NCV-OTRA-EMPRESA');
+
+        $cliente->update(['razon_social' => '=HYPERLINK("https://example.invalid")']);
+        $csvNotas = $this->solicitudConToken($token)
+            ->get('/api/reportes/notas-credito-venta/exportar?desde=2026-12-01&hasta=2026-12-31')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+        $this->assertStringContainsString("'=HYPERLINK", $csvNotas);
+        $this->assertStringNotContainsString('Cliente NCV-OTRA-EMPRESA', $csvNotas);
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/ventas/'.$pedido->getKey().'/despachos/'.$pedido->despachos()->firstOrFail()->getKey().'/devoluciones')
+            ->assertOk()
+            ->assertJsonPath('devoluciones.data.0.nota_credito_venta.importe_aplicado', '5.00')
+            ->assertJsonPath('devoluciones.data.0.nota_credito_venta.saldo_favor_disponible', '0.00');
+        $urlReversion = '/api/ventas/'.$pedido->getKey().'/despachos/'.$pedido->despachos()->firstOrFail()->getKey().'/devoluciones/'.$devolucion['id'].'/revertir';
+        $this->solicitudConToken($token)->postJson($urlReversion, [
+            'clave_idempotencia' => '8c527851-2659-4b8c-a54a-254f34601e17',
+        ])->assertStatus(409);
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/cuentas-por-cobrar/'.$documento['cuenta_por_cobrar']['id'])
+            ->assertOk()
+            ->assertJsonPath('cuenta_por_cobrar.saldo_pendiente', '5.00')
+            ->assertJsonPath('cuenta_por_cobrar.cuotas.0.importe_ajustado_por_creditos', '5.00');
+        $this->solicitudConToken($token)
+            ->getJson('/api/reportes/antiguedad-saldos?tipo=cobrar&fecha_corte='.now()->toDateString())
+            ->assertOk()
+            ->assertJsonPath('reporte.totales_por_moneda.PEN.total', '5.00');
+        $this->solicitudConToken($token)->postJson('/api/devoluciones-venta/'.$devolucion['id'].'/nota-credito', $payload)
+            ->assertOk()->assertJsonPath('nota_credito.id', $notaId);
+
+        $this->solicitudConToken($token)->postJson('/api/notas-credito-venta/'.$notaId.'/revertir', [
+            'clave_idempotencia' => 'reversion-nota-credito-0001',
+            'fecha' => '2026-12-08',
+            'motivo' => 'Se cancela por error documental',
+        ])->assertCreated();
+        $this->solicitudConToken($token)
+            ->getJson('/api/reportes/notas-credito-venta?desde=2026-12-01&hasta=2026-12-31')
+            ->assertOk()
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido', '5.00')
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido_vigente', '0.00')
+            ->assertJsonPath('reporte.por_moneda.0.importe_emitido_revertido', '5.00')
+            ->assertJsonPath('reporte.detalle.datos.0.estado', 'revertida');
+        $this->solicitudConToken($token)
+            ->getJson('/api/cuentas-por-cobrar/'.$documento['cuenta_por_cobrar']['id'])
+            ->assertOk()
+            ->assertJsonPath('cuenta_por_cobrar.saldo_pendiente', '10.00');
+        $this->solicitudConToken($token)
+            ->getJson('/api/reportes/antiguedad-saldos?tipo=cobrar&fecha_corte=2026-12-08')
+            ->assertOk()
+            ->assertJsonPath('reporte.totales_por_moneda.PEN.total', '10.00');
+        $this->solicitudConToken($token)->postJson($urlReversion, [
+            'clave_idempotencia' => '8c527851-2659-4b8c-a54a-254f34601e18',
+        ])->assertCreated();
+
+        $this->assertDatabaseCount('notas_credito_venta', 2);
+        $this->assertDatabaseCount('nota_credito_venta_detalles', 2);
+        $this->assertDatabaseCount('nota_credito_venta_aplicaciones', 2);
+        $this->assertDatabaseCount('reversiones_notas_credito_venta', 1);
+    }
+
+    public function test_devolucion_anterior_a_factura_no_puede_acreditar_un_documento_emitido_despues(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'NCV-ANTERIOR');
+        $this->registrarStock($token, $almacen, $producto, '2');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '2']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '2', 'DESP-NCV-ANTERIOR');
+        $despacho = $pedido->despachos()->firstOrFail();
+        $devolucion = $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/despachos/'.$despacho->getKey().'/devoluciones', [
+            'clave_idempotencia' => '6471a28f-f6fd-4576-99dc-646a85fafac1',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $despacho->detalles()->firstOrFail()->getKey(), 'cantidad' => '1']],
+        ])->assertCreated()->json('devolucion');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'venta-posterior-devolucion', null, '1'))
+            ->assertCreated();
+
+        $this->solicitudConToken($token)->postJson('/api/devoluciones-venta/'.$devolucion['id'].'/nota-credito', [
+            'clave_idempotencia' => 'nota-credito-sin-factura-0001',
+            'fecha' => '2026-12-08',
+            'motivo' => 'No debe reconocer importe posterior',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['devolucion']);
+        $this->assertDatabaseCount('notas_credito_venta', 0);
+        $this->assertDatabaseHas('devolucion_venta_detalles', [
+            'devolucion_venta_id' => $devolucion['id'],
+            'cantidad_facturada_disponible' => '0.000000',
+        ]);
+    }
+
+    public function test_saldo_a_favor_de_nota_se_aplica_a_otra_cuenta_del_mismo_cliente_y_empresa(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'NCV-SALDO');
+        $this->registrarStock($token, $almacen, $producto, '2');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-NCV-SALDO-1');
+        $documento = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'venta-ncv-saldo-1'))
+            ->assertCreated()->json('documento');
+        $cuentaOriginal = $documento['cuenta_por_cobrar'];
+        $cuotaOriginal = $cuentaOriginal['cuotas'][0];
+
+        $caja = $empresa->cajas()->create(['codigo' => 'CJ-NCV-SALDO', 'nombre' => 'Caja notas de crédito', 'moneda' => 'PEN', 'activo' => true]);
+        $medio = $empresa->mediosPago()->create(['codigo' => 'EF-NCV-SALDO', 'nombre' => 'Efectivo', 'tipo' => 'efectivo', 'activo' => true]);
+        $sesion = $this->solicitudConToken($token)->postJson('/api/cajas/'.$caja->getKey().'/sesiones', [
+            'importe_apertura' => '100.00', 'tipo_cambio' => '1',
+        ])->assertCreated()->json('sesion_caja');
+        $this->solicitudConToken($token)->postJson('/api/cobros', [
+            'cliente_id' => $cliente->getKey(), 'origen_tipo' => 'caja', 'caja_id' => $caja->getKey(),
+            'sesion_caja_id' => $sesion['id'], 'medio_pago_id' => $medio->getKey(), 'fecha' => '2026-12-08',
+            'moneda' => 'PEN', 'tipo_cambio' => '1', 'importe_total' => '10.00', 'clave_idempotencia' => 'cobro-ncv-completo-0001',
+            'aplicaciones' => [['cuenta_id' => $cuentaOriginal['id'], 'cuota_id' => $cuotaOriginal['id'], 'importe_operacion' => '10.00', 'importe_cuenta' => '10.00']],
+        ])->assertCreated();
+
+        $despacho = $pedido->despachos()->firstOrFail();
+        $devolucion = $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/despachos/'.$despacho->getKey().'/devoluciones', [
+            'clave_idempotencia' => '3d4dfb6b-2a6e-4b1c-a96e-32002a760b67', 'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $despacho->detalles()->firstOrFail()->getKey(), 'cantidad' => '0.5']],
+        ])->assertCreated()->json('devolucion');
+        $nota = $this->solicitudConToken($token)->postJson('/api/devoluciones-venta/'.$devolucion['id'].'/nota-credito', [
+            'clave_idempotencia' => 'nota-ncv-saldo-0001', 'fecha' => '2026-12-08', 'motivo' => 'Saldo a favor por pago previo',
+        ])->assertCreated()->assertJsonPath('nota_credito.importe_aplicado', '0.00')->assertJsonPath('nota_credito.saldo_favor_disponible', '5.00')->json('nota_credito');
+        $this->solicitudConToken($token)->getJson('/api/notas-credito-venta?tercero_id='.$cliente->getKey())
+            ->assertOk()->assertJsonPath('notas_credito.data.0.saldo_favor_disponible', '5.00');
+
+        $this->solicitudConToken($token)->getJson('/api/reportes/saldos-favor')
+            ->assertOk()
+            ->assertJsonPath('reporte.cantidad_operaciones', 1)
+            ->assertJsonPath('reporte.por_tipo_y_moneda.0.tipo_saldo', 'nota_credito_venta')
+            ->assertJsonPath('reporte.por_tipo_y_moneda.0.saldo_disponible', '5.00')
+            ->assertJsonPath('reporte.detalle.datos.0.numero_documento', $nota['numero'])
+            ->assertJsonPath('reporte.detalle.datos.0.tercero', 'Cliente NCV-SALDO');
+
+        $this->solicitudConToken($tokenB)->getJson('/api/notas-credito-venta/'.$nota['id'])->assertNotFound();
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->getKey(), 'producto_id' => $producto->getKey(), 'cantidad' => '1', 'costo_unitario' => '5.00',
+        ])->assertCreated();
+        $pedidoSiguiente = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedidoSiguiente, $producto, $almacen, '1', 'DESP-NCV-SALDO-2');
+        $documentoSiguiente = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedidoSiguiente->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedidoSiguiente, 'venta-ncv-saldo-2'))
+            ->assertCreated()->json('documento');
+        $cuentaSiguiente = $documentoSiguiente['cuenta_por_cobrar'];
+        $this->solicitudConToken($token)->postJson('/api/notas-credito-venta/'.$nota['id'].'/aplicaciones', [
+            'clave_idempotencia' => 'aplicar-nota-ncv-saldo-0001',
+            'aplicaciones' => [[
+                'cuenta_id' => $cuentaSiguiente['id'], 'cuota_id' => $cuentaSiguiente['cuotas'][0]['id'], 'importe' => '5.00',
+            ]],
+        ])->assertCreated();
+        $this->solicitudConToken($token)
+            ->getJson('/api/cuentas-por-cobrar/'.$cuentaSiguiente['id'])
+            ->assertOk()->assertJsonPath('cuenta_por_cobrar.saldo_pendiente', '5.00');
+        $this->solicitudConToken($token)
+            ->getJson('/api/notas-credito-venta/'.$nota['id'])
+            ->assertOk()->assertJsonPath('nota_credito.saldo_favor_disponible', '0.00');
+        $this->solicitudConToken($token)->getJson('/api/reportes/saldos-favor')
+            ->assertOk()->assertJsonPath('reporte.cantidad_operaciones', 0);
+        $this->solicitudConToken($token)->postJson('/api/notas-credito-venta/'.$nota['id'].'/aplicaciones', [
+            'clave_idempotencia' => 'aplicar-nota-ncv-saldo-exceso-0001',
+            'aplicaciones' => [[
+                'cuenta_id' => $cuentaSiguiente['id'], 'cuota_id' => $cuentaSiguiente['cuotas'][0]['id'], 'importe' => '0.01',
+            ]],
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('nota_credito_venta_aplicaciones', 1);
+    }
+
+    public function test_credito_guarda_cuotas_y_rechaza_un_cronograma_que_no_suma_cien_por_ciento(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'CREDITO');
+        $this->registrarStock($token, $almacen, $producto, '1');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-CREDITO');
+
+        $invalido = $this->datosDocumento($pedido, 'venta-credito-invalido');
+        $invalido['condicion_pago'] = 'credito';
+        $invalido['cuotas'] = [
+            ['fecha_vencimiento' => '2026-12-17', 'porcentaje' => '40'],
+            ['fecha_vencimiento' => '2027-01-17', 'porcentaje' => '50'],
+        ];
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $invalido)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['cuotas']);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 0);
+
+        $valido = $this->datosDocumento($pedido, 'venta-credito-valido');
+        $valido['condicion_pago'] = 'credito';
+        $valido['cuotas'] = [
+            ['fecha_vencimiento' => '2026-12-17', 'porcentaje' => '40'],
+            ['fecha_vencimiento' => '2027-01-17', 'porcentaje' => '60'],
+        ];
+        $respuesta = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $valido)
+            ->assertCreated();
+
+        $this->assertDatabaseCount('cuentas_por_cobrar_cuotas', 2);
+        $this->assertSame(2, count($respuesta->json('documento.cuenta_por_cobrar.cuotas')));
+        $this->assertSame('40.0000', $respuesta->json('documento.cuenta_por_cobrar.cuotas.0.porcentaje'));
+    }
+
+    public function test_empresa_no_puede_consultar_documentos_ajenos_y_no_se_acepta_empresa_id(): void
+    {
+        [, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        [$clienteB, $productoB, $almacenB] = $this->prepararCatalogo($empresaB, 'OTRA');
+        $this->registrarStock($tokenB, $almacenB, $productoB, '1');
+        $pedidoB = $this->crearPedido($tokenB, (int) $clienteB->getKey(), [['producto_id' => $productoB->getKey(), 'cantidad' => '1']]);
+        $this->despachar($tokenB, $pedidoB, $productoB, $almacenB, '1', 'DESP-OTRA');
+        $respuesta = $this->solicitudConToken($tokenB)
+            ->postJson('/api/ventas/'.$pedidoB->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedidoB, 'venta-otra'))
+            ->assertCreated();
+
+        $documentoId = $respuesta->json('documento.id');
+        $this->solicitudConToken($tokenA)->getJson('/api/documentos-financieros-venta/'.$documentoId)->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/documentos-financieros-venta/'.$documentoId.'/preparacion-electronica')->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/cuentas-por-cobrar/'.$respuesta->json('documento.cuenta_por_cobrar.id'))->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/cuentas-por-cobrar')->assertOk()->assertJsonCount(0, 'cuentas_por_cobrar.data');
+
+        $solicitudConEmpresa = $this->datosDocumento($pedidoB, 'venta-empresa-client');
+        $solicitudConEmpresa['empresa_id'] = $empresaB->getKey();
+        $this->solicitudConToken($tokenA)
+            ->postJson('/api/ventas/'.$pedidoB->getKey().'/documentos-financieros/confirmar', $solicitudConEmpresa)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+    }
+
+    public function test_usuario_sin_permiso_de_confirmacion_no_puede_generar_deuda(): void
+    {
+        [$empresa] = $this->prepararAdministrador();
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'supervisor', 'activo' => true]);
+        $this->registrar->setPermissionsTeamId($empresa->getKey());
+        $rol = Role::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('codigo_sistema', 'supervisor')
+            ->firstOrFail();
+        $usuario->assignRole($rol);
+        $this->assertTrue($usuario->can('ventas.documentos_financieros.ver'));
+        $this->assertFalse($usuario->can('ventas.documentos_financieros.confirmar'));
+        $token = $this->crearToken($usuario, $empresa, 'supervisor-finanzas');
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/999/documentos-financieros/confirmar', [])
+            ->assertForbidden();
+        $this->assertDatabaseCount('documentos_financieros_venta', 0);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 0);
+    }
+
+    private function prepararAdministrador(): array
+    {
+        $usuario = User::factory()->create();
+        $empresa = Empresa::create([
+            'razon_social' => 'Empresa financiera '.$this->documento,
+            'numero_documento' => (string) $this->documento++,
+            'codigo_moneda' => 'PEN',
+            'activo' => true,
+        ]);
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
+
+        return [$empresa, $this->crearToken($usuario, $empresa, 'admin-finanzas')];
+    }
+
+    private function prepararCatalogo(Empresa $empresa, string $prefijo): array
+    {
+        $cliente = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC',
+            'numero_documento' => $prefijo.'-'.$this->documento++,
+            'razon_social' => 'Cliente '.$prefijo,
+            'es_cliente' => true,
+            'activo' => true,
+        ]);
+        $unidad = $empresa->unidadesMedida()->create([
+            'codigo' => 'UND-'.$prefijo,
+            'codigo_sunat' => 'NIU',
+            'descripcion' => 'Unidad',
+            'simbolo' => 'und',
+            'activo' => true,
+        ]);
+        $producto = $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->getKey(),
+            'codigo' => 'PROD-'.$prefijo,
+            'nombre' => 'Artículo '.$prefijo,
+            'tipo' => 'producto',
+            'precio_venta' => '10.00',
+            'controla_existencias' => true,
+            'activo' => true,
+        ]);
+        $almacen = $empresa->almacenes()->create([
+            'codigo' => 'ALM-'.$prefijo,
+            'nombre' => 'Almacén '.$prefijo,
+            'activo' => true,
+        ]);
+
+        return [$cliente, $producto, $almacen];
+    }
+
+    private function registrarStock(string $token, $almacen, Producto $producto, string $cantidad): void
+    {
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->getKey(),
+            'producto_id' => $producto->getKey(),
+            'cantidad' => $cantidad,
+            'costo_unitario' => '5.00',
+        ])->assertCreated();
+    }
+
+    private function crearPedido(string $token, int $clienteId, array $detalles): PedidoVenta
+    {
+        $respuesta = $this->solicitudConToken($token)->postJson('/api/ventas', [
+            'tercero_id' => $clienteId,
+            'fecha' => '2026-12-07',
+            'detalles' => $detalles,
+        ])->assertCreated();
+
+        return PedidoVenta::query()->findOrFail($respuesta->json('pedido.id'));
+    }
+
+    private function despachar(string $token, PedidoVenta $pedido, Producto $producto, $almacen, string $cantidad, string $numero): void
+    {
+        if ($pedido->fresh()->estado === PedidoVenta::ESTADO_BORRADOR) {
+            $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/aprobar')->assertOk();
+        }
+        $detalle = $pedido->detalles()->where('producto_id', $producto->getKey())->firstOrFail();
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido->getKey().'/despachos', [
+            'numero' => $numero,
+            'almacen_id' => $almacen->getKey(),
+            'fecha' => '2026-12-07',
+            'detalles' => [['detalle_id' => $detalle->getKey(), 'cantidad' => $cantidad]],
+        ])->assertCreated();
+    }
+
+    private function datosDocumento(PedidoVenta $pedido, string $idempotencyKey, ?int $detalleId = null, string $cantidad = '1'): array
+    {
+        $detalle = $detalleId === null ? $pedido->detalles()->firstOrFail() : $pedido->detalles()->findOrFail($detalleId);
+
+        return [
+            'idempotency_key' => $idempotencyKey,
+            'fecha' => '2026-12-07',
+            'condicion_pago' => 'contado',
+            'detalles' => [[
+                'pedido_venta_detalle_id' => $detalle->getKey(),
+                'cantidad' => $cantidad,
+            ]],
+        ];
+    }
+
+    private function crearToken(User $usuario, Empresa $empresa, string $nombre): string
+    {
+        $token = $usuario->createToken($nombre);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
+
+        return $token->plainTextToken;
+    }
+
+    private function solicitudConToken(string $token): self
+    {
+        Auth::forgetGuards();
+
+        return $this->withToken($token);
+    }
+}

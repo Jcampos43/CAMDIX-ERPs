@@ -1,0 +1,292 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Empresa;
+use App\Models\FacturaProveedor;
+use App\Models\OrdenCompra;
+use App\Models\RecepcionCompra;
+use App\Models\Tercero;
+use App\Models\User;
+use App\Services\CompraService;
+use App\Services\ProvisionarAdministradorInicialService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\TestCase;
+
+class FacturasProveedorApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $documento = 98000000000;
+
+    private PermissionRegistrar $registrar;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->registrar = app(PermissionRegistrar::class);
+        $this->registrar->setPermissionsTeamId(null);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->registrar->setPermissionsTeamId(null);
+        parent::tearDown();
+    }
+
+    public function test_http_confirma_factura_y_reconoce_cuenta_por_pagar(): void
+    {
+        [$empresa, $token, $proveedor, $orden, $recepcion, $detalle] = $this->prepararCompra('API');
+
+        $respuesta = $this->solicitudConToken($token)->postJson('/api/facturas-proveedor', $this->datosFactura(
+            $proveedor,
+            $orden,
+            $recepcion,
+            $detalle,
+            '5.000000',
+            '100.00'
+        ))->assertCreated()
+            ->assertJsonPath('factura.estado', FacturaProveedor::ESTADO_BORRADOR)
+            ->assertJsonPath('factura.empresa_id', $empresa->getKey());
+
+        $facturaId = $respuesta->json('factura.id');
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+
+        $confirmada = $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor/'.$facturaId.'/confirmar')
+            ->assertCreated()
+            ->assertJsonPath('cuenta_por_pagar.total', '100.00');
+
+        $this->assertDatabaseHas('facturas_proveedor', [
+            'id' => $facturaId,
+            'proveedor_tipo_documento' => $proveedor->tipo_documento,
+            'proveedor_numero_documento' => $proveedor->numero_documento,
+            'proveedor_razon_social' => $proveedor->razon_social,
+        ]);
+
+        $razonSocialProveedor = $proveedor->razon_social;
+        $proveedor->forceFill(['razon_social' => 'Proveedor actualizado después'])->save();
+        $this->solicitudConToken($token)
+            ->getJson('/api/facturas-proveedor/'.$facturaId)
+            ->assertOk()
+            ->assertJsonPath('factura_proveedor.proveedor_razon_social', $razonSocialProveedor);
+
+        $cuentaId = $confirmada->json('cuenta_por_pagar.id');
+        $this->solicitudConToken($token)
+            ->getJson('/api/cuentas-por-pagar/'.$cuentaId)
+            ->assertOk()
+            ->assertJsonPath('cuenta_por_pagar.factura_proveedor.id', $facturaId)
+            ->assertJsonPath('cuenta_por_pagar.cuotas.0.importe', '100.00');
+
+        $this->assertDatabaseHas('cuentas_por_pagar', [
+            'id' => $cuentaId,
+            'empresa_id' => $empresa->getKey(),
+            'factura_proveedor_id' => $facturaId,
+        ]);
+    }
+
+    public function test_http_impide_consultar_facturas_y_cuentas_de_otra_empresa(): void
+    {
+        [, $tokenA] = $this->prepararAdministrador('A');
+        [$empresaB, $tokenB, $proveedorB, $ordenB, $recepcionB, $detalleB] = $this->prepararCompra('B');
+        $factura = $this->solicitudConToken($tokenB)
+            ->postJson('/api/facturas-proveedor', $this->datosFactura($proveedorB, $ordenB, $recepcionB, $detalleB, '1.000000', '20.00'))
+            ->assertCreated();
+        $facturaId = $factura->json('factura.id');
+        $cuenta = $this->solicitudConToken($tokenB)
+            ->postJson('/api/facturas-proveedor/'.$facturaId.'/confirmar')
+            ->assertCreated();
+        $cuentaId = $cuenta->json('cuenta_por_pagar.id');
+
+        $this->solicitudConToken($tokenA)->getJson('/api/facturas-proveedor/'.$facturaId)->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/cuentas-por-pagar/'.$cuentaId)->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/cuentas-por-pagar')->assertOk()->assertJsonCount(0, 'cuentas_por_pagar.data');
+
+        $this->assertSame((int) $empresaB->getKey(), (int) FacturaProveedor::query()->findOrFail($facturaId)->empresa_id);
+        $this->assertDatabaseCount('cuentas_por_pagar', 1);
+    }
+
+    public function test_http_no_acepta_una_orden_de_compra_de_otra_empresa_en_una_factura(): void
+    {
+        [, $tokenA, $proveedorA] = $this->prepararCompra('AISLAMIENTO-A');
+        [, , , $ordenB, $recepcionB, $detalleB] = $this->prepararCompra('AISLAMIENTO-B');
+
+        $datos = $this->datosFactura($proveedorA, $ordenB, $recepcionB, $detalleB, '1.000000', '20.00');
+
+        $this->solicitudConToken($tokenA)
+            ->postJson('/api/facturas-proveedor', $datos)
+            ->assertNotFound();
+
+        $this->assertDatabaseCount('facturas_proveedor', 0);
+        $this->assertDatabaseCount('factura_proveedor_detalles', 0);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+    }
+
+    public function test_http_revierte_factura_si_se_envia_una_recepcion_de_otra_empresa(): void
+    {
+        [, $tokenA, $proveedorA, $ordenA] = $this->prepararCompra('RECEPCION-A');
+        [, , , , $recepcionB, $detalleB] = $this->prepararCompra('RECEPCION-B');
+
+        $datos = $this->datosFactura($proveedorA, $ordenA, $recepcionB, $detalleB, '1.000000', '20.00');
+
+        $this->solicitudConToken($tokenA)
+            ->postJson('/api/facturas-proveedor', $datos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['detalles.0.recepcion_compra_id']);
+
+        $this->assertDatabaseCount('facturas_proveedor', 0);
+        $this->assertDatabaseCount('factura_proveedor_detalles', 0);
+        $this->assertDatabaseCount('factura_proveedor_cuotas', 0);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+    }
+
+    public function test_http_rechaza_empresa_id_enviada_al_registrar_una_factura(): void
+    {
+        [$empresa, $token, $proveedor, $orden, $recepcion, $detalle] = $this->prepararCompra('BODY-EMPRESA');
+        $datos = $this->datosFactura($proveedor, $orden, $recepcion, $detalle, '1.000000', '20.00');
+        $datos['empresa_id'] = $empresa->getKey() + 1000;
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor', $datos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+
+        $this->assertDatabaseCount('facturas_proveedor', 0);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+    }
+
+    public function test_rutas_de_facturas_y_cuentas_exigen_autenticacion_y_empresa_activa(): void
+    {
+        $this->getJson('/api/facturas-proveedor')->assertUnauthorized();
+        $this->getJson('/api/cuentas-por-pagar')->assertUnauthorized();
+
+        $usuario = User::factory()->create();
+        $empresa = Empresa::create([
+            'razon_social' => 'Empresa sin selección '.$this->documento,
+            'numero_documento' => (string) $this->documento++,
+            'codigo_moneda' => 'PEN',
+            'activo' => true,
+        ]);
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
+        $token = $usuario->createToken('sin-empresa')->plainTextToken;
+
+        $this->solicitudConToken($token)->getJson('/api/facturas-proveedor')->assertStatus(409);
+        $this->solicitudConToken($token)->getJson('/api/cuentas-por-pagar')->assertStatus(409);
+    }
+
+    /** @return array{Empresa, string, Tercero, OrdenCompra, RecepcionCompra, mixed} */
+    private function prepararCompra(string $prefijo): array
+    {
+        $usuario = User::factory()->create();
+        $empresa = Empresa::create([
+            'razon_social' => 'Empresa API CxP '.$prefijo.' '.$this->documento,
+            'numero_documento' => (string) $this->documento++,
+            'codigo_moneda' => 'PEN',
+            'activo' => true,
+        ]);
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
+
+        $proveedor = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC',
+            'numero_documento' => 'PROV-'.$prefijo.'-'.$this->documento,
+            'razon_social' => 'Proveedor '.$prefijo,
+            'es_proveedor' => true,
+            'activo' => true,
+        ]);
+        $unidad = $empresa->unidadesMedida()->create([
+            'codigo' => 'UND-'.$prefijo,
+            'descripcion' => 'Unidad',
+            'simbolo' => 'und',
+            'activo' => true,
+        ]);
+        $producto = $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->getKey(),
+            'codigo' => 'PROD-'.$prefijo,
+            'nombre' => 'Producto '.$prefijo,
+            'tipo' => 'producto',
+            'precio_venta' => '10.00',
+            'controla_existencias' => true,
+            'activo' => true,
+        ]);
+        $almacen = $empresa->almacenes()->create([
+            'codigo' => 'ALM-'.$prefijo,
+            'nombre' => 'Almacén '.$prefijo,
+            'activo' => true,
+        ]);
+
+        $compras = app(CompraService::class);
+        $orden = $compras->crear($empresa, $usuario, [
+            'tercero_id' => $proveedor->getKey(),
+            'numero' => 'OC-'.$prefijo,
+            'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $producto->getKey(), 'cantidad' => '5', 'precio_unitario' => '20.00']],
+        ]);
+        $compras->aprobar($empresa, $usuario, (int) $orden->getKey());
+        $detalleOrden = $orden->detalles()->firstOrFail();
+        $recepcion = $compras->registrarRecepcion($empresa, $usuario, (int) $orden->getKey(), [
+            'numero' => 'REC-'.$prefijo,
+            'almacen_id' => $almacen->getKey(),
+            'fecha' => '2026-12-07',
+            'detalles' => [[
+                'detalle_id' => $detalleOrden->getKey(),
+                'cantidad' => '5',
+                'costo_unitario' => '20.00',
+            ]],
+        ]);
+
+        $token = $usuario->createToken('admin-api-'.$prefijo);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
+
+        return [$empresa, $token->plainTextToken, $proveedor, $orden, $recepcion, $recepcion->detalles()->firstOrFail()];
+    }
+
+    /** @return array{Empresa, string} */
+    private function prepararAdministrador(string $prefijo): array
+    {
+        $usuario = User::factory()->create();
+        $empresa = Empresa::create([
+            'razon_social' => 'Empresa API CxP '.$prefijo.' '.$this->documento,
+            'numero_documento' => (string) $this->documento++,
+            'codigo_moneda' => 'PEN',
+            'activo' => true,
+        ]);
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
+        $token = $usuario->createToken('admin-api-'.$prefijo);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
+
+        return [$empresa, $token->plainTextToken];
+    }
+
+    private function datosFactura(Tercero $proveedor, OrdenCompra $orden, RecepcionCompra $recepcion, $detalle, string $cantidad, string $importe): array
+    {
+        return [
+            'proveedor_id' => $proveedor->getKey(),
+            'orden_compra_id' => $orden->getKey(),
+            'documento_tipo' => '01',
+            'documento_serie' => 'F001',
+            'documento_numero' => 'API-'.$this->documento++,
+            'fecha_documento' => '2026-12-07',
+            'moneda' => 'PEN',
+            'condicion_pago' => 'contado',
+            'total' => $importe,
+            'detalles' => [[
+                'recepcion_compra_id' => $recepcion->getKey(),
+                'compra_detalle_id' => $detalle->compra_detalle_id,
+                'cantidad' => $cantidad,
+                'importe' => $importe,
+            ]],
+        ];
+    }
+
+    private function solicitudConToken(string $token): self
+    {
+        Auth::forgetGuards();
+
+        return $this->withToken($token);
+    }
+}

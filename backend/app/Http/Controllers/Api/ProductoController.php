@@ -1,0 +1,241 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Empresa;
+use App\Models\Producto;
+use App\Services\CalculoTotalesVentaService;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class ProductoController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $this->authorize('productos.ver');
+        $filtros = $request->validate([
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'tipo' => ['sometimes', Rule::in(['producto', 'servicio'])],
+            'activo' => ['sometimes', 'boolean'],
+            'controla_existencias' => ['sometimes', 'boolean'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = $this->empresaDelContexto($request)->productos()
+            ->with(['categoria', 'unidadMedida'])
+            ->orderBy('nombre')
+            ->orderBy('id');
+
+        if (isset($filtros['buscar'])) {
+            $termino = $filtros['buscar'];
+            $consulta->where(function ($consulta) use ($termino): void {
+                $consulta->where('codigo', 'like', '%'.$termino.'%')
+                    ->orWhere('codigo_barras', 'like', '%'.$termino.'%')
+                    ->orWhere('nombre', 'like', '%'.$termino.'%');
+            });
+        }
+
+        foreach (['tipo', 'activo', 'controla_existencias'] as $filtro) {
+            if (array_key_exists($filtro, $filtros)) {
+                $consulta->where($filtro, $filtros[$filtro]);
+            }
+        }
+
+        return response()->json(['productos' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function store(Request $request, CalculoTotalesVentaService $calculoTotales): JsonResponse
+    {
+        $this->authorize('productos.crear');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate($this->reglas($request, $empresa));
+        $datos['activo'] ??= true;
+        $datos['controla_existencias'] ??= $datos['tipo'] === 'producto';
+
+        try {
+            $producto = DB::transaction(function () use ($empresa, $datos, $calculoTotales): Producto {
+                $empresaBloqueada = $this->bloquearEmpresa($empresa);
+                $calculoTotales->resolverAfectacion(
+                    $empresaBloqueada,
+                    $datos['tipo_afectacion_tributaria'] ?? null,
+                    'tipo_afectacion_tributaria',
+                );
+
+                return $empresaBloqueada->productos()->create($datos);
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw $this->errorDocumentoDuplicado($request);
+        }
+
+        return response()->json([
+            'message' => 'Producto o servicio registrado correctamente.',
+            'producto' => $producto->load(['categoria', 'unidadMedida']),
+        ], 201);
+    }
+
+    public function show(Request $request, string $producto): JsonResponse
+    {
+        $this->authorize('productos.ver');
+
+        return response()->json([
+            'producto' => $this->productoDeEmpresa($request, $producto)->load(['categoria', 'unidadMedida']),
+        ]);
+    }
+
+    public function update(Request $request, string $producto, CalculoTotalesVentaService $calculoTotales): JsonResponse
+    {
+        $this->authorize('productos.editar');
+        $empresa = $this->empresaDelContexto($request);
+        $actual = $empresa->productos()->whereKey($producto)->firstOrFail();
+        $datos = $request->validate($this->reglas($request, $empresa, $actual));
+
+        if ($actual->activo && array_key_exists('activo', $datos) && ! $datos['activo']) {
+            $this->authorize('productos.archivar');
+        }
+
+        if (isset($datos['tipo']) && $datos['tipo'] !== $actual->tipo && ! array_key_exists('controla_existencias', $datos)) {
+            $datos['controla_existencias'] = $datos['tipo'] === 'producto';
+        }
+
+        try {
+            $registro = DB::transaction(function () use ($empresa, $producto, $datos, $calculoTotales): Producto {
+                $empresaBloqueada = $this->bloquearEmpresa($empresa);
+                $registro = $empresaBloqueada->productos()->whereKey($producto)->lockForUpdate()->firstOrFail();
+                if (array_key_exists('tipo_afectacion_tributaria', $datos)) {
+                    $calculoTotales->resolverAfectacion(
+                        $empresaBloqueada,
+                        $datos['tipo_afectacion_tributaria'],
+                        'tipo_afectacion_tributaria',
+                    );
+                }
+                $tipoFinal = $datos['tipo'] ?? $registro->tipo;
+                $activoFinal = $datos['activo'] ?? $registro->activo;
+                $controlExistenciasFinal = $datos['controla_existencias'] ?? $registro->controla_existencias;
+
+                if ($tipoFinal !== 'producto' || ! $activoFinal || ! $controlExistenciasFinal) {
+                    $this->validarProductoSinStockNiAjustesPendientes($empresaBloqueada, $registro);
+                }
+
+                $registro->fill($datos);
+                $registro->save();
+
+                return $registro->load(['categoria', 'unidadMedida']);
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw $this->errorDocumentoDuplicado($request);
+        }
+
+        return response()->json(['message' => 'Producto o servicio actualizado correctamente.', 'producto' => $registro]);
+    }
+
+    public function destroy(Request $request, string $producto): JsonResponse
+    {
+        $this->authorize('productos.eliminar');
+        $empresa = $this->empresaDelContexto($request);
+
+        DB::transaction(function () use ($empresa, $producto): void {
+            $empresaBloqueada = $this->bloquearEmpresa($empresa);
+            $registro = $empresaBloqueada->productos()->whereKey($producto)->lockForUpdate()->firstOrFail();
+            $this->validarProductoSinStockNiAjustesPendientes($empresaBloqueada, $registro);
+            $registro->delete();
+        });
+
+        return response()->json(['message' => 'Producto o servicio eliminado lógicamente.']);
+    }
+
+    private function empresaDelContexto(Request $request): Empresa
+    {
+        $empresa = $request->attributes->get('empresa_actual');
+        abort_unless($empresa instanceof Empresa, 409, 'No hay contexto empresarial válido.');
+
+        return $empresa;
+    }
+
+    private function productoDeEmpresa(Request $request, string $id): Producto
+    {
+        return $this->empresaDelContexto($request)->productos()->whereKey($id)->firstOrFail();
+    }
+
+    private function bloquearEmpresa(Empresa $empresa): Empresa
+    {
+        $empresaBloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+        abort_unless($empresaBloqueada->activo, 409, 'La empresa activa no admite cambios de inventario.');
+
+        return $empresaBloqueada;
+    }
+
+    private function validarProductoSinStockNiAjustesPendientes(Empresa $empresa, Producto $producto): void
+    {
+        $tieneSaldo = $empresa->existenciasAlmacen()
+            ->where('producto_id', $producto->getKey())
+            ->where('cantidad', '>', 0)
+            ->exists();
+        $tieneAjustesPendientes = $empresa->ajustesInventario()
+            ->where('producto_id', $producto->getKey())
+            ->where('estado', 'pendiente')
+            ->exists();
+
+        if ($tieneSaldo || $tieneAjustesPendientes) {
+            abort(409, 'No se puede desactivar, retirar o quitar el control de existencias mientras haya stock o conteos pendientes.');
+        }
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    private function reglas(Request $request, Empresa $empresa, ?Producto $actual = null): array
+    {
+        $codigoUnico = Rule::unique('productos', 'codigo')->where('empresa_id', $empresa->getKey());
+        $barrasUnico = Rule::unique('productos', 'codigo_barras')->where('empresa_id', $empresa->getKey());
+
+        if ($actual !== null) {
+            $codigoUnico->ignore($actual->getKey());
+            $barrasUnico->ignore($actual->getKey());
+        }
+
+        $reglas = [
+            'empresa_id' => ['prohibited'],
+            'categoria_id' => [
+                'sometimes', 'nullable', 'integer',
+                Rule::exists('categorias_productos', 'id')
+                    ->where('empresa_id', $empresa->getKey())
+                    ->where('activo', true),
+            ],
+            'unidad_medida_id' => [
+                $actual === null ? 'required' : 'sometimes', 'required', 'integer',
+                Rule::exists('unidades_medida', 'id')
+                    ->where('empresa_id', $empresa->getKey())
+                    ->where('activo', true),
+            ],
+            'codigo' => [$actual === null ? 'required' : 'sometimes', 'required', 'string', 'max:50', $codigoUnico],
+            'codigo_barras' => ['sometimes', 'nullable', 'string', 'max:64'],
+            'codigo_catalogo_sunat' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'nombre' => [$actual === null ? 'required' : 'sometimes', 'required', 'string', 'max:200'],
+            'descripcion' => ['sometimes', 'nullable', 'string', 'max:10000'],
+            'tipo' => [$actual === null ? 'required' : 'sometimes', 'required', Rule::in(['producto', 'servicio'])],
+            'precio_venta' => [$actual === null ? 'required' : 'sometimes', 'required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'precio_compra_referencial' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'tipo_afectacion_tributaria' => ['sometimes', 'nullable', 'string', 'max:10'],
+            'controla_existencias' => ['sometimes', 'boolean'],
+            'activo' => ['sometimes', 'boolean'],
+        ];
+
+        if ($request->filled('codigo_barras')) {
+            $reglas['codigo_barras'][] = $barrasUnico;
+        }
+
+        return $reglas;
+    }
+
+    private function errorDocumentoDuplicado(Request $request): ValidationException
+    {
+        $campo = $request->filled('codigo_barras') ? 'codigo_barras' : 'codigo';
+
+        return ValidationException::withMessages([
+            $campo => 'El código ya está registrado en esta empresa.',
+        ]);
+    }
+}

@@ -1,0 +1,349 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\AjusteInventario;
+use App\Models\Empresa;
+use App\Models\OperacionInventario;
+use App\Models\User;
+use App\Services\InventarioService;
+use App\Support\CsvSeguro;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+class InventarioController extends Controller
+{
+    public function __construct(private readonly InventarioService $inventario) {}
+
+    public function existencias(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['sometimes', 'integer', 'min:1'],
+            'producto_id' => ['sometimes', 'integer', 'min:1'],
+            'solo_con_saldo' => ['sometimes', 'boolean'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = $empresa->existenciasAlmacen()
+            ->with(['almacen', 'producto'])
+            ->orderBy('almacen_id')
+            ->orderBy('producto_id');
+
+        foreach (['almacen_id', 'producto_id'] as $filtro) {
+            if (isset($filtros[$filtro])) {
+                $consulta->where($filtro, $filtros[$filtro]);
+            }
+        }
+
+        if (($filtros['solo_con_saldo'] ?? false) === true) {
+            $consulta->where('cantidad', '>', 0);
+        }
+
+        return response()->json(['existencias' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function kardex(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['required', 'integer', 'min:1'],
+            'producto_id' => ['required', 'integer', 'min:1'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $almacen = $empresa->almacenes()->withTrashed()->whereKey($filtros['almacen_id'])->firstOrFail();
+        $producto = $empresa->productos()->withTrashed()->whereKey($filtros['producto_id'])->firstOrFail();
+
+        return response()->json([
+            'almacen' => $almacen,
+            'producto' => $producto,
+            'movimientos' => $empresa->movimientosInventario()
+                ->with('operacion.usuario')
+                ->where('almacen_id', $almacen->getKey())
+                ->where('producto_id', $producto->getKey())
+                ->orderBy('id')
+                ->paginate($filtros['por_pagina'] ?? 50),
+        ]);
+    }
+
+    public function exportarKardex(Request $request): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'pagina' => ['prohibited'],
+            'page' => ['prohibited'],
+            'por_pagina' => ['prohibited'],
+            'almacen_id' => ['required', 'integer', 'min:1'],
+            'producto_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $almacen = $empresa->almacenes()->withTrashed()->whereKey($filtros['almacen_id'])->firstOrFail();
+        $producto = $empresa->productos()->withTrashed()->whereKey($filtros['producto_id'])->firstOrFail();
+        $filas = DB::table('movimientos_inventario as mi')
+            ->join('operaciones_inventario as oi', function ($join): void {
+                $join->on('oi.empresa_id', '=', 'mi.empresa_id')
+                    ->on('oi.id', '=', 'mi.operacion_id');
+            })
+            ->leftJoin('users as u', 'u.id', '=', 'oi.usuario_id')
+            ->where('mi.empresa_id', $empresa->getKey())
+            ->where('mi.almacen_id', $almacen->getKey())
+            ->where('mi.producto_id', $producto->getKey())
+            ->orderBy('mi.id')
+            ->select([
+                'mi.created_at', 'mi.tipo as tipo_movimiento', 'oi.tipo as tipo_operacion',
+                'oi.referencia', 'oi.observacion', 'u.name as usuario_nombre', 'u.email as usuario_correo',
+                'mi.cantidad', 'mi.cantidad_anterior', 'mi.cantidad_posterior',
+                'mi.costo_unitario', 'mi.costo_total',
+                'mi.costo_promedio_anterior', 'mi.costo_promedio_posterior',
+            ])
+            ->cursor();
+
+        $nombre = sprintf('kardex_almacen_%d_producto_%d.csv', $almacen->getKey(), $producto->getKey());
+
+        return response()->streamDownload(function () use ($filas, $almacen, $producto): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'almacen_codigo', 'almacen', 'producto_codigo', 'producto', 'fecha_hora',
+                'tipo_movimiento', 'tipo_operacion', 'referencia', 'observacion', 'usuario',
+                'cantidad', 'cantidad_anterior', 'cantidad_posterior', 'costo_unitario', 'costo_total',
+                'costo_promedio_anterior', 'costo_promedio_posterior',
+            ]);
+
+            foreach ($filas as $fila) {
+                fputcsv($salida, [
+                    CsvSeguro::texto($almacen->codigo),
+                    CsvSeguro::texto($almacen->nombre),
+                    CsvSeguro::texto($producto->codigo),
+                    CsvSeguro::texto($producto->nombre),
+                    CsvSeguro::texto($fila->created_at),
+                    CsvSeguro::texto($fila->tipo_movimiento),
+                    CsvSeguro::texto($fila->tipo_operacion),
+                    CsvSeguro::texto($fila->referencia),
+                    CsvSeguro::texto($fila->observacion),
+                    CsvSeguro::texto($fila->usuario_nombre ?: $fila->usuario_correo),
+                    (string) $fila->cantidad,
+                    (string) $fila->cantidad_anterior,
+                    (string) $fila->cantidad_posterior,
+                    (string) $fila->costo_unitario,
+                    (string) $fila->costo_total,
+                    (string) $fila->costo_promedio_anterior,
+                    (string) $fila->costo_promedio_posterior,
+                ]);
+            }
+
+            fclose($salida);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function storeSaldoInicial(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.movimientos.registrar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate($this->reglasMovimiento($empresa, true));
+        $operacion = $this->inventario->registrarSaldoInicial($empresa, $this->usuario($request), $datos);
+
+        return $this->respuestaOperacion($operacion, 'Saldo inicial registrado correctamente.');
+    }
+
+    public function storeEntrada(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.movimientos.registrar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate($this->reglasMovimiento($empresa, true));
+        $operacion = $this->inventario->registrarEntrada($empresa, $this->usuario($request), $datos);
+
+        return $this->respuestaOperacion($operacion, 'Entrada de inventario registrada correctamente.');
+    }
+
+    public function storeSalida(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.movimientos.registrar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate($this->reglasMovimiento($empresa, false));
+        $operacion = $this->inventario->registrarSalida($empresa, $this->usuario($request), $datos);
+
+        return $this->respuestaOperacion($operacion, 'Salida de inventario registrada correctamente.');
+    }
+
+    public function storeTransferencia(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.trasladar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_origen_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa)],
+            'almacen_destino_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa), 'different:almacen_origen_id'],
+            'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
+            'cantidad' => ['required', 'numeric', 'decimal:0,6', 'gt:0', 'max:9999999999999999.999999'],
+            'referencia' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
+        ]);
+        $operacion = $this->inventario->transferir($empresa, $this->usuario($request), $datos);
+
+        return $this->respuestaOperacion($operacion, 'Traslado registrado correctamente.');
+    }
+
+    public function indexAjustes(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'estado' => ['sometimes', Rule::in([
+                AjusteInventario::ESTADO_PENDIENTE,
+                AjusteInventario::ESTADO_APROBADO,
+                AjusteInventario::ESTADO_RECHAZADO,
+            ])],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = $empresa->ajustesInventario()
+            ->with(['almacen', 'producto', 'solicitante', 'aprobador', 'rechazador'])
+            ->orderByDesc('id');
+
+        if (isset($filtros['estado'])) {
+            $consulta->where('estado', $filtros['estado']);
+        }
+
+        return response()->json(['ajustes' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function storeAjuste(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.contar');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa)],
+            'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
+            'cantidad_contada' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:9999999999999999.999999'],
+            'costo_unitario' => ['prohibited'],
+            'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
+        ]);
+        $ajuste = $this->inventario->solicitarAjuste($empresa, $this->usuario($request), $datos);
+
+        return response()->json(['message' => 'Conteo registrado y pendiente de aprobación.', 'ajuste' => $ajuste], 201);
+    }
+
+    public function showAjuste(Request $request, string $ajuste): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+
+        return response()->json([
+            'ajuste' => $this->empresaDelContexto($request)->ajustesInventario()
+                ->with(['almacen', 'producto', 'solicitante', 'aprobador', 'rechazador'])
+                ->whereKey($ajuste)
+                ->firstOrFail(),
+        ]);
+    }
+
+    public function aprobarAjuste(Request $request, string $ajuste): JsonResponse
+    {
+        $this->authorize('inventario.ajustar');
+        $this->authorize('inventario.aprobar_ajustes');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'costo_unitario' => ['sometimes', 'numeric', 'decimal:0,10', 'min:0', 'max:99999999999999.9999999999'],
+        ]);
+        $registro = $this->inventario->aprobarAjuste(
+            $this->empresaDelContexto($request),
+            $this->usuario($request),
+            (int) $ajuste,
+            $datos['costo_unitario'] ?? null,
+        );
+
+        return response()->json(['message' => 'Ajuste aprobado correctamente.', 'ajuste' => $registro]);
+    }
+
+    public function rechazarAjuste(Request $request, string $ajuste): JsonResponse
+    {
+        $this->authorize('inventario.ajustar');
+        $this->authorize('inventario.aprobar_ajustes');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'motivo_rechazo' => ['required', 'string', 'max:1000'],
+        ]);
+        $registro = $this->inventario->rechazarAjuste(
+            $this->empresaDelContexto($request),
+            $this->usuario($request),
+            (int) $ajuste,
+            $datos['motivo_rechazo'],
+        );
+
+        return response()->json(['message' => 'Ajuste rechazado correctamente.', 'ajuste' => $registro]);
+    }
+
+    private function empresaDelContexto(Request $request): Empresa
+    {
+        $empresa = $request->attributes->get('empresa_actual');
+        abort_unless($empresa instanceof Empresa, 409, 'No hay contexto empresarial válido.');
+
+        return $empresa;
+    }
+
+    private function usuario(Request $request): User
+    {
+        $usuario = $request->user();
+        abort_unless($usuario instanceof User, 401);
+
+        return $usuario;
+    }
+
+    private function respuestaOperacion(OperacionInventario $operacion, string $mensaje): JsonResponse
+    {
+        return response()->json(['message' => $mensaje, 'operacion' => $operacion], 201);
+    }
+
+    /** @return array<string, array<int, mixed>> */
+    private function reglasMovimiento(Empresa $empresa, bool $requiereCosto): array
+    {
+        return [
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa)],
+            'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
+            'cantidad' => ['required', 'numeric', 'decimal:0,6', 'gt:0', 'max:9999999999999999.999999'],
+            'costo_unitario' => [$requiereCosto ? 'required' : 'prohibited', 'numeric', 'decimal:0,10', 'min:0', 'max:99999999999999.9999999999'],
+            'referencia' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
+        ];
+    }
+
+    private function almacenActivoEn(Empresa $empresa): mixed
+    {
+        return Rule::exists('almacenes', 'id')->where(
+            fn (Builder $consulta): Builder => $consulta
+                ->where('empresa_id', $empresa->getKey())
+                ->where('activo', true)
+                ->whereNull('deleted_at')
+        );
+    }
+
+    private function productoActivoEn(Empresa $empresa): mixed
+    {
+        return Rule::exists('productos', 'id')->where(
+            fn (Builder $consulta): Builder => $consulta
+                ->where('empresa_id', $empresa->getKey())
+                ->where('tipo', 'producto')
+                ->where('controla_existencias', true)
+                ->where('activo', true)
+                ->whereNull('deleted_at')
+        );
+    }
+}

@@ -1,0 +1,237 @@
+<?php
+
+namespace App\Support;
+
+final class CatalogoPermisos
+{
+    /**
+     * Permiso => módulo, acción y significado funcional.
+     * Los nombres `plataforma.*` se excluyen por diseño de este catálogo.
+     *
+     * @return array<string, array{modulo: string, accion: string, descripcion: string}>
+     */
+    public static function permisos(): array
+    {
+        return [
+            'empresas.ver' => ['modulo' => 'empresas', 'accion' => 'ver', 'descripcion' => 'Consultar los datos de la empresa activa.'],
+            'empresas.editar' => ['modulo' => 'empresas', 'accion' => 'editar', 'descripcion' => 'Modificar los datos generales de la empresa activa.'],
+            'sucursales.ver' => ['modulo' => 'sucursales', 'accion' => 'ver', 'descripcion' => 'Consultar sucursales de la empresa activa.'],
+            'sucursales.crear' => ['modulo' => 'sucursales', 'accion' => 'crear', 'descripcion' => 'Registrar sucursales dentro de la empresa activa.'],
+            'sucursales.editar' => ['modulo' => 'sucursales', 'accion' => 'editar', 'descripcion' => 'Modificar datos de sucursales de la empresa activa.'],
+            'sucursales.eliminar' => ['modulo' => 'sucursales', 'accion' => 'eliminar', 'descripcion' => 'Retirar lógicamente sucursales de la empresa activa.'],
+            'roles.ver' => ['modulo' => 'roles', 'accion' => 'ver', 'descripcion' => 'Consultar roles de la empresa activa.'],
+            'roles.crear' => ['modulo' => 'roles', 'accion' => 'crear', 'descripcion' => 'Crear roles personalizados en la empresa activa.'],
+            'roles.editar' => ['modulo' => 'roles', 'accion' => 'editar', 'descripcion' => 'Cambiar nombre y descripción de roles de la empresa activa.'],
+            'roles.eliminar' => ['modulo' => 'roles', 'accion' => 'eliminar', 'descripcion' => 'Eliminar roles personalizados no asignados.'],
+            'roles.permisos.gestionar' => ['modulo' => 'roles', 'accion' => 'gestionar_permisos', 'descripcion' => 'Asignar permisos empresariales a roles.'],
+            'permisos.ver' => ['modulo' => 'roles', 'accion' => 'ver_permisos', 'descripcion' => 'Consultar el catálogo global de permisos empresariales.'],
+            'usuarios.roles.ver' => ['modulo' => 'usuarios', 'accion' => 'ver_membresias_y_roles', 'descripcion' => 'Consultar miembros, estados de membresía y roles de la empresa activa.'],
+            'usuarios.roles.gestionar' => ['modulo' => 'usuarios', 'accion' => 'gestionar_membresias_y_roles', 'descripcion' => 'Incorporar miembros, cambiar membresías y asignar o retirar roles autorizados.'],
+            'configuracion.ver' => ['modulo' => 'configuracion', 'accion' => 'ver', 'descripcion' => 'Consultar parámetros generales de la empresa activa.'],
+            'configuracion.gestionar' => ['modulo' => 'configuracion', 'accion' => 'gestionar', 'descripcion' => 'Crear, actualizar y eliminar parámetros generales de la empresa activa.'],
+
+            'terceros.ver' => ['modulo' => 'terceros', 'accion' => 'ver', 'descripcion' => 'Consultar clientes y proveedores.'],
+            'terceros.crear' => ['modulo' => 'terceros', 'accion' => 'crear', 'descripcion' => 'Registrar clientes y proveedores.'],
+            'terceros.editar' => ['modulo' => 'terceros', 'accion' => 'editar', 'descripcion' => 'Modificar datos de clientes y proveedores.'],
+            'terceros.eliminar' => ['modulo' => 'terceros', 'accion' => 'eliminar', 'descripcion' => 'Eliminar lógicamente terceros sin movimientos relacionados.'],
+
+            'productos.ver' => ['modulo' => 'productos', 'accion' => 'ver', 'descripcion' => 'Consultar productos, categorías y unidades.'],
+            'productos.crear' => ['modulo' => 'productos', 'accion' => 'crear', 'descripcion' => 'Registrar productos.'],
+            'productos.editar' => ['modulo' => 'productos', 'accion' => 'editar', 'descripcion' => 'Modificar datos de productos.'],
+            'productos.eliminar' => ['modulo' => 'productos', 'accion' => 'eliminar', 'descripcion' => 'Eliminar lógicamente productos, categorías o unidades sin relaciones que impidan su retiro.'],
+            'productos.archivar' => ['modulo' => 'productos', 'accion' => 'archivar', 'descripcion' => 'Archivar productos sin borrar su historial.'],
+            'productos.gestionar_precios' => ['modulo' => 'productos', 'accion' => 'gestionar_precios', 'descripcion' => 'Crear y modificar listas y precios de venta.'],
+
+            'inventario.ver' => ['modulo' => 'inventario', 'accion' => 'ver', 'descripcion' => 'Consultar existencias y movimientos.'],
+            'inventario.almacenes.ver' => ['modulo' => 'inventario', 'accion' => 'ver_almacenes', 'descripcion' => 'Consultar almacenes de la empresa activa.'],
+            'inventario.almacenes.gestionar' => ['modulo' => 'inventario', 'accion' => 'gestionar_almacenes', 'descripcion' => 'Crear, modificar y retirar lógicamente almacenes de la empresa activa.'],
+            'inventario.movimientos.registrar' => ['modulo' => 'inventario', 'accion' => 'registrar_movimientos', 'descripcion' => 'Registrar saldos iniciales y entradas o salidas manuales con trazabilidad.'],
+            'inventario.contar' => ['modulo' => 'inventario', 'accion' => 'contar', 'descripcion' => 'Registrar conteos físicos que generan solicitudes pendientes de ajuste.'],
+            'inventario.ajustar' => ['modulo' => 'inventario', 'accion' => 'ajustar', 'descripcion' => 'Aplicar la diferencia de existencias al aprobar un conteo.'],
+            'inventario.trasladar' => ['modulo' => 'inventario', 'accion' => 'trasladar', 'descripcion' => 'Trasladar existencias entre almacenes de la empresa.'],
+            'inventario.aprobar_ajustes' => ['modulo' => 'inventario', 'accion' => 'aprobar_ajustes', 'descripcion' => 'Aprobar o rechazar solicitudes de ajuste antes de cambiar el saldo.'],
+
+            'compras.ver' => ['modulo' => 'compras', 'accion' => 'ver', 'descripcion' => 'Consultar órdenes, recepciones y compras.'],
+            'compras.crear' => ['modulo' => 'compras', 'accion' => 'crear', 'descripcion' => 'Crear órdenes y documentos de compra.'],
+            'compras.editar' => ['modulo' => 'compras', 'accion' => 'editar', 'descripcion' => 'Modificar compras aún no aprobadas.'],
+            'compras.recibir' => ['modulo' => 'compras', 'accion' => 'recibir', 'descripcion' => 'Registrar recepción de mercadería comprada.'],
+            'compras.aprobar' => ['modulo' => 'compras', 'accion' => 'aprobar', 'descripcion' => 'Aprobar compras antes de su contabilización.'],
+            'compras.anular' => ['modulo' => 'compras', 'accion' => 'anular', 'descripcion' => 'Anular compras con las validaciones de estado correspondientes.'],
+            'compras.devoluciones.ver' => ['modulo' => 'compras', 'accion' => 'ver_devoluciones', 'descripcion' => 'Consultar devoluciones de productos a proveedores.'],
+            'compras.devoluciones.registrar' => ['modulo' => 'compras', 'accion' => 'registrar_devoluciones', 'descripcion' => 'Registrar devoluciones parciales de mercadería recibida, descontando existencias.'],
+            'compras.devoluciones.revertir' => ['modulo' => 'compras', 'accion' => 'revertir_devoluciones', 'descripcion' => 'Registrar una reversión compensatoria e inmutable de una devolución de compra.'],
+            'compras.facturas.ver' => ['modulo' => 'compras', 'accion' => 'ver_facturas_proveedor', 'descripcion' => 'Consultar facturas de proveedores y sus obligaciones de pago.'],
+            'compras.facturas.registrar' => ['modulo' => 'compras', 'accion' => 'registrar_facturas_proveedor', 'descripcion' => 'Registrar borradores de facturas de proveedores vinculadas a compras y recepciones.'],
+            'compras.facturas.confirmar' => ['modulo' => 'compras', 'accion' => 'confirmar_facturas_proveedor', 'descripcion' => 'Confirmar facturas de proveedores y generar cuentas por pagar.'],
+
+            'ventas.ver' => ['modulo' => 'ventas', 'accion' => 'ver', 'descripcion' => 'Consultar pedidos, despachos de productos y cumplimiento de servicios.'],
+            'ventas.crear' => ['modulo' => 'ventas', 'accion' => 'crear', 'descripcion' => 'Crear pedidos de productos inventariables y servicios.'],
+            'ventas.editar' => ['modulo' => 'ventas', 'accion' => 'editar', 'descripcion' => 'Modificar pedidos aún no aprobados.'],
+            'ventas.aprobar' => ['modulo' => 'ventas', 'accion' => 'aprobar', 'descripcion' => 'Aprobar pedidos antes de su despacho.'],
+            'ventas.despachar' => ['modulo' => 'ventas', 'accion' => 'despachar', 'descripcion' => 'Registrar despachos de productos inventariables mediante el kardex.'],
+            'ventas.servicios.registrar' => ['modulo' => 'ventas', 'accion' => 'registrar_cumplimiento_servicios', 'descripcion' => 'Registrar el cumplimiento total o parcial de servicios vendidos, sin generar movimientos de inventario.'],
+            'ventas.descuentos.aplicar' => ['modulo' => 'ventas', 'accion' => 'aplicar_descuentos', 'descripcion' => 'Aplicar descuentos porcentuales por línea y documento; no permite editar importes calculados.'],
+            'ventas.anular' => ['modulo' => 'ventas', 'accion' => 'anular', 'descripcion' => 'Anular pedidos que todavía no tengan despachos.'],
+            'ventas.devoluciones.ver' => ['modulo' => 'ventas', 'accion' => 'ver_devoluciones', 'descripcion' => 'Consultar devoluciones de productos recibidos de clientes.'],
+            'ventas.devoluciones.registrar' => ['modulo' => 'ventas', 'accion' => 'registrar_devoluciones', 'descripcion' => 'Registrar devoluciones parciales de productos despachados y reponer existencias.'],
+            'ventas.devoluciones.revertir' => ['modulo' => 'ventas', 'accion' => 'revertir_devoluciones', 'descripcion' => 'Registrar una reversión compensatoria e inmutable de una devolución de venta.'],
+            'ventas.cotizaciones.ver' => ['modulo' => 'ventas', 'accion' => 'ver_cotizaciones', 'descripcion' => 'Consultar cotizaciones de la empresa activa.'],
+            'ventas.cotizaciones.crear' => ['modulo' => 'ventas', 'accion' => 'crear_cotizaciones', 'descripcion' => 'Crear cotizaciones de productos inventariables y servicios.'],
+            'ventas.cotizaciones.editar' => ['modulo' => 'ventas', 'accion' => 'editar_cotizaciones', 'descripcion' => 'Editar cotizaciones que continúan en borrador.'],
+            'ventas.cotizaciones.registrar_respuesta' => ['modulo' => 'ventas', 'accion' => 'registrar_respuesta_cotizacion', 'descripcion' => 'Registrar que el cliente aceptó o rechazó una cotización.'],
+            'ventas.cotizaciones.convertir' => ['modulo' => 'ventas', 'accion' => 'convertir_cotizacion', 'descripcion' => 'Convertir una cotización aceptada en un pedido.'],
+            'ventas.cotizaciones.anular' => ['modulo' => 'ventas', 'accion' => 'anular_cotizaciones', 'descripcion' => 'Anular cotizaciones que no se hayan convertido en pedido.'],
+            'ventas.series.ver' => ['modulo' => 'ventas', 'accion' => 'ver_series', 'descripcion' => 'Consultar las series de numeración de los documentos de venta de la empresa activa.'],
+            'ventas.series.gestionar' => ['modulo' => 'ventas', 'accion' => 'gestionar_series', 'descripcion' => 'Crear series y cambiar serie predeterminada, estado y longitud del correlativo.'],
+            'ventas.documentos_financieros.ver' => ['modulo' => 'ventas', 'accion' => 'ver_documentos_financieros', 'descripcion' => 'Consultar documentos comerciales no fiscales y su obligación de cobro.'],
+            'ventas.documentos_financieros.confirmar' => ['modulo' => 'ventas', 'accion' => 'confirmar_documentos_financieros', 'descripcion' => 'Confirmar documentos comerciales no fiscales y generar una cuenta por cobrar.'],
+
+            'caja.ver' => ['modulo' => 'caja', 'accion' => 'ver', 'descripcion' => 'Consultar cajas y movimientos de caja.'],
+            'caja.configurar' => ['modulo' => 'caja', 'accion' => 'configurar', 'descripcion' => 'Crear, editar e inactivar cajas y medios de pago de la empresa.'],
+            'caja.abrir' => ['modulo' => 'caja', 'accion' => 'abrir', 'descripcion' => 'Abrir una sesión de caja.'],
+            'caja.cerrar' => ['modulo' => 'caja', 'accion' => 'cerrar', 'descripcion' => 'Cerrar y cuadrar una sesión de caja.'],
+            'caja.registrar_ingresos' => ['modulo' => 'caja', 'accion' => 'registrar_ingresos', 'descripcion' => 'Registrar ingresos de efectivo.'],
+            'caja.registrar_egresos' => ['modulo' => 'caja', 'accion' => 'registrar_egresos', 'descripcion' => 'Registrar egresos de efectivo.'],
+            'caja.anular_movimientos' => ['modulo' => 'caja', 'accion' => 'anular_movimientos', 'descripcion' => 'Anular movimientos de caja según sus reglas de auditoría.'],
+
+            'bancos.ver' => ['modulo' => 'bancos', 'accion' => 'ver', 'descripcion' => 'Consultar cuentas y movimientos bancarios.'],
+            'bancos.configurar' => ['modulo' => 'bancos', 'accion' => 'configurar', 'descripcion' => 'Crear, editar e inactivar cuentas bancarias de la empresa.'],
+            'bancos.registrar_movimientos' => ['modulo' => 'bancos', 'accion' => 'registrar_movimientos', 'descripcion' => 'Registrar movimientos bancarios.'],
+            'bancos.conciliar' => ['modulo' => 'bancos', 'accion' => 'conciliar', 'descripcion' => 'Conciliar movimientos bancarios.'],
+
+            'cuentas_por_cobrar.ver' => ['modulo' => 'cuentas_por_cobrar', 'accion' => 'ver', 'descripcion' => 'Consultar saldos y vencimientos de clientes.'],
+            'cuentas_por_cobrar.registrar_cobros' => ['modulo' => 'cuentas_por_cobrar', 'accion' => 'registrar_cobros', 'descripcion' => 'Registrar cobros de clientes.'],
+            'cuentas_por_cobrar.anular_cobros' => ['modulo' => 'cuentas_por_cobrar', 'accion' => 'anular_cobros', 'descripcion' => 'Anular cobros con las validaciones de auditoría correspondientes.'],
+            'cuentas_por_cobrar.registrar_ajustes' => ['modulo' => 'cuentas_por_cobrar', 'accion' => 'registrar_ajustes', 'descripcion' => 'Emitir notas de crédito comerciales no fiscales por devoluciones y aplicar saldos a favor a obligaciones del mismo cliente y moneda.'],
+            'cuentas_por_cobrar.anular_ajustes' => ['modulo' => 'cuentas_por_cobrar', 'accion' => 'anular_ajustes', 'descripcion' => 'Revertir notas de crédito comerciales no fiscales con registro inmutable.'],
+
+            'cuentas_por_pagar.ver' => ['modulo' => 'cuentas_por_pagar', 'accion' => 'ver', 'descripcion' => 'Consultar saldos y vencimientos de proveedores.'],
+            'cuentas_por_pagar.registrar_pagos' => ['modulo' => 'cuentas_por_pagar', 'accion' => 'registrar_pagos', 'descripcion' => 'Registrar pagos a proveedores.'],
+            'cuentas_por_pagar.aprobar_pagos' => ['modulo' => 'cuentas_por_pagar', 'accion' => 'aprobar_pagos', 'descripcion' => 'Aprobar pagos a proveedores.'],
+
+            'reportes.ver' => ['modulo' => 'reportes', 'accion' => 'ver', 'descripcion' => 'Consultar reportes empresariales autorizados.'],
+            'reportes.exportar' => ['modulo' => 'reportes', 'accion' => 'exportar', 'descripcion' => 'Exportar reportes empresariales autorizados.'],
+        ];
+    }
+
+    /** @return list<string> */
+    public static function nombres(): array
+    {
+        return array_keys(self::permisos());
+    }
+
+    /**
+     * Roles iniciales con privilegios separados por responsabilidad.
+     * `administrador` recibe todos los permisos empresariales definidos aquí.
+     *
+     * @return array<string, array{nombre: string, descripcion: string, permisos: list<string>}>
+     */
+    public static function rolesIniciales(): array
+    {
+        return [
+            'administrador' => [
+                'nombre' => 'administrador',
+                'descripcion' => 'Administra la empresa y todos sus módulos empresariales.',
+                'permisos' => self::nombres(),
+            ],
+            'gerente' => [
+                'nombre' => 'gerente',
+                'descripcion' => 'Supervisa la operación integral y aprueba operaciones de negocio.',
+                'permisos' => [
+                    'empresas.ver', 'usuarios.roles.ver', 'configuracion.ver',
+                    'sucursales.ver', 'sucursales.crear', 'sucursales.editar',
+                    'terceros.ver', 'terceros.crear', 'terceros.editar', 'terceros.eliminar',
+                    'productos.ver', 'productos.crear', 'productos.editar', 'productos.eliminar', 'productos.archivar', 'productos.gestionar_precios',
+                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes',
+                    'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir', 'compras.aprobar', 'compras.anular',
+                    'compras.devoluciones.ver', 'compras.devoluciones.registrar',
+                    'compras.devoluciones.revertir',
+                    'compras.facturas.ver', 'compras.facturas.registrar', 'compras.facturas.confirmar',
+                    'ventas.ver', 'ventas.crear', 'ventas.editar', 'ventas.aprobar', 'ventas.despachar', 'ventas.servicios.registrar', 'ventas.descuentos.aplicar', 'ventas.anular',
+                    'ventas.devoluciones.ver', 'ventas.devoluciones.registrar',
+                    'ventas.devoluciones.revertir',
+                    'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'ventas.cotizaciones.editar', 'ventas.cotizaciones.registrar_respuesta', 'ventas.cotizaciones.convertir', 'ventas.cotizaciones.anular',
+                    'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar',
+                    'caja.ver', 'caja.configurar', 'caja.abrir', 'caja.cerrar', 'caja.registrar_ingresos', 'caja.registrar_egresos', 'caja.anular_movimientos',
+                    'bancos.ver', 'bancos.configurar', 'bancos.registrar_movimientos', 'bancos.conciliar',
+                    'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_cobrar.anular_cobros', 'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes',
+                    'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'cuentas_por_pagar.aprobar_pagos',
+                    'reportes.ver', 'reportes.exportar',
+                ],
+            ],
+            'supervisor' => [
+                'nombre' => 'supervisor',
+                'descripcion' => 'Supervisa equipos operativos y autoriza ajustes y operaciones designadas.',
+                'permisos' => [
+                    'terceros.ver', 'productos.ver', 'sucursales.ver',
+                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.contar', 'inventario.ajustar', 'inventario.aprobar_ajustes',
+                    'compras.ver', 'compras.aprobar', 'compras.anular',
+                    'compras.facturas.ver',
+                    'ventas.ver', 'ventas.aprobar', 'ventas.servicios.registrar', 'ventas.descuentos.aplicar', 'ventas.anular',
+                    'ventas.devoluciones.ver', 'ventas.devoluciones.registrar', 'compras.devoluciones.ver',
+                    'compras.devoluciones.revertir', 'ventas.devoluciones.revertir',
+                    'ventas.cotizaciones.ver', 'ventas.cotizaciones.registrar_respuesta', 'ventas.cotizaciones.convertir', 'ventas.cotizaciones.anular',
+                    'ventas.series.ver', 'ventas.series.gestionar',
+                    'ventas.documentos_financieros.ver',
+                    'caja.ver', 'caja.abrir', 'caja.cerrar', 'caja.registrar_ingresos', 'caja.registrar_egresos', 'caja.anular_movimientos',
+                    'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
+                ],
+            ],
+            'vendedor' => [
+                'nombre' => 'vendedor',
+                'descripcion' => 'Gestiona clientes y prepara ventas y cobros sin aprobar ni anular operaciones.',
+                'permisos' => [
+                    'terceros.ver', 'terceros.crear', 'terceros.editar', 'productos.ver',
+                    'ventas.ver', 'ventas.crear', 'ventas.editar', 'ventas.servicios.registrar',
+                    'ventas.devoluciones.ver',
+                    'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'ventas.cotizaciones.editar', 'ventas.cotizaciones.registrar_respuesta', 'ventas.cotizaciones.convertir',
+                    'ventas.documentos_financieros.ver',
+                    'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'caja.ver', 'caja.registrar_ingresos',
+                ],
+            ],
+            'almacenero' => [
+                'nombre' => 'almacenero',
+                'descripcion' => 'Registra conteos, traslados y recepción física de mercadería.',
+                'permisos' => [
+                    'productos.ver', 'inventario.ver', 'inventario.almacenes.ver', 'inventario.contar', 'inventario.trasladar',
+                    'compras.ver', 'compras.recibir',
+                    'compras.devoluciones.ver',
+                    'ventas.ver', 'ventas.despachar',
+                ],
+            ],
+            'compras' => [
+                'nombre' => 'compras',
+                'descripcion' => 'Prepara compras y recepciones; no puede aprobar las compras que registra.',
+                'permisos' => [
+                    'terceros.ver', 'terceros.crear', 'terceros.editar', 'productos.ver',
+                    'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir',
+                    'compras.facturas.ver', 'compras.facturas.registrar',
+                    'compras.devoluciones.ver', 'compras.devoluciones.registrar',
+                ],
+            ],
+            'contabilidad' => [
+                'nombre' => 'contabilidad',
+                'descripcion' => 'Consulta operaciones y registra movimientos contables, cobros y pagos.',
+                'permisos' => [
+                    'terceros.ver', 'productos.ver', 'compras.ver', 'ventas.ver', 'caja.ver',
+                    'compras.devoluciones.ver', 'ventas.devoluciones.ver',
+                    'compras.facturas.ver', 'compras.facturas.confirmar',
+                    'bancos.ver', 'bancos.registrar_movimientos', 'bancos.conciliar',
+                    'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar',
+                    'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_cobrar.anular_cobros', 'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes',
+                    'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'reportes.ver', 'reportes.exportar',
+                ],
+            ],
+            'consulta' => [
+                'nombre' => 'consulta',
+                'descripcion' => 'Acceso de solo lectura a información operativa y reportes empresariales.',
+                'permisos' => [
+                    'terceros.ver', 'productos.ver', 'sucursales.ver', 'inventario.ver', 'inventario.almacenes.ver', 'compras.ver', 'ventas.ver', 'ventas.cotizaciones.ver',
+                    'compras.devoluciones.ver', 'ventas.devoluciones.ver',
+                    'compras.facturas.ver',
+                    'caja.ver', 'bancos.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
+                ],
+            ],
+        ];
+    }
+}
