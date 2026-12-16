@@ -1,0 +1,54 @@
+export const RUTAS_ERP = [
+  { key: 'dashboard', page: 'dashboard', label: 'Inicio', group: null, route: 'inicio', icon: 'home' },
+  { key: 'cotizaciones', page: 'cotizaciones', label: 'Cotizaciones', group: 'comercial', route: 'comercial/cotizaciones', icon: 'quote' },
+  { key: 'pedidos', page: 'ventas', label: 'Pedidos', group: 'comercial', route: 'comercial/pedidos', icon: 'cart' },
+  { key: 'notas_venta', page: 'notas_venta', label: 'Notas de venta', group: 'comercial', route: 'comercial/notas-de-venta', icon: 'document' },
+  { key: 'documentos_financieros_venta', page: 'documentos_financieros_venta', label: 'Documentos de venta', group: 'comercial', route: 'comercial/documentos-de-venta', icon: 'receipt' },
+  { key: 'listas_precios', page: 'listas_precios', label: 'Listas de precios', group: 'comercial', route: 'comercial/listas-de-precios', icon: 'tag' },
+  { key: 'reportes', page: 'reportes', label: 'Reportes', group: 'comercial', route: 'comercial/reportes', icon: 'chart' },
+  { key: 'compras', page: 'compras', label: 'Órdenes y recepciones', group: 'compras', route: 'compras/ordenes-y-recepciones', icon: 'cart' },
+  { key: 'facturas_proveedor', page: 'facturas_proveedor', label: 'Facturas de proveedores', group: 'compras', route: 'compras/facturas-de-proveedores', icon: 'receipt' },
+  { key: 'existencias', page: 'existencias', label: 'Existencias', group: 'almacenes', route: 'almacenes/existencias', icon: 'boxes' },
+  { key: 'kardex', page: 'kardex', label: 'Kardex', group: 'almacenes', route: 'almacenes/kardex', icon: 'layers' },
+  { key: 'cuentas_por_cobrar', page: 'cuentas_por_cobrar', label: 'Cuentas por cobrar', group: 'tesoreria', route: 'tesoreria/cuentas-por-cobrar', icon: 'wallet' },
+  { key: 'cuentas_por_pagar', page: 'cuentas_por_pagar', label: 'Cuentas por pagar', group: 'tesoreria', route: 'tesoreria/cuentas-por-pagar', icon: 'wallet' },
+  { key: 'antiguedad_saldos', page: 'antiguedad_saldos', label: 'Antigüedad de saldos', group: 'tesoreria', route: 'tesoreria/antiguedad-de-saldos', icon: 'chart' },
+  { key: 'cobros', page: 'cobros', label: 'Cobranzas', group: 'tesoreria', route: 'tesoreria/cobranzas', icon: 'arrow-down' },
+  { key: 'pagos', page: 'pagos', label: 'Pagos', group: 'tesoreria', route: 'tesoreria/pagos', icon: 'arrow-up' },
+  { key: 'cajas', page: 'cajas', label: 'Cajas', group: 'tesoreria', route: 'tesoreria/cajas', icon: 'cash' },
+  { key: 'sesiones_caja', page: 'sesiones_caja', label: 'Sesiones de caja', group: 'tesoreria', route: 'tesoreria/sesiones-de-caja', icon: 'clock' },
+  { key: 'cuentas_bancarias', page: 'cuentas_bancarias', label: 'Cuentas bancarias', group: 'tesoreria', route: 'tesoreria/cuentas-bancarias', icon: 'bank' },
+  { key: 'conciliaciones_bancarias', page: 'conciliaciones_bancarias', label: 'Conciliación bancaria', group: 'tesoreria', route: 'tesoreria/conciliacion-bancaria', icon: 'check' },
+  { key: 'medios_pago', page: 'medios_pago', label: 'Medios de pago', group: 'tesoreria', route: 'tesoreria/medios-de-pago', icon: 'card' },
+  { key: 'movimientos_tesoreria', page: 'movimientos_tesoreria', label: 'Movimientos', group: 'tesoreria', route: 'tesoreria/movimientos', icon: 'arrows' },
+  { key: 'terceros', page: 'terceros', label: 'Clientes y proveedores', group: 'maestros', route: 'maestros/terceros', icon: 'users' },
+  { key: 'productos', page: 'productos', label: 'Productos y servicios', group: 'maestros', route: 'maestros/productos-y-servicios', icon: 'box' },
+  { key: 'categorias', page: 'categorias', label: 'Categorías', group: 'maestros', route: 'maestros/categorias', icon: 'grid' },
+  { key: 'unidades', page: 'unidades', label: 'Unidades de medida', group: 'maestros', route: 'maestros/unidades-de-medida', icon: 'ruler' },
+  { key: 'almacenes', page: 'almacenes', label: 'Almacenes', group: 'maestros', route: 'maestros/almacenes', icon: 'warehouse' },
+  { key: 'sucursales', page: 'sucursales', label: 'Sucursales', group: 'maestros', route: 'maestros/sucursales', icon: 'building' },
+  { key: 'empresa', page: 'empresa', label: 'Empresa', group: 'administracion', route: 'administracion/empresa', icon: 'building' },
+  { key: 'configuracion', page: 'configuracion', label: 'Configuración', group: 'administracion', route: 'administracion/configuracion', icon: 'settings' },
+  { key: 'usuarios', page: 'usuarios', label: 'Usuarios', group: 'administracion', route: 'administracion/usuarios', icon: 'users' },
+  { key: 'roles', page: 'roles', label: 'Roles y permisos', group: 'administracion', route: 'administracion/roles-y-permisos', icon: 'shield' },
+  { key: 'sesiones_usuario', page: 'sesiones_usuario', label: 'Sesiones API', group: 'administracion', route: 'administracion/sesiones-api', icon: 'key', hidden: true },
+];
+
+export const GRUPOS_ERP = [
+  { id: 'comercial', label: 'Comercial', icon: 'briefcase' },
+  { id: 'compras', label: 'Compras', icon: 'cart' },
+  { id: 'almacenes', label: 'Almacenes', icon: 'boxes' },
+  { id: 'tesoreria', label: 'Tesorería', icon: 'wallet' },
+  // Contabilidad se incorpora cuando exista una pantalla funcional y autorizada.
+  { id: 'maestros', label: 'Maestros', icon: 'grid' },
+  { id: 'administracion', label: 'Administración', icon: 'settings' },
+];
+
+export function obtenerRutaERP(hash = '') {
+  const ruta = String(hash).replace(/^#\/?/, '').replace(/\/$/, '');
+  return RUTAS_ERP.find((item) => item.route === ruta) ?? RUTAS_ERP[0];
+}
+
+export function obtenerRutaPorPagina(pagina) {
+  return RUTAS_ERP.find((item) => item.page === pagina) ?? RUTAS_ERP[0];
+}

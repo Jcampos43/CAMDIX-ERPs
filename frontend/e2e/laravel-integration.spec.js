@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { mostrarEnlaceNavegacion, navegarA } from './navegacion-erp.js';
 import process from 'node:process';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
@@ -38,7 +39,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.getByRole('button', { name: /Crear empresa/ }).click();
   await expect(page.getByRole('heading', { name: `Hola, ${nombreUsuario.split(' ')[0]}` })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.welcome-block strong')).toHaveText(nombreEmpresa);
-  await expect(page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ })).toBeVisible();
+  await expect(await mostrarEnlaceNavegacion(page, /Conciliación bancaria/)).toBeVisible();
 
   const token = await page.evaluate(() => sessionStorage.getItem('camdix_token'));
   expect(token).toBeTruthy();
@@ -102,7 +103,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.reload();
   await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
 
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
   await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaId));
@@ -160,7 +161,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   });
 
   const numeroOrden = `OC${sufijoCodigo}`;
-  await page.locator('nav').getByRole('button', { name: /Compras/ }).click();
+  await navegarA(page, /Compras/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   await expect(page.getByRole('heading', { name: 'Crear en compras' })).toBeVisible();
   await page.getByLabel('Número de orden').fill(numeroOrden);
@@ -206,7 +207,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const fechaVencimiento = new Date(ahora);
   fechaVencimiento.setDate(fechaVencimiento.getDate() + 30);
   const fechaVencimientoTexto = `${fechaVencimiento.getFullYear()}-${String(fechaVencimiento.getMonth() + 1).padStart(2, '0')}-${String(fechaVencimiento.getDate()).padStart(2, '0')}`;
-  await page.locator('nav').getByRole('button', { name: /Facturas de proveedor/ }).click();
+  await navegarA(page, /Facturas de proveedor/);
   await expect(page.getByRole('heading', { name: 'Facturas de proveedor' })).toBeVisible();
   await page.getByRole('button', { name: '＋ Nueva factura' }).click();
   await expect(page.getByRole('heading', { name: 'Registrar borrador' })).toBeVisible();
@@ -256,7 +257,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(contenidoCsvCxP).toContain(fechaVencimientoTexto);
   expect(contenidoCsvCxP).toContain('12.00');
 
-  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  await navegarA(page, /Ventas/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   await expect(page.getByRole('heading', { name: 'Crear en ventas' })).toBeVisible();
   await page.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
@@ -296,7 +297,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(despachoParaDevolver.locator('.return-source-table tbody tr td').nth(3)).toHaveText('1');
 
   await detalleVenta.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
-  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await navegarA(page, /Documentos de venta/);
   await page.getByRole('button', { name: '＋ Emitir documento' }).click();
   await page.getByLabel('Pedido para facturar').selectOption(String(pedidoId));
   const cantidadesNetas = page.locator('.invoice-lines-table tbody tr').filter({ hasText: `Producto E2E ${sufijoCodigo}` });
@@ -306,7 +307,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(cantidadesNetas.locator('td').nth(6)).toHaveText('1');
   await page.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  await navegarA(page, /Ventas/);
   filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
   await filaPedido.getByRole('button', { name: `Ver detalle de Pedido ${pedidoCreado.numero}` }).click();
   const detalleVentaParaReversion = page.getByRole('dialog').last();
@@ -317,7 +318,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(devolucionActiva.locator('.return-source-table tbody tr td').nth(3)).toHaveText('2');
 
   await detalleVentaParaReversion.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
-  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await navegarA(page, /Documentos de venta/);
   await expect(page.getByRole('heading', { name: 'Documentos de venta' })).toBeVisible();
   await page.getByRole('button', { name: '＋ Emitir documento' }).click();
   await expect(page.getByRole('heading', { name: 'Confirmar documento y generar CxC' })).toBeVisible();
@@ -331,7 +332,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const cuota = cuentaPorCobrar.cuotas[0];
   expect(cuentaPorCobrar.importe_total).toBe('20.00');
 
-  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  await navegarA(page, /Ventas/);
   filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
   await filaPedido.getByRole('button', { name: `Ver detalle de Pedido ${pedidoCreado.numero}` }).click();
   const detalleVentaParaCredito = page.getByRole('dialog').last();
@@ -374,7 +375,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
     nombre: 'Efectivo E2E',
     tipo: 'efectivo',
   });
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await expect(page.getByRole('heading', { name: 'Sesiones de caja' })).toBeVisible();
   const botonAbrirCaja = page.getByRole('button', { name: 'Abrir caja', exact: true });
   await botonAbrirCaja.click();
@@ -399,7 +400,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const sesionAbierta = sesionesAbiertas.sesiones_caja.data.find((item) => Number(item.caja_id) === Number(caja.caja.id));
   expect(sesionAbierta?.id).toBeTruthy();
   const sesion = { sesion_caja: { id: sesionAbierta.id } };
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await expect(page.getByRole('heading', { name: 'Cobros' })).toBeVisible();
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
   const dialogCobro = page.getByRole('dialog');
@@ -424,7 +425,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(vencimientoCxCDespuesDelCobro?.saldo_pendiente).toBe('5.00');
 
   const registrarPagoDesdePantalla = async (importe) => {
-    await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+    await navegarA(page, /Pagos/);
     await expect(page.getByRole('heading', { name: 'Pagos' })).toBeVisible();
     await page.getByRole('button', { name: 'Registrar pago' }).click();
     const dialog = page.getByRole('dialog');
@@ -474,7 +475,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const vencimientoCxCReembolsado = vencimientosCxCReembolsados.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorCobrar.id));
   expect(vencimientoCxCReembolsado?.saldo_pendiente).toBe('9.00');
 
-  await page.locator('nav').getByRole('button', { name: /^Cobros$/ }).click();
+  await navegarA(page, /^Cobros$/);
   const filaCobroE2E = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social });
   await filaCobroE2E.getByRole('button', { name: `Ver detalle de cobro #${cobroE2E.id}` }).click();
   const detalleCobroDialogo = page.getByRole('dialog', { name: `Detalle de cobro #${cobroE2E.id}` });
@@ -486,7 +487,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(movimientosSesion.movimientos_tesoreria.data.map((movimiento) => movimiento.tipo)).toEqual([
     'apertura_caja', 'cobro', 'pago', 'pago', 'reembolso_cobro',
   ]);
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   const filaSesion = page.getByRole('row').filter({ hasText: `Caja E2E ${sufijoCodigo}` });
   await expect(filaSesion).toBeVisible();
   await filaSesion.getByRole('button', {
@@ -503,17 +504,17 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
 
   const resumen = await consultarJson(`/reportes/resumen?desde=${despachoE2E.fecha}&hasta=${despachoE2E.fecha}`);
   expect(resumen.reporte.ventas_despachadas.cantidad_despachos).toBeGreaterThan(0);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
 
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await expect(page.getByRole('heading', { name: 'Cobros' })).toBeVisible();
   await expect(page.getByRole('cell', { name: cliente.tercero.razon_social, exact: true })).toBeVisible({ timeout: 30_000 });
 
-  await page.locator('nav').getByRole('button', { name: 'Cuentas por pagar' }).click();
+  await navegarA(page, 'Cuentas por pagar');
   await expect(page.getByRole('heading', { name: 'Cuentas por pagar' })).toBeVisible();
   await expect(page.getByRole('cell', { name: `E2E-${sufijoCodigo}` })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await expect(page.getByRole('heading', { name: 'Pagos' })).toBeVisible();
   await expect(page.getByRole('cell', { name: `Proveedor E2E ${sufijoCodigo}`, exact: true })).toHaveCount(2);
 
@@ -526,7 +527,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
 
   await page.reload();
   await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
-  await page.locator('nav').getByRole('button', { name: /Inicio/ }).click();
+  await navegarA(page, /Inicio/);
   await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible();
   const tarjetaVencimientosProximos = page.locator('.upcoming-due-summary');
   await expect(tarjetaVencimientosProximos.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
@@ -579,7 +580,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
     }
   }
 
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   const filaSesionCaja = page.getByRole('row').filter({ hasText: `Caja E2E ${sufijoCodigo}` });
   await expect(filaSesionCaja.getByRole('cell').nth(5)).toContainText('94.00');
   await filaSesionCaja.getByRole('button', {

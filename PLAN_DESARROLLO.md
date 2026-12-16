@@ -1,3 +1,44 @@
+# Plan maestro de finalización de CAMDIX ERP
+
+Actualizado: 2026-12-16. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
+
+## Estado de control
+
+- Candidata preservada: `v0.1.0-rc.1`, commit `0f58ca8`.
+- Rama de trabajo: `feature/reorganizacion-interfaz`, iniciada desde el mismo commit candidato.
+- Primer bloque cerrado: navegación modular, estados de suscripción fail-closed, accesibilidad del menú y E2E adaptadas; suite Playwright **178 aprobadas / 3 optativas omitidas** confirmada el 2026-12-16.
+- Progreso base documentado: ERP 70% / MVP navegable 98%. Recalcular solo con evidencia de circuitos implementados y probados.
+- No se habilita emisión fiscal real; no se afirma conformidad tributaria ni contable.
+
+## Fases, dependencias y criterios de aceptación
+
+| Orden | Fase | Dependencias | Criterio de aceptación |
+| --- | --- | --- | --- |
+| 1 | Navegación y regresiones de interfaz — implementada; validar corrida final | Registro actual de permisos, planes y pantallas | Grupos compactos, rutas anidadas, migas y pestañas; módulos vacíos/no implementados ocultos; portal global separado; responsive y teclado; Playwright conserva todos los escenarios existentes y cubre los cambios. |
+| 2 | Brechas previas de interfaz — implementadas y cubiertas | Contratos de API y permisos existentes | Medios de pago se muestran con permisos aceptados por API; fechas usan límites del servidor; sucursales usan API y permisos empresariales. No repetir estos módulos sin una regresión nueva. |
+| 3 | Idempotencia financiera — verificada en implementación y pruebas existentes | Esquema de reversión ya migrado; contratos existentes | Claves ajenas en reversiones de cobros/pagos, movimientos y transferencias tienen pruebas específicas; conservar rollback y trazabilidad. No se encontró una brecha que justifique duplicar código o crear DDL. |
+| 4 | Cierre funcional de comercial, compras e inventario | Maestros, documentos y libro de inventario actuales | Matriz de flujos existente revisada; completar únicamente brechas verificadas en despachos, facturación parcial, devoluciones, recepciones, transferencias, ajustes y trazabilidad, con aislamiento y concurrencia probados. |
+| 5 | Cierre de tesorería | Obligaciones, aplicaciones y movimientos inmutables | Cobros/pagos, anticipos, reversiones, monedas, caja, bancos y conciliación reconciliados con saldos; límites e idempotencia cubiertos con pruebas y concurrencia InnoDB en esquema aislado existente. |
+| 6 | Contabilidad integrada | Reglas de reconocimiento, fuentes oficiales y periodos definidos | Plan configurable, asientos balanceados, idempotencia, cierres y reportes con trazabilidad; no declarar cumplimiento profesional/fiscal sin revisión competente. Aclarar antes decisiones de negocio que alteren reconocimiento. |
+| 7 | Importaciones y fabricación | Compras, costos, productos, inventario; reglas de costeo/producción | Implementar dominios y documentos solo con reglas verificables; preservar inventario append-only, costos exactos, idempotencia y asientos; especificar las decisiones comerciales bloqueantes sin simular pantallas. |
+| 8 | Facturación electrónica peruana | Artefactos SUNAT vigentes y revisión de reglas tributarias | Catálogos/UBL validados desde fuentes oficiales versionadas, firma desacoplada y adaptador de prueba; emisión real y certificados productivos permanecen deshabilitados sin autorización expresa. |
+| 9 | Reportes, dashboard y SaaS | Fuentes funcionales y permisos/planes efectivos | Datos exclusivamente reales; filtros y paginación según API; límites de plan efectivos en backend; aislamiento y solo lectura vencida verificados. |
+| 10 | Seguridad, rendimiento, demo y operación | Fases funcionales estabilizadas | Auditorías de permisos/aislamiento, consultas/caché, dependencia y secretos; demo aislada ficticia; restauración, monitoreo y guías probados sin tocar datos ajenos. |
+| 11 | Aceptación y cierre de release | Bloques anteriores | PHPUnit, unitarias, Playwright, lint, build, Pint, auditorías y verificaciones MariaDB autorizadas documentadas; revisión manual de teclado/lector separada; preparar candidata local solo con criterios cumplidos. |
+
+## Bloque cerrado: reorganización de interfaz — 2026-12-16
+
+La navegación está implementada en `frontend/src/navegacion.js`, `NavegacionERP.jsx` y `navegacion.css`, y reutiliza la visibilidad efectiva existente de permisos y módulos del plan. No se crean accesos ficticios para contabilidad, fabricación, gestiones fiscales ni operaciones aún ausentes. Playwright cubre selección de módulos, rutas hash, colapso, pestañas, foco, teclado, panel móvil, respuesta 503 de suscripción y separación del portal. La suite final pasó **178 pruebas y omitió 3 integraciones optativas**; esas integraciones reales se ejecutaron aparte y pasaron 3/3 durante el cierre local registrado en `PROGRESO.md`. La aceptación manual con lector de pantalla sigue pendiente.
+
+## Riesgos y bloqueos documentados
+
+- El acceso a los artefactos técnicos oficiales SUNAT sigue sin verificarse; no inferir Catálogo 03 ni habilitar emisión fiscal.
+- La aceptación manual con NVDA/lector equivalente sigue pendiente.
+- La recuperación de empresas sin administrador válido requiere flujo independiente autorizado.
+- Seguridad, TLS, secretos, monitoreo, RPO/RTO y restauración cifrada de producción requieren validación del entorno y responsables; no desplegar desde esta tarea.
+- El esquema de concurrencia y sus fixtures son persistentes; usar solo el esquema aislado existente y los ensayos documentados. No limpiar ni crear esquemas sin autorización.
+- Los porcentajes previos se mantienen como base documental hasta cerrar el primer bloque con resultados reales y revisar el alcance que la propia instrucción declara pendiente.
+
 ## Estado de esquema local y respaldo — 2026-12-15
 
 Con PHP 8.3.37, `artisan migrate:status` confirmó 53 migraciones `Ran` y una `Pending`: `2026_12_15_130000_add_snapshots_fiscales_a_ventas_y_facturas_proveedor`. `migrate --pretend --path=...` mostró únicamente columnas nullable aditivas en cinco tablas; `db:table` confirmó que esas columnas snapshot aún no existen en MariaDB local. Por eso los flujos que escriben o requieren esos snapshots no están listos en el esquema local hasta aplicar la migración. El usuario confirmó que `C:` y `D:` están completamente descifrados, con protección desactivada. No hay un destino cifrado verificado disponible; no se generó respaldo y la migración no se aplicó. Reanudar solo cuando se conecte o indique una ubicación cifrada aprobada fuera del checkout, y se pueda verificar la finalización, tamaño y SHA-256 del respaldo.

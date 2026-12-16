@@ -1,13 +1,14 @@
 # Progreso de CAMDIX ERP
 
-Última actualización: 2026-12-15
+Última actualización: 2026-12-16
 
 ## Estado del producto
 
-- Avance estimado del **ERP completo: 68%**. Refleja módulos comerciales y financieros implementados más una primera consola de plataforma; faltan ciclo de suscripciones, mayor general, reembolsos, emisión fiscal, operación de producción y otros controles integrales.
-- Avance estimado del **MVP comercial: 96%**. Compras, ventas, inventario, CxC/CxP, tesorería PEN/USD, reportes, dashboard y pantallas principales están integrados; E2E con Laravel/MariaDB se verificó antes en un esquema aislado. Quedan reglas de reembolso, accesibilidad manual y preparación operativa.
+- Avance estimado del **ERP completo: 70%**. Refleja el alcance comercial/financiero disponible y la plataforma SaaS; quedan contabilidad integrada, fabricación/importaciones, emisión fiscal verificable y preparación productiva.
+- Avance estimado del **MVP navegable: 98%**. Los circuitos comerciales, inventario y tesorería aprobados, suscripciones, límites y demo local están implementados; permanece pendiente aceptación manual con lector de pantalla y validación de SUNAT/producción. La cifra expresa cobertura aproximada, no conformidad ni disponibilidad productiva.
 - Las estimaciones representan cobertura funcional, no líneas de código ni calidad de producción. No equivalen a una certificación ni a una declaración de preparación para producción.
-- Verificación más reciente: PHP 8.3.37, suite backend **377/377 pruebas / 4.651 aserciones**, Pint; frontend **26/26** unitarias, Playwright **171 aprobadas / 3 integraciones opcionales omitidas**, ESLint y build Vite; `git diff --check` y escaneo de espacios finales. MariaDB 10.4.32 en `camdix_erp` se consultó de forma read-only; la migración nueva de snapshots sigue `Pending` y su SQL se revisó con `migrate --pretend`. No se ejecutó una migración real en esta etapa.
+- Verificación más reciente del código: PHP 8.3.37, PHPUnit **388/388 pruebas / 4.852 aserciones**, Pint; frontend **26/26** unitarias, Playwright **178 aprobadas / 3 integraciones optativas omitidas en esa corrida**, ESLint, build Vite y `git diff --check`. Las tres integraciones reales Laravel/React/MariaDB 10.4.32 se ejecutaron aparte y pasaron 3/3 en la verificación previa del 2026-12-16. Esta etapa de navegación no modificó backend, esquema ni bases de datos.
+- Estado local comprobado en el cierre técnico del 2026-12-16: **57 migraciones Ran / 0 Pending** en `camdix_erp`, demo y esquema aislado de concurrencia. Verificar el destino antes de operar en otros ambientes.
 - Portal de plataforma: login de operadores separado, listado/búsqueda/paginación de empresas, activación/suspensión auditada y consulta de auditorías; el PAT dura ocho horas y se almacena aparte del token empresarial.
 - Estado de plataforma: `2026_12_08_110000_create_plataforma_operadores_and_auditoria_tables.php` figura `Ran` en `camdix_erp`; las tablas del portal existen.
 - `migrate:status` de 2026-12-15 confirma que las migraciones aplicadas siguen `Ran` y `2026_12_15_130000_add_snapshots_fiscales_a_ventas_y_facturas_proveedor.php` está `Pending`. La conexión read-only identificó MariaDB 10.4.32 y `camdix_erp`; `migrate --pretend` produjo los `ALTER TABLE` esperados. No se ejecutó `migrate`.
@@ -2806,3 +2807,13 @@ Documentación creada: `MANUAL_USUARIO.md` y `GUIA_DEMO.md`; se actualizaron `AG
 La auditoría visual automatizada abarcó navegación, formularios, tablas, responsive, teclado, contraste, estados de error, impresión/exportación y plataforma mediante Playwright. Falta aceptación manual con NVDA u otro lector de pantalla. También faltan validación final del artefacto oficial SUNAT vigente y decisiones/controles de producción (TLS, secretos, monitorización, RPO/RTO y restauración cifrada). Emisión fiscal real sigue deshabilitada. El esquema literal vacío `$restoredatabase` y los esquemas de verificación se conservan.
 
 Avance estimado: **ERP 70% / MVP navegable 98%**. Son estimaciones de cobertura de funciones y circuitos implementados, no aceptación manual ni preparación productiva. No se declara el 100%.
+
+## Reorganización de navegación del ERP — 2026-12-16
+
+- Se reemplazó la lista plana por navegación modular con rutas hash anidadas para Inicio, Comercial, Compras, Almacenes, Tesorería, Maestros y Administración. Los grupos, subrutas, breadcrumbs y pestañas reutilizan los permisos y módulos del plan que entrega la aplicación; Contabilidad, Fabricación, fiscalidad y otras funciones aún no implementadas permanecen ocultas. El portal de plataforma solo se sirve desde `/plataforma` y sus subrutas.
+- El menú de escritorio se puede colapsar; el menú móvil usa diálogo modal, cierre por fondo/Escape y devolución del foco. Se ajustaron el estado de suscripción fail-closed, la sincronización de ruta y la dependencia de `clearSession`; no se cambiaron backend, reglas comerciales ni esquema.
+- E2E adaptadas sin reducir casos: `auth-company-dashboard.spec.js` pasó de 154 a 157 casos definidos. Playwright completo: **181 casos, 178 aprobados y 3 integraciones optativas omitidas**. Los tres E2E Laravel/React/MariaDB ya constan como pasados aparte en el cierre técnico de esta fecha. Prueba de navegación móvil dirigida: **13/13**.
+- Verificación: PHP 8.3.37 PHPUnit **388/388 / 4.852 aserciones**; frontend **26/26**; ESLint, Vite build, Pint con PHP 8.3.37 y `git diff --check` aprobados. La primera corrida Playwright se interrumpió al cerrar el servidor Vite y produjo errores `ERR_CONNECTION_REFUSED`; se repitió la suite completa con Vite estable y terminó con 178/178 aprobadas entre los casos no optativos.
+- Capturas Playwright visuales de la interfaz con datos de fixture: `D:\CAMDIX-ERP\capturas\camdix-navegacion-escritorio-fixture.png` y `D:\CAMDIX-ERP\capturas\camdix-navegacion-movil-fixture.png`. No prueban conexión real a MariaDB ni contienen datos de usuarios reales; se guardan fuera del repositorio.
+- Pendientes: aceptación manual con NVDA/lector equivalente, verificación de artefactos oficiales SUNAT y controles de preparación productiva. No se ejecutaron migraciones ni se modificaron bases en esta etapa.
+- Siguiente tarea: continuar el plan con las brechas operativas aún abiertas; no repetir los módulos ya cerrados. El porcentaje permanece **ERP 70% / MVP navegable 98%** y no expresa aceptación manual ni preparación para producción.

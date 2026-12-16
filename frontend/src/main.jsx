@@ -1,6 +1,7 @@
 import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
+import './navegacion.css';
 import './kardex.css';
 import './tesoreria.css';
 import './conciliacion-bancaria.css';
@@ -10,7 +11,9 @@ import './configuracion.css';
 
 const App = lazy(() => import('./App.jsx'));
 const PlataformaApp = lazy(() => import('./PlataformaApp.jsx'));
-const Aplicacion = window.location.pathname.startsWith('/plataforma') ? PlataformaApp : App;
+const rutaActual = window.location.pathname;
+const esRutaPlataforma = rutaActual === '/plataforma' || rutaActual.startsWith('/plataforma/');
+const Aplicacion = esRutaPlataforma ? PlataformaApp : App;
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>

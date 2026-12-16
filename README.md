@@ -108,6 +108,10 @@ Sustituye `123` y `456` por los IDs que acabas de comprobar. El segundo comando 
 
 Si la instancia activa se llama `camdix_erp`, **no ejecutes esos comandos**: se rechazarán. No se incluye una instrucción para crear o migrar un esquema demo, porque primero debe existir un destino aislado autorizado.
 
+## Navegación del ERP
+
+La interfaz agrupa las gestiones existentes en Inicio, Comercial, Compras, Almacenes, Tesorería, Maestros y Administración. Los submenús, rutas hash, migas de pan y pestañas reutilizan los permisos efectivos y los módulos del plan; las gestiones no implementadas, incluidas Contabilidad y Fabricación, permanecen ocultas. El menú de escritorio se puede contraer y en móvil abre un panel accesible por teclado. El portal global se mantiene separado en `/plataforma`.
+
 ## Verificaciones
 
 ```powershell

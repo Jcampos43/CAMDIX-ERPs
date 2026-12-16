@@ -3,6 +3,8 @@ import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO, rangoFechasDentroDeLimite, sumarDiasISO } from './fechasEmpresa.js';
 import { agruparSaldosPorMoneda } from './resumenSaldosTesoreria.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
+import NavegacionERP, { GRUPOS_ERP, IconoNavegacion } from './NavegacionERP.jsx';
+import { obtenerRutaERP, obtenerRutaPorPagina, RUTAS_ERP } from './navegacion.js';
 import { useAccessibleDialogs } from './useAccessibleDialogs.js';
 
 const AntiguedadSaldosPage = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AntiguedadSaldosPage })));
@@ -141,8 +143,6 @@ const MODULES = [
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
 ];
-
-const FUTURE_MODULES = ['Facturación electrónica fiscal'];
 
 function permisoVisibleModulo(module, permissions) {
   if (!Array.isArray(permissions)) return false;
@@ -311,18 +311,86 @@ function App() {
   const [apiConnectivity, setApiConnectivity] = useState('checking');
   const [permissionsError, setPermissionsError] = useState(false);
   const [permissionsLoading, setPermissionsLoading] = useState(false);
-  const [page, setPage] = useState('dashboard');
+  const initialRoute = obtenerRutaERP(window.location.hash);
+  const [page, setPageState] = useState(() => initialRoute.page);
+  const [routePath, setRoutePath] = useState(() => initialRoute.route);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('camdix_sidebar_collapsed') === 'true');
+  const [openNavigationGroup, setOpenNavigationGroup] = useState(() => initialRoute.group);
+  const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   const [liquidacionPendiente, setLiquidacionPendiente] = useState(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
   const [booted, setBooted] = useState(false);
   const [switchingCompany, setSwitchingCompany] = useState(false);
+  const setPage = useCallback((nextPage) => {
+    const item = obtenerRutaPorPagina(nextPage);
+    setPageState(item.page);
+    setRoutePath(item.route);
+    setOpenNavigationGroup(item.group);
+    const hash = `#/${item.route}`;
+    if (window.location.hash !== hash) window.history.pushState({ camdixRoute: true }, '', `${window.location.pathname}${window.location.search}${hash}`);
+  }, []);
+
+  useEffect(() => {
+    const syncRoute = () => {
+      const item = obtenerRutaERP(window.location.hash);
+      setPageState(item.page);
+      setRoutePath(item.route);
+      setOpenNavigationGroup(item.group);
+      const hash = `#/${item.route}`;
+      if (window.location.hash !== hash) window.history.replaceState({ camdixRoute: true }, '', `${window.location.pathname}${window.location.search}${hash}`);
+    };
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('camdix_sidebar_collapsed', String(sidebarCollapsed));
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    if (!mobileNavigationOpen) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape') return;
+      setMobileNavigationOpen(false);
+      requestAnimationFrame(() => document.getElementById('erp-mobile-menu-trigger')?.focus());
+    };
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [mobileNavigationOpen]);
   const notificationScopeAtRender = notificationScope.current;
   const notifyInCurrentContext = useCallback((nextNotice) => {
     if (notificationScope.current !== notificationScopeAtRender) return;
     if (!token || sessionStorage.getItem('camdix_token') !== token) return;
     setNotice(nextNotice);
   }, [notificationScopeAtRender, token]);
+
+  const clearSession = useCallback(() => {
+    sessionGeneration.current += 1;
+    notificationScope.current += 1;
+    sessionStorage.removeItem('camdix_token');
+    setToken(null);
+    setUser(null);
+    setCompany(null);
+    setCompanies([]);
+    setPermissions(null);
+    setApiConnectivity('unknown');
+    setPermissionsError(false);
+    setPermissionsLoading(false);
+    setPage('dashboard');
+    setLiquidacionPendiente(null);
+    setSwitchingCompany(false);
+    setNotice(null);
+  }, [setPage]);
 
   const loadEffectivePermissions = useCallback(async (activeToken, activeCompany, generation = sessionGeneration.current) => {
     const sessionIsCurrent = () => sessionGeneration.current === generation
@@ -395,7 +463,7 @@ function App() {
     } finally {
       if (sessionIsCurrent()) setBooted(true);
     }
-  }, [loadEffectivePermissions]);
+  }, [clearSession, loadEffectivePermissions]);
 
   const verifyApiConnection = useCallback(async () => {
     const activeToken = token;
@@ -495,26 +563,8 @@ function App() {
     };
     window.addEventListener('camdix:unauthorized', clearUnauthorizedSession);
     return () => window.removeEventListener('camdix:unauthorized', clearUnauthorizedSession);
-  }, []);
+  }, [setPage]);
 
-
-  function clearSession() {
-    sessionGeneration.current += 1;
-    notificationScope.current += 1;
-    sessionStorage.removeItem('camdix_token');
-    setToken(null);
-    setUser(null);
-    setCompany(null);
-    setCompanies([]);
-    setPermissions(null);
-    setApiConnectivity('unknown');
-    setPermissionsError(false);
-    setPermissionsLoading(false);
-    setPage('dashboard');
-    setLiquidacionPendiente(null);
-    setSwitchingCompany(false);
-    setNotice(null);
-  }
 
   async function handleAuth(credentials, register) {
     setBusy(true);
@@ -585,7 +635,7 @@ function App() {
     const tipo = objetivo.tipo === 'cobrar' ? 'cobro' : 'pago';
     setLiquidacionPendiente({ ...objetivo, empresaId: Number(company.id), tipo });
     setPage(tipo === 'cobro' ? 'cobros' : 'pagos');
-  }, [company]);
+  }, [company, setPage]);
 
   const consumirLiquidacionPendiente = useCallback((objetivo) => {
     setLiquidacionPendiente((actual) => (
@@ -629,17 +679,51 @@ function App() {
   const subscriptionError = subscriptionVigenteParaVista && subscriptionState.error;
   const modulosHabilitados = subscription?.modulos_habilitados;
   const permisosVisibles = useMemo(() => {
+    if (!subscriptionVigenteParaVista || subscriptionError) return null;
     const incluidos = permissions?.filter((permission) => planPermitePermiso(permission, modulosHabilitados));
     return subscription?.solo_lectura
       ? (incluidos ?? []).filter((permission) => permission.endsWith('.ver') || permission.endsWith('.exportar'))
       : incluidos;
-  }, [permissions, subscription, modulosHabilitados]);
+  }, [permissions, subscription, modulosHabilitados, subscriptionVigenteParaVista, subscriptionError]);
   const navModules = useMemo(() => MODULES.filter((module) => (
     permisoVisibleModulo(module, permisosVisibles) && planPermiteModulo(module.id, modulosHabilitados)
   )), [permisosVisibles, modulosHabilitados]);
+  const visibleNavigationItems = useMemo(() => RUTAS_ERP.filter((item) => (
+    item.page === 'dashboard' || item.page === 'sesiones_usuario' || navModules.some((module) => module.id === item.page)
+  )), [navModules]);
+  const visibleNavigationGroups = useMemo(() => GRUPOS_ERP.filter((group) => (
+    visibleNavigationItems.some((item) => item.group === group.id && !item.hidden)
+  )), [visibleNavigationItems]);
   const paginaVisible = page === 'dashboard' || page === 'sesiones_usuario' || navModules.some((module) => module.id === page)
     ? page
     : 'dashboard';
+  const currentNavigationItem = visibleNavigationItems.find((item) => item.route === routePath && item.page === paginaVisible)
+    ?? visibleNavigationItems.find((item) => item.page === paginaVisible)
+    ?? RUTAS_ERP[0];
+  const currentNavigationGroup = currentNavigationItem.group;
+  const activeModuleBase = MODULES.find((module) => module.id === paginaVisible);
+  const activeModule = activeModuleBase
+    ? { ...activeModuleBase, label: currentNavigationItem.label || activeModuleBase.label }
+    : null;
+
+  useEffect(() => {
+    if (!booted || !company?.id || permissionsLoading || permissionsError || !Array.isArray(permisosVisibles)) return;
+    if (page !== 'dashboard' && page !== 'sesiones_usuario' && !navModules.some((module) => module.id === page)) {
+      const hash = '#/inicio';
+      if (window.location.hash !== hash) window.history.replaceState({ camdixRoute: true }, '', `${window.location.pathname}${window.location.search}${hash}`);
+    }
+  }, [booted, company?.id, permissionsLoading, permissionsError, permisosVisibles, page, navModules]);
+
+  const navigateFromSidebar = useCallback((item) => {
+    setPage(item.page);
+    setMobileNavigationOpen(false);
+    if (window.matchMedia('(max-width: 650px)').matches) requestAnimationFrame(() => document.getElementById('main-content')?.focus());
+  }, [setPage]);
+
+  const closeMobileNavigation = useCallback(() => {
+    setMobileNavigationOpen(false);
+    requestAnimationFrame(() => document.getElementById('erp-mobile-menu-trigger')?.focus());
+  }, []);
 
   if (!booted) return <main className="loading-screen" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Cargando CAMDIX ERP…</main>;
   if (!token || !user) return <AuthScreen onSubmit={handleAuth} busy={busy} notice={notice} />;
@@ -652,44 +736,39 @@ function App() {
     return <CompanySetup user={user} companies={companies} onActivate={activateCompany} onCreate={createCompany} busy={busy} notice={notice} onLogout={logout} onManageSessions={() => setPage('sesiones_usuario')} />;
   }
 
-  const activeModule = MODULES.find((module) => module.id === paginaVisible);
-
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">Saltar al contenido principal</a>
-      <aside className="sidebar">
-        <div className="brand"><span className="brand-mark">C</span><span>CAMDIX<span className="brand-light"> ERP</span></span></div>
-        <div className="company-mini"><small>EMPRESA ACTIVA</small><strong title={company.razon_social}>{company.nombre_comercial || company.razon_social}</strong></div>
-        <nav aria-label="Navegación principal">
-          <button className={`nav-item ${paginaVisible === 'dashboard' ? 'selected' : ''}`} aria-current={paginaVisible === 'dashboard' ? 'page' : undefined} onClick={() => setPage('dashboard')}><span aria-hidden="true">⌂</span> Inicio</button>
-          <div className="nav-caption">GESTIÓN</div>
-          {navModules.map((item) => <button key={item.id} className={`nav-item ${paginaVisible === item.id ? 'selected' : ''}`} aria-current={paginaVisible === item.id ? 'page' : undefined} onClick={() => setPage(item.id)}><span aria-hidden="true">{item.icon}</span>{item.label}</button>)}
-          <div className="nav-caption">PRÓXIMAMENTE</div>
-          {FUTURE_MODULES.map((name) => <div key={name} className="nav-item disabled"><span>·</span>{name}<small>En preparación</small></div>)}
-        </nav>
-        <div className={`sidebar-foot api-connectivity api-connectivity-${apiConnectivity}`}>
-          <span className={`online-dot ${apiConnectivity}`} aria-hidden="true" />
-          <span role="status" aria-live="polite" aria-atomic="true">
-            {apiConnectivity === 'connected' ? 'Conectada a la API'
-              : apiConnectivity === 'disconnected' ? 'API no disponible'
-                : apiConnectivity === 'checking' ? 'Verificando API…' : 'Estado de API desconocido'}
-          </span>
-          <button
-            type="button"
-            className="api-check-button"
-            onClick={verifyApiConnection}
-            disabled={apiConnectivity === 'checking' || !token}
-            aria-label={apiConnectivity === 'disconnected' ? 'Reintentar conexión con la API' : 'Verificar conexión con la API'}
-          >
-            {apiConnectivity === 'disconnected' ? 'Reintentar' : apiConnectivity === 'checking' ? '…' : 'Verificar'}
-          </button>
-        </div>
-      </aside>
+      <NavegacionERP
+        empresa={company}
+        grupos={visibleNavigationGroups}
+        elementos={visibleNavigationItems}
+        paginaActiva={paginaVisible}
+        grupoActivo={currentNavigationGroup}
+        grupoAbierto={openNavigationGroup}
+        colapsada={sidebarCollapsed}
+        movilAbierto={mobileNavigationOpen}
+        onAlternarGrupo={(groupId) => setOpenNavigationGroup((current) => current === groupId ? null : groupId)}
+        onAlternarColapso={() => setSidebarCollapsed((current) => !current)}
+        onNavegar={navigateFromSidebar}
+        onCerrarMovil={closeMobileNavigation}
+        apiConnectivity={apiConnectivity}
+        onVerificarApi={verifyApiConnection}
+      />
 
       <div className="main-area">
         <header className="topbar">
-          <div className="topbar-title"><span className="eyebrow">ESPACIO DE TRABAJO</span><strong>{company.razon_social}</strong></div>
-          <div className="topbar-actions">
+          <button
+            type="button"
+            id="erp-mobile-menu-trigger"
+            className="mobile-menu-trigger"
+            aria-label="Abrir menú de navegación"
+            aria-controls="erp-sidebar"
+            aria-expanded={mobileNavigationOpen}
+            onClick={() => setMobileNavigationOpen(true)}
+          ><IconoNavegacion nombre="menu" /></button>
+          <div className="topbar-title erp-topbar-title"><span className="eyebrow">ESPACIO DE TRABAJO</span><strong>{company.razon_social}</strong></div>
+          <div className="topbar-actions erp-topbar-actions">
             <label className="company-switch"><span>Cambiar empresa</span><select value={company.id} disabled={busy} onChange={(event) => activateCompany(event.target.value)} aria-label="Empresa activa">
               {companies.map((item) => <option key={item.id} value={item.id}>{item.nombre_comercial || item.razon_social}</option>)}
             </select></label>
@@ -698,9 +777,22 @@ function App() {
             <button className="icon-button" title="Cerrar sesión" aria-label="Cerrar sesión" onClick={logout}>↗</button>
           </div>
         </header>
+        <nav className="erp-breadcrumbs" aria-label="Migas de pan">
+          {currentNavigationItem.page !== 'dashboard' && <><a href="#/inicio" onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); setPage('dashboard'); }}>Inicio</a><IconoNavegacion nombre="chevron" />{currentNavigationGroup && <><span>{GRUPOS_ERP.find((group) => group.id === currentNavigationGroup)?.label}</span><IconoNavegacion nombre="chevron" /></>}</>}
+          <span aria-current="page">{currentNavigationItem.label}</span>
+        </nav>
+        {currentNavigationGroup && visibleNavigationItems.filter((item) => item.group === currentNavigationGroup && !item.hidden).length > 1 && <nav className="erp-route-tabs" aria-label={`Secciones de ${GRUPOS_ERP.find((group) => group.id === currentNavigationGroup)?.label}`}>
+          {visibleNavigationItems.filter((item) => item.group === currentNavigationGroup && !item.hidden).map((item) => <a
+            key={item.key}
+            href={`#/${item.route}`}
+            aria-current={item.page === paginaVisible ? 'page' : undefined}
+            onClick={(event) => { if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return; event.preventDefault(); navigateFromSidebar(item); }}
+          >{item.label}</a>)}
+        </nav>}
         <span className="sr-only" aria-live="polite" aria-atomic="true">{paginaVisible === 'dashboard' ? 'Inicio' : paginaVisible === 'sesiones_usuario' ? 'Sesiones API' : activeModule?.label ?? 'Módulo'} cargado</span>
         <main id="main-content" className="main-content" tabIndex={-1}>
         {notice && <Notice notice={notice} onClose={() => setNotice(null)} />}
+        {!subscriptionVigenteParaVista && <div className="permission-note" role="status" aria-live="polite"><p>Verificando el acceso y los módulos habilitados para esta empresa…</p></div>}
         {subscription?.solo_lectura && <div className="subscription-readonly-banner" role="status"><strong>Acceso de solo lectura · {subscription.estado === 'sin_suscripcion' ? 'sin suscripción' : 'suscripción vencida'}</strong><span>Puedes consultar y exportar la información según tus permisos. Contacta a la administración de plataforma para renovar.</span></div>}
         {subscriptionError && <div className="permission-note" role="status"><p>No se pudo consultar el estado de la suscripción. El servidor mantiene sus controles de acceso.</p><button type="button" className="secondary-button" onClick={() => setSubscriptionRetry((value) => value + 1)}>Reintentar</button></div>}
         {permissionsError && <div className="permission-note" role="alert"><p>No se pudieron cargar los permisos de esta empresa. Los modulos y consultas protegidos se mantienen ocultos.</p><button type="button" className="secondary-button" onClick={retryPermissions} disabled={permissionsLoading}>{permissionsLoading ? "Consultando permisos..." : "Reintentar"}</button></div>}

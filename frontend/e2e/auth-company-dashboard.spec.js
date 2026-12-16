@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { Buffer } from 'node:buffer';
 import { escanearContrasteVisible, escanearNombresAccesibles } from './accesibilidad.js';
+import {
+  enlaceNavegacion,
+  enlaceNavegacionEnArbol,
+  grupoNavegacion,
+  mostrarEnlaceNavegacion,
+  navegarA,
+} from './navegacion-erp.js';
 
 const usuario = {
   id: 41,
@@ -1426,7 +1433,7 @@ test('inicia sesión, selecciona empresa y muestra el dashboard desde la API', a
 
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
   await expect(page.locator('.stat-card').filter({ hasText: 'Productos' })).toContainText('23');
   expect(api.solicitudes.some(({ path, query }) => path === '/api/productos'
     && new URLSearchParams(query).get('activo') === '1'
@@ -1448,6 +1455,11 @@ test('la aplicacion empresarial no descarga el codigo del portal de plataforma',
 
   await iniciarSesionYSeleccionarEmpresa(page);
 
+  expect(componentes.some((ruta) => ruta.endsWith('/src/App.jsx'))).toBe(true);
+  expect(componentes.some((ruta) => ruta.endsWith('/src/PlataformaApp.jsx'))).toBe(false);
+
+  await page.goto('/plataforma-extra');
+  await expect(page.getByRole('heading', { name: /Hola, Jorge/ })).toBeVisible();
   expect(componentes.some((ruta) => ruta.endsWith('/src/App.jsx'))).toBe(true);
   expect(componentes.some((ruta) => ruta.endsWith('/src/PlataformaApp.jsx'))).toBe(false);
 });
@@ -1512,7 +1524,7 @@ test('los formularios y reportes visibles cumplen contraste AA', async ({ page }
     expect(incumplimientos, nombre).toEqual([]);
   };
 
-  await page.locator('nav').getByRole('button', { name: 'Clientes y proveedores', exact: true }).click();
+  await navegarA(page, 'Clientes y proveedores');
   await expect(page.getByRole('heading', { name: 'Clientes y proveedores', exact: true })).toBeVisible();
   await comprobarPantalla('Lista de clientes y proveedores');
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
@@ -1520,7 +1532,7 @@ test('los formularios y reportes visibles cumplen contraste AA', async ({ page }
   await comprobarPantalla('Formulario de terceros');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Productos y servicios', exact: true }).click();
+  await navegarA(page, 'Productos y servicios');
   await expect(page.getByRole('heading', { name: 'Productos y servicios', exact: true })).toBeVisible();
   await comprobarPantalla('Lista de productos');
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
@@ -1528,7 +1540,7 @@ test('los formularios y reportes visibles cumplen contraste AA', async ({ page }
   await comprobarPantalla('Formulario de producto');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Cajas', exact: true }).click();
+  await navegarA(page, 'Cajas');
   await expect(page.getByRole('heading', { name: 'Cajas', exact: true })).toBeVisible();
   await comprobarPantalla('Lista de cajas');
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
@@ -1536,11 +1548,11 @@ test('los formularios y reportes visibles cumplen contraste AA', async ({ page }
   await comprobarPantalla('Formulario de caja');
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Reportes', exact: true }).click();
+  await navegarA(page, 'Reportes');
   await expect(page.getByRole('heading', { name: 'Reportes', exact: true })).toBeVisible();
   await comprobarPantalla('Reportes comerciales e inventario');
 
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
   await expect(page.getByRole('heading', { name: 'Programación de vencimientos' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Cuotas pendientes por vencimiento' })).toBeVisible();
   await comprobarPantalla('Antigüedad y programación de vencimientos');
@@ -1564,8 +1576,8 @@ test('las listas operativas restantes cumplen contraste AA', async ({ page }) =>
   ];
 
   for (const nombre of pantallas) {
-    const navegacion = page.locator('nav').getByRole('button', { name: new RegExp(nombre, 'i') });
-    await navegacion.click();
+    const navegacion = await mostrarEnlaceNavegacion(page, new RegExp(nombre, 'i'));
+    await navegarA(page, new RegExp(nombre, 'i'));
     await expect(navegacion).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.table-loading')).toHaveCount(0);
     const incumplimientos = await escanearContrasteVisible(page);
@@ -1591,8 +1603,8 @@ test('los formularios operativos representativos cumplen contraste AA', async ({
   ];
 
   for (const nombre of formularios) {
-    const navegacion = page.locator('nav').getByRole('button', { name: new RegExp(nombre, 'i') });
-    await navegacion.click();
+    const navegacion = await mostrarEnlaceNavegacion(page, new RegExp(nombre, 'i'));
+    await navegarA(page, new RegExp(nombre, 'i'));
     await expect(navegacion).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('.table-loading')).toHaveCount(0);
     const crear = page.getByRole('button', { name: /Nuevo registro/ });
@@ -1804,8 +1816,8 @@ test('el dashboard presenta saldos a favor por cartera y descarta respuestas de 
     await expect.poll(() => api.controlSaldosFavor.empresaAPendiente).toBe(true);
 
     const resumen = page.locator('.available-balances-summary');
-    await expect(resumen.getByText(/Anticipos de clientes/)).toBeVisible();
-    await expect(resumen.getByText('PEN 30.00', { exact: true })).toBeVisible();
+    await expect(resumen.locator('.table-loading')).toContainText('Consultando saldos disponibles');
+    await expect(resumen.getByText(/Anticipos de clientes/)).toHaveCount(0);
     await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
     await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
     await expect(resumen.getByText(/Anticipos a proveedores/)).toBeVisible();
@@ -1852,8 +1864,8 @@ test('el dashboard distingue despachos y recepciones por empresa, permiso y mone
     await expect.poll(() => api.controlResumenOperativo.empresaAPendiente).toBe(true);
 
     const resumen = page.locator('.operational-flow-summary');
-    await expect(resumen.getByText('Despachos de venta · 2', { exact: true })).toBeVisible();
-    await expect(resumen.getByText('PEN 150.00', { exact: true })).toBeVisible();
+    await expect(resumen.locator('.table-loading')).toContainText('Consultando actividad');
+    await expect(resumen.getByText(/Despachos de venta/)).toHaveCount(0);
     await expect(resumen.getByText(/Recepciones de compra/)).toHaveCount(0);
 
     await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
@@ -2164,27 +2176,91 @@ test('la navegación empresarial conserva sus módulos y se puede recorrer en m�
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-  const navegacion = page.getByRole('navigation', { name: 'Navegaci\u00f3n principal' });
-  const configuracion = navegacion.getByRole('button', { name: 'Configuración' });
+  await page.getByRole('button', { name: 'Abrir men\u00fa de navegaci\u00f3n' }).click();
+  const menuMovil = page.getByRole('dialog', { name: 'Men\u00fa de navegaci\u00f3n' });
+  await expect(menuMovil).toBeVisible();
+  await expect(menuMovil).toHaveAttribute('aria-modal', 'true');
+  const configuracion = await mostrarEnlaceNavegacion(page, 'Configuraci\u00f3n');
   await expect(configuracion).toBeVisible();
-
-  const antes = await navegacion.evaluate((elemento) => ({
-    ancho: elemento.clientWidth,
-    anchoContenido: elemento.scrollWidth,
-    derecha: elemento.getBoundingClientRect().right,
-    desbordamiento: getComputedStyle(elemento).overflowX,
-  }));
-  expect(antes.derecha).toBeLessThanOrEqual(375);
-  expect(antes.anchoContenido).toBeGreaterThan(antes.ancho);
-  expect(antes.desbordamiento).toBe('auto');
+  await expect(grupoNavegacion(page, 'Administraci\u00f3n')).toHaveAttribute('aria-expanded', 'true');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-  await configuracion.scrollIntoViewIfNeeded();
-  await expect(configuracion).toBeInViewport();
-  expect(await navegacion.evaluate((elemento) => elemento.scrollLeft)).toBeGreaterThan(0);
   await configuracion.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Configuración' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Configuraci\u00f3n' })).toBeVisible();
+  await expect(menuMovil).toHaveCount(0);
+  await expect(page.getByRole('main')).toBeFocused();
+});
+
+test('los grupos y las pestañas conservan la ruta hash y el estado activo', async ({ page }) => {
+  await interceptarApi(page, ['ventas.ver', 'ventas.cotizaciones.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+
+  const grupoComercial = grupoNavegacion(page, 'Comercial');
+  await expect(grupoComercial).toHaveAttribute('aria-expanded', 'false');
+  const panelId = await grupoComercial.getAttribute('aria-controls');
+  const panelComercial = page.locator(`#${panelId}`);
+  await expect(panelComercial).toBeHidden();
+
+  await grupoComercial.click();
+  await expect(grupoComercial).toHaveAttribute('aria-expanded', 'true');
+  await expect(enlaceNavegacion(page, 'Cotizaciones')).toBeVisible();
+  await grupoComercial.click();
+  await expect(grupoComercial).toHaveAttribute('aria-expanded', 'false');
+  await expect(panelComercial).toBeHidden();
+
+  await page.evaluate(() => { window.location.hash = '#/comercial/cotizaciones'; });
+  await expect(page).toHaveURL(/#\/comercial\/cotizaciones$/);
+  await expect(grupoComercial).toHaveAttribute('aria-expanded', 'true');
+  await expect(enlaceNavegacion(page, 'Cotizaciones')).toHaveAttribute('aria-current', 'page');
+
+  const pestañas = page.getByRole('navigation', { name: 'Secciones de Comercial' });
+  const pestañaPedidos = pestañas.getByRole('link', { name: 'Pedidos', exact: true });
+  await expect(pestañaPedidos).toBeVisible();
+  await pestañaPedidos.click();
+  await expect(page).toHaveURL(/#\/comercial\/pedidos$/);
+  await expect(pestañaPedidos).toHaveAttribute('aria-current', 'page');
+  await expect(enlaceNavegacion(page, 'Ventas')).toHaveAttribute('aria-current', 'page');
+});
+
+test('la navegación móvil funciona con teclado y cierra por backdrop o Escape devolviendo el foco', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await interceptarApi(page, ['terceros.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+
+  const trigger = page.getByRole('button', { name: 'Abrir menú de navegación' });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('dialog', { name: 'Menú de navegación' });
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-modal', 'true');
+
+  await enlaceNavegacion(page, 'Inicio').focus();
+  await page.keyboard.press('Tab');
+  const grupoMaestros = grupoNavegacion(page, 'Maestros');
+  await expect(grupoMaestros).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(grupoMaestros).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  const enlaceTerceros = enlaceNavegacion(page, 'Clientes y proveedores');
+  await expect(enlaceTerceros).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/maestros\/terceros$/);
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole('main')).toBeFocused();
+
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeVisible();
+  await page.mouse.click(350, 400);
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  await trigger.press('Enter');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(trigger).toBeFocused();
 });
 
 test('las tablas y el formulario de cobros caben en el viewport móvil', async ({ page }) => {
@@ -2193,7 +2269,7 @@ test('las tablas y el formulario de cobros caben en el viewport móvil', async (
     'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'caja.ver', 'caja.registrar_ingresos', 'test.mobile.cobro',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Cobros', exact: true }).click();
+  await navegarA(page, 'Cobros');
   await expect(page.getByRole('heading', { name: 'Cobros', exact: true })).toBeVisible({ timeout: 15000 });
   await expect(page.getByText('Cliente de prueba móvil')).toBeVisible({ timeout: 10000 });
   await expect(page.getByRole('button', { name: 'Ver detalle de cobro #880 de Cliente de prueba móvil' })).toBeVisible();
@@ -2233,7 +2309,7 @@ test('los formularios de compra y venta caben en un viewport movil', async ({ pa
   await iniciarSesionYSeleccionarEmpresa(page);
 
   for (const modulo of ['Compras', 'Ventas']) {
-    await page.locator('nav').getByRole('button', { name: modulo, exact: true }).click();
+    await navegarA(page, modulo);
     await page.getByRole('button', { name: /Nuevo registro/ }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -2273,32 +2349,32 @@ test('los formularios de tesoreria se pueden usar en un viewport movil', async (
   }
 
   for (const modulo of ['Cajas', 'Cuentas bancarias']) {
-    await page.locator('nav').getByRole('button', { name: modulo, exact: true }).click();
+    await navegarA(page, modulo);
     await page.getByRole('button', { name: 'Nuevo registro' }).click();
     const dialog = page.getByRole('dialog');
     await comprobarDialogo(dialog);
     await dialog.getByRole('button', { name: 'Cancelar' }).click();
   }
 
-  await page.locator('nav').getByRole('button', { name: 'Pagos', exact: true }).click();
+  await navegarA(page, 'Pagos');
   await page.getByRole('button', { name: 'Registrar pago', exact: true }).click();
   const dialogPago = page.getByRole('dialog');
   await comprobarDialogo(dialogPago);
   await dialogPago.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await page.getByRole('button', { name: 'Abrir caja' }).click();
   const dialogApertura = page.getByRole('dialog');
   await comprobarDialogo(dialogApertura);
   await dialogApertura.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await page.getByRole('button', { name: 'Transferir', exact: true }).click();
   const dialogTransferencia = page.getByRole('dialog');
   await comprobarDialogo(dialogTransferencia);
   await dialogTransferencia.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Conciliación bancaria', exact: true }).click();
+  await navegarA(page, 'Conciliación bancaria');
   await page.getByRole('button', { name: 'Nuevo extracto', exact: true }).click();
   const formularioExtracto = page.locator('.bank-reconciliation-card').filter({ has: page.getByRole('heading', { name: 'Registrar extracto' }) });
   await expect(formularioExtracto).toBeVisible();
@@ -2318,7 +2394,7 @@ test('los reportes mantienen las tablas dentro de contenedores desplazables en m
   await page.setViewportSize({ width: 375, height: 812 });
   await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'ventas.ver', 'compras.ver', 'inventario.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Existencias actuales por almacén y producto' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Recepciones de compra por producto y costo' })).toBeVisible();
@@ -2351,7 +2427,7 @@ test('inventario, terceros y miembros no ensanchan la pagina en movil', async ({
   ];
 
   for (const pantalla of pantallas) {
-    await page.locator('nav').getByRole('button', { name: pantalla.modulo, exact: true }).click();
+    await navegarA(page, pantalla.modulo);
     await expect(page.getByRole('heading', { name: pantalla.titulo, exact: true })).toBeVisible();
     const dimensions = await page.evaluate(() => ({
       width: document.documentElement.clientWidth,
@@ -2419,7 +2495,7 @@ test('consulta, pagina, imprime y exporta el kardex del almacen y producto activ
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Kardex', exact: true }).click();
+  await navegarA(page, 'Kardex');
   await page.getByLabel(/^Almacén/).selectOption('5');
   await page.getByLabel(/^Producto con control de existencias/).selectOption('7');
   await page.getByRole('button', { name: 'Consultar kardex', exact: true }).click();
@@ -2495,7 +2571,7 @@ test('permite reintentar la carga de almacenes y productos para consultar el kar
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Kardex', exact: true }).click();
+  await navegarA(page, 'Kardex');
   await expect(page.getByRole('alert')).toContainText('Almacenes temporalmente no disponibles.');
   await expect(page.getByRole('combobox', { name: 'Almacén' })).toBeDisabled();
   await expect(page.getByRole('combobox', { name: 'Producto con control de existencias' })).toBeDisabled();
@@ -2520,7 +2596,7 @@ test('los formularios de catalogos y almacenes caben en movil', async ({ page })
     { modulo: 'Productos y servicios', titulo: 'Productos y servicios' },
     { modulo: 'Almacenes', titulo: 'Almacenes' },
   ]) {
-    await page.locator('nav').getByRole('button', { name: pantalla.modulo, exact: true }).click();
+    await navegarA(page, pantalla.modulo);
     await expect(page.getByRole('heading', { name: pantalla.titulo, exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
@@ -2550,7 +2626,7 @@ test('los formularios de facturas de proveedor y cotizaciones son utilizables en
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await page.getByRole('button', { name: /Nueva factura/ }).click();
   const formularioFactura = page.locator('.invoice-form-card');
   await expect(formularioFactura.getByRole('heading', { name: 'Registrar borrador' })).toBeVisible();
@@ -2563,7 +2639,7 @@ test('los formularios de facturas de proveedor y cotizaciones son utilizables en
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await formularioFactura.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Cotizaciones', exact: true }).click();
+  await navegarA(page, 'Cotizaciones');
   await page.getByRole('button', { name: 'Nuevo registro' }).click();
   const dialogCotizacion = page.getByRole('dialog');
   await expect(dialogCotizacion).toBeVisible();
@@ -2595,7 +2671,7 @@ test('las listas comerciales y financieras mantienen sus tablas en movil', async
   ];
 
   for (const pantalla of pantallas) {
-    await page.locator('nav').getByRole('button', { name: pantalla.modulo, exact: true }).click();
+    await navegarA(page, pantalla.modulo);
     await expect(page.getByRole('heading', { name: pantalla.titulo, exact: true })).toBeVisible();
     if (pantalla.filtro) {
       await page.getByRole('combobox', { name: pantalla.filtro[0] }).selectOption(pantalla.filtro[1]);
@@ -2629,12 +2705,12 @@ test('pagos e ingresos/egresos manuales son utilizables en movil', async ({ page
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Pagos', exact: true }).click();
+  await navegarA(page, 'Pagos');
   await expect(page.getByRole('heading', { name: 'Pagos', exact: true })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Proveedor móvil' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await expect(page.getByRole('heading', { name: 'Movimientos de tesorería', exact: true })).toBeVisible();
   for (const tipo of ['ingreso', 'egreso']) {
     const trigger = tipo === 'ingreso' ? 'Registrar ingreso' : 'Registrar egreso';
@@ -2659,7 +2735,7 @@ test('el detalle del pago informa el tipo de cambio y la diferencia de la revers
     'bancos.ver', 'bancos.registrar_movimientos', 'test.fx.pago.reversion',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Pagos', exact: true }).click();
+  await navegarA(page, 'Pagos');
 
   const row = page.getByRole('row').filter({ hasText: 'Proveedor FX' });
   await expect(row.getByText('Revertido')).toBeVisible();
@@ -2712,7 +2788,7 @@ test('permite reintentar la carga de sesiones antes de revertir un movimiento de
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   const row = page.getByRole('row').filter({ hasText: '10.00' });
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: 'Revertir movimiento manual #901' }).click();
@@ -2773,7 +2849,7 @@ test('la reversión de transferencia reintenta la consulta de ambas sesiones ant
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   const row = page.getByRole('row').filter({ hasText: 'Transferencia E2E' });
   await expect(row).toBeVisible();
   consultarSesionesDelDialogo = true;
@@ -2809,7 +2885,7 @@ test('roles y configuracion se pueden consultar y editar en movil', async ({ pag
   ], { datosRolesResponsive: true });
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Roles y permisos', exact: true }).click();
+  await navegarA(page, 'Roles y permisos');
   const roleRow = page.getByRole('row').filter({ hasText: 'Gerente E2E' });
   await expect(roleRow).toBeVisible();
   await roleRow.getByRole('button', { name: 'Ver permisos' }).click();
@@ -2829,7 +2905,7 @@ test('roles y configuracion se pueden consultar y editar en movil', async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await roleDialog.getByRole('button', { name: 'Cerrar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: 'Configuración' }).click();
+  await navegarA(page, 'Configuración');
   await expect(page.getByText('zona_horaria')).toBeVisible();
   await page.getByRole('button', { name: 'Nuevo parámetro' }).click();
   const form = page.locator('form.config-settings-form');
@@ -2847,7 +2923,7 @@ test('roles y configuracion se pueden consultar y editar en movil', async ({ pag
 test('indica cuando el origen de un cobro está restringido sin revelar su tipo', async ({ page }) => {
   await interceptarApi(page, ['cuentas_por_cobrar.ver', 'test.redacted.cobro']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Cobros', exact: true }).click();
+  await navegarA(page, 'Cobros');
 
   const filtroOrigen = page.getByLabel('Origen');
   await expect(filtroOrigen.locator('option').filter({ hasText: 'Caja' })).toHaveCount(0);
@@ -2869,15 +2945,15 @@ test('cambia la empresa con teclado y reemplaza los permisos del dashboard', asy
   });
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  const navegacion = page.locator('nav');
-  await expect(navegacion.getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
+  const productosEmpresaA = await mostrarEnlaceNavegacion(page, /Productos y servicios/);
+  await expect(productosEmpresaA).toBeVisible();
   const selectorEmpresa = page.getByLabel('Empresa activa');
   await selectorEmpresa.focus();
   await selectorEmpresa.press('ArrowDown');
 
   await expect(selectorEmpresa).toHaveValue(String(segundaEmpresa.id));
-  await expect(navegacion.getByRole('button', { name: /Clientes y proveedores/ })).toBeVisible();
-  await expect(navegacion.getByRole('button', { name: /Productos y servicios/ })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Clientes y proveedores/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
   expect(api.selecciones).toEqual([{ empresa_id: empresa.id }, { empresa_id: segundaEmpresa.id }]);
 });
 
@@ -2887,13 +2963,13 @@ test('oculta módulos y consultas hasta cargar los permisos y permite reintentar
 
   const alert = page.getByRole('alert').filter({ hasText: 'No se pudieron cargar los permisos' });
   await expect(alert).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
   await expect(page.locator('.stat-card')).toHaveCount(0);
   expect(api.solicitudes.some(({ path }) => path.startsWith('/api/productos'))).toBe(false);
 
   await alert.getByRole('button', { name: 'Reintentar' }).click();
   await expect(alert).toHaveCount(0);
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
   await expect(page.locator('.stat-card').filter({ hasText: 'Productos' })).toBeVisible();
   expect(api.solicitudes.filter(({ path }) => path === '/api/permisos/efectivos')).toHaveLength(2);
 });
@@ -2964,7 +3040,16 @@ test('la navegación por teclado permite saltar al contenido y anuncia la págin
   expect(focoVisible).toEqual({ estilo: 'solid', ancho: '3px' });
 
   await page.keyboard.press('Tab');
-  const botonInicio = page.locator('nav').getByRole('button', { name: /Inicio/ });
+  const botonColapsar = page.getByRole('button', { name: 'Contraer menú lateral' });
+  await expect(botonColapsar).toBeFocused();
+  const focoVisibleColapso = await botonColapsar.evaluate((element) => ({
+    estilo: getComputedStyle(element).outlineStyle,
+    ancho: getComputedStyle(element).outlineWidth,
+  }));
+  expect(focoVisibleColapso).toEqual({ estilo: 'solid', ancho: '3px' });
+
+  await page.keyboard.press('Tab');
+  const botonInicio = enlaceNavegacion(page, /Inicio/);
   await expect(botonInicio).toBeFocused();
   const estiloFocoNavegacion = await botonInicio.evaluate((element) => ({
     estilo: getComputedStyle(element).outlineStyle,
@@ -2972,19 +3057,21 @@ test('la navegación por teclado permite saltar al contenido y anuncia la págin
   }));
   expect(estiloFocoNavegacion).toEqual({ estilo: 'solid', ancho: '3px' });
   await page.keyboard.press('Shift+Tab');
+  await expect(botonColapsar).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(skipLink).toBeFocused();
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const transicionReducida = await page.locator('nav .nav-item').first().evaluate((element) => getComputedStyle(element).transitionDuration);
+  const transicionReducida = await page.locator('#erp-sidebar .erp-nav-link').first().evaluate((element) => getComputedStyle(element).transitionDuration);
   expect(Number.parseFloat(transicionReducida)).toBeLessThanOrEqual(0.0001);
 
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main')).toBeFocused();
-  await expect(page.locator('nav').getByRole('button', { name: /Inicio/ })).toHaveAttribute('aria-current', 'page');
+  await expect(enlaceNavegacion(page, /Inicio/)).toHaveAttribute('aria-current', 'page');
   const anuncioPagina = page.locator('span.sr-only[aria-live="polite"]');
   await expect(anuncioPagina).toHaveText('Inicio cargado');
-  const botonTerceros = page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ });
-  await botonTerceros.click();
+  const botonTerceros = await mostrarEnlaceNavegacion(page, /Clientes y proveedores/);
+  await navegarA(page, /Clientes y proveedores/);
   await expect(anuncioPagina).toHaveText('Clientes y proveedores cargado');
   await expect(botonTerceros).toHaveAttribute('aria-current', 'page');
 });
@@ -2992,7 +3079,7 @@ test('la navegación por teclado permite saltar al contenido y anuncia la págin
 test('los diálogos contienen el foco y Escape lo devuelve al botón de apertura', async ({ page }) => {
   await interceptarApi(page, ['terceros.ver', 'terceros.crear']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
 
   const abrirDialogo = page.getByRole('button', { name: /Nuevo registro/ });
   await abrirDialogo.click();
@@ -3013,7 +3100,7 @@ test('los diálogos contienen el foco y Escape lo devuelve al botón de apertura
 test('restaura el foco en cascada al cerrar diálogos anidados', async ({ page }) => {
   await interceptarApi(page, ['terceros.ver', 'terceros.crear']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
 
   const abrirDialogo = page.getByRole('button', { name: /Nuevo registro/ });
   await abrirDialogo.click();
@@ -3045,7 +3132,7 @@ test('restaura el foco en cascada al cerrar diálogos anidados', async ({ page }
 test('asocia errores 422 de formularios genéricos al campo y los limpia al corregirlo', async ({ page }) => {
   const api = await interceptarApi(page, ['terceros.ver', 'terceros.crear', 'test.tercero.validation']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
@@ -3070,7 +3157,7 @@ test('asocia errores 422 de formularios genéricos al campo y los limpia al corr
 test('los formularios comerciales buscan y paginan clientes y productos fuera de los primeros 100', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'ventas.crear', 'terceros.ver', 'productos.ver', 'test.remote.selectors']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Ventas$/ }).click();
+  await navegarA(page, /^Ventas$/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
@@ -3102,7 +3189,7 @@ test('los formularios comerciales buscan y paginan clientes y productos fuera de
 test('asocia errores 422 de líneas comerciales al renglón enviado por la API', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'ventas.crear', 'test.venta.validation']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Ventas$/ }).click();
+  await navegarA(page, /^Ventas$/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
@@ -3127,7 +3214,7 @@ test('registra una devolución parcial y emite el crédito comercial desde el de
   ]);
   page.on('dialog', (dialog) => dialog.accept('Reversión autorizada con sustento'));
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Ventas$/ }).click();
+  await navegarA(page, /^Ventas$/);
   await page.getByLabel('Filtrar ventas por estado').selectOption('despachado');
   await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000321' }).click();
   await expect(page.getByRole('heading', { name: 'PV-000321' })).toBeVisible();
@@ -3180,7 +3267,7 @@ test('no permite registrar devoluciones desde la interfaz sin permiso de consult
     'ventas.ver', 'ventas.devoluciones.registrar', 'cuentas_por_cobrar.registrar_ajustes',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Ventas$/ }).click();
+  await navegarA(page, /^Ventas$/);
   await page.getByLabel('Filtrar ventas por estado').selectOption('despachado');
   await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000321' }).click();
 
@@ -3224,7 +3311,7 @@ test('una exportación CSV con 401 cierra la sesión y anuncia el vencimiento de
   }));
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await page.getByRole('button', { name: 'Descargar ventas CSV' }).click();
 
   await expect(page.getByRole('heading', { name: 'Inicia sesión' })).toBeVisible();
@@ -3237,10 +3324,14 @@ test('oculta módulos y consultas para permisos empresariales no concedidos', as
 
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  const navegacion = page.locator('nav');
-  await expect(navegacion.getByRole('button')).toHaveCount(1);
-  await expect(navegacion.getByRole('button', { name: /Inicio/ })).toBeVisible();
-  await expect(navegacion.getByRole('button', { name: /Productos|Usuarios|Roles|Reportes|Conciliación/ })).toHaveCount(0);
+  const navegacion = page.locator('#erp-sidebar .erp-navigation');
+  await expect(navegacion.getByRole('link')).toHaveCount(1);
+  await expect(enlaceNavegacion(page, /Inicio/)).toBeVisible();
+  await expect(navegacion.getByRole('button')).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, /Usuarios/)).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, /Roles y permisos/)).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, /^Reportes$/)).toHaveCount(0);
   expect(api.solicitudes.some(({ path }) => /^\/api\/(productos|listas-precios)(\?|$)/.test(path))).toBe(false);
 });
 
@@ -3252,9 +3343,9 @@ test('permite exportar reportes autorizados sin consultar sus filas cuando falta
   ]);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  const botonReportes = page.locator('nav').getByRole('button', { name: /^Reportes$/ });
+  const botonReportes = await mostrarEnlaceNavegacion(page, /^Reportes$/);
   await expect(botonReportes).toBeVisible();
-  await botonReportes.click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
   await expect(page.getByText('Permiso de solo exportación')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Actualizar reporte' })).toHaveCount(0);
@@ -3286,7 +3377,7 @@ test('presenta reportes, activa el formato de impresión y descarga CSV', async 
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'ventas.ver', 'ventas.documentos_financieros.ver', 'compras.facturas.ver', 'cuentas_por_pagar.ver', 'compras.ver', 'inventario.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Documentos confirmados' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente de demostración' })).toBeVisible();
@@ -3374,7 +3465,7 @@ test('consulta notas de credito comerciales por empresa y exporta el periodo act
   ], { empresas: [empresa, segundaEmpresa] });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('heading', { name: 'Notas de crédito comerciales' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente empresa A' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'NCV-000001' })).toBeVisible();
@@ -3396,7 +3487,7 @@ test('consulta notas de credito comerciales por empresa y exporta el periodo act
 
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
   await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('cell', { name: 'Cliente empresa B' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente empresa A' })).toHaveCount(0);
   const solicitudesB = api.solicitudes.filter(({ path }) => path === '/api/reportes/notas-credito-venta');
@@ -3408,7 +3499,7 @@ test('no consulta notas de credito sin permisos de devoluciones y cartera', asyn
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'cuentas_por_cobrar.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   await expect(page.getByRole('heading', { name: 'Notas de crédito comerciales' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Descargar notas de crédito CSV' })).toHaveCount(0);
@@ -3422,7 +3513,7 @@ test('consulta anticipos y saldos a favor por empresa sin fecha de periodo y exp
   ], { empresas: [empresa, segundaEmpresa] });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('heading', { name: 'Anticipos y saldos a favor' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente saldos empresa A' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'PEN', exact: true }).first()).toBeVisible();
@@ -3445,7 +3536,7 @@ test('consulta anticipos y saldos a favor por empresa sin fecha de periodo y exp
 
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
   await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('cell', { name: 'Proveedor empresa B' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente saldos empresa A' })).toHaveCount(0);
   const solicitudes = api.solicitudes.filter(({ path }) => path === '/api/reportes/saldos-favor');
@@ -3459,7 +3550,7 @@ test('aplica desde el reporte un crédito de nota a cuotas del mismo cliente y n
   ], { empresas: [empresa, segundaEmpresa], notaCreditoDisponibleEnSaldos: true });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   const filaAnticipo = page.getByRole('row').filter({ hasText: 'Cobro #501' });
   const filaNota = page.getByRole('row').filter({ hasText: 'NCV-000001' });
@@ -3497,7 +3588,7 @@ test('aplica desde el reporte un crédito de nota a cuotas del mismo cliente y n
 
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
   await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   await expect(page.getByRole('cell', { name: 'Cliente empresa B' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Cliente de prueba' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Aplicar saldo de nota de crédito/ })).toHaveCount(0);
@@ -3512,7 +3603,7 @@ test('aplica anticipos desde el reporte dentro de cada empresa activa y no permi
   ], { empresas: [empresa, segundaEmpresa], anticiposAplicablesDesdeReporte: true, demorarAplicacionAnticipo: true });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   const filaCliente = page.getByRole('row').filter({ hasText: 'Cobro #501' });
   const accionAnticipoCliente = filaCliente.getByRole('button', { name: /Ver y aplicar anticipo de cliente/ });
@@ -3558,7 +3649,7 @@ test('aplica anticipos desde el reporte dentro de cada empresa activa y no permi
 
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
   await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
   const filaProveedor = page.getByRole('row').filter({ hasText: 'Pago #502' });
   await expect(filaProveedor).toBeVisible();
   await expect(filaProveedor.getByRole('button', { name: /Ver y aplicar anticipo de proveedor/ })).toBeVisible();
@@ -3593,7 +3684,7 @@ test('muestra anticipos sin acciones a usuarios que solo tienen permisos de lect
   ], { anticiposAplicablesDesdeReporte: true });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   const filaCliente = page.getByRole('row').filter({ hasText: 'Cobro #501' });
   await expect(filaCliente).toBeVisible();
@@ -3609,7 +3700,7 @@ test('permite registrar reembolsos parciales y completar el total desde el detal
   ], { anticiposAplicablesDesdeReporte: true, reembolsosCobro: true, reembolsoReabreCuota: true });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Cobros$/ }).click();
+  await navegarA(page, /^Cobros$/);
   const filaCobro = page.getByRole('row').filter({ hasText: 'Cliente saldos empresa A' });
   await filaCobro.getByRole('button', { name: /Ver detalle de cobro #501/ }).click();
 
@@ -3644,7 +3735,7 @@ test('permite registrar reembolsos parciales y completar el total desde el detal
 test('no ofrece aplicar créditos del reporte a usuarios sin permiso de ajustes de cartera', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'cuentas_por_cobrar.ver'], { notaCreditoDisponibleEnSaldos: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   await expect(page.getByRole('row').filter({ hasText: 'NCV-000001' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Aplicar saldo de nota de crédito/ })).toHaveCount(0);
@@ -3654,7 +3745,7 @@ test('no ofrece aplicar créditos del reporte a usuarios sin permiso de ajustes 
 test('no consulta anticipos ni saldos a favor sin permiso de una cartera', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /^Reportes$/ }).click();
+  await navegarA(page, /^Reportes$/);
 
   await expect(page.getByRole('heading', { name: 'Anticipos y saldos a favor' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Descargar saldos a favor CSV' })).toHaveCount(0);
@@ -3665,7 +3756,7 @@ test('no consulta anticipos ni saldos a favor sin permiso de una cartera', async
 test('envía el periodo seleccionado a las consultas de reportes', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
 
   await page.getByRole('textbox', { name: 'Hasta' }).fill('2026-12-07');
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/reportes/resumen'
@@ -3682,10 +3773,10 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+    await navegarA(page, /Antigüedad de saldos/);
     await expect(page.getByRole('textbox', { name: 'Fecha de corte' })).toHaveValue('2027-01-01');
 
-    await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+    await navegarA(page, /Reportes/);
     await expect(page.getByRole('textbox', { name: 'Desde' })).toHaveValue('2027-01-01');
     await expect(page.getByRole('textbox', { name: 'Hasta' })).toHaveValue('2027-01-01');
     await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/reportes/resumen'
@@ -3701,7 +3792,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+    await navegarA(page, /Cobros/);
     await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
     await expect(page.getByRole('dialog').getByLabel('Fecha de operación')).toHaveValue('2027-01-01');
@@ -3713,7 +3804,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: 'Compras', exact: true }).click();
+    await navegarA(page, 'Compras');
     await page.getByRole('button', { name: 'Nuevo registro' }).click();
 
     await expect(page.getByRole('dialog').getByLabel('Fecha')).toHaveValue('2027-01-01');
@@ -3728,7 +3819,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: 'Compras', exact: true }).click();
+    await navegarA(page, 'Compras');
     await page.getByLabel('Filtrar compras por estado').selectOption('recepcion_parcial');
     await page.getByRole('button', { name: 'Registrar recepción de Orden OC-00502' }).click();
     const dialogRecepcion = page.getByRole('dialog');
@@ -3736,7 +3827,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await expect(dialogRecepcion.getByLabel('Fecha')).toHaveValue('2027-01-01');
     await dialogRecepcion.getByRole('button', { name: 'Cerrar' }).click();
 
-    await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+    await navegarA(page, 'Ventas');
     await page.getByLabel('Filtrar ventas por estado').selectOption('despacho_parcial');
     await page.getByRole('button', { name: 'Registrar despacho de Pedido PV-000322' }).click();
     const dialogDespacho = page.getByRole('dialog');
@@ -3760,7 +3851,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+    await navegarA(page, 'Movimientos de tesorería');
     await page.getByRole('button', { name: 'Registrar ingreso', exact: true }).click();
     const dialogIngreso = page.getByRole('dialog');
     await expect(dialogIngreso.getByLabel('Fecha')).toHaveValue('2027-01-01');
@@ -3771,7 +3862,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await expect(dialogTransferencia.getByLabel('Fecha')).toHaveValue('2027-01-01');
     await dialogTransferencia.getByRole('button', { name: 'Cancelar' }).click();
 
-    await page.locator('nav').getByRole('button', { name: 'Conciliación bancaria', exact: true }).click();
+    await navegarA(page, 'Conciliación bancaria');
     await page.getByRole('button', { name: 'Nuevo extracto', exact: true }).click();
     const formularioExtracto = page.locator('.bank-reconciliation-card').filter({ has: page.getByRole('heading', { name: 'Registrar extracto' }) });
     await expect(formularioExtracto.getByLabel('Desde')).toHaveValue('2027-01-01');
@@ -3787,7 +3878,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+    await navegarA(page, 'Facturas de proveedor');
     await page.getByRole('button', { name: /Nueva factura/ }).click();
     const form = page.locator('.invoice-form-card');
     await expect(form.getByLabel('Fecha del documento')).toHaveValue('2027-01-01');
@@ -3801,7 +3892,7 @@ test.describe('fechas operativas según la zona horaria de la empresa', () => {
     await page.clock.install({ time: new Date('2026-12-31T10:30:00.000Z') });
     await iniciarSesionYSeleccionarEmpresa(page);
 
-    await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+    await navegarA(page, /Documentos de venta/);
     await page.getByRole('button', { name: /Emitir documento/ }).click();
     await page.getByLabel('Pedido para facturar').selectOption('321');
     const form = page.locator('.invoice-form-card');
@@ -3857,7 +3948,7 @@ test('reinicia páginas de compras y servicios al cambiar el periodo de reportes
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   const servicios = page.locator('.report-panel').filter({ has: page.getByRole('heading', { name: 'Detalle de cumplimiento' }) });
   const compras = page.locator('.report-panel').filter({ has: page.getByRole('heading', { name: 'Detalle de recepciones' }) });
 
@@ -3878,7 +3969,7 @@ test('reinicia páginas de compras y servicios al cambiar el periodo de reportes
 test('antigüedad envía cartera y fecha de corte a la API', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
 
   await page.getByRole('combobox', { name: 'Cartera' }).selectOption('pagar');
   await page.getByRole('textbox', { name: 'Fecha de corte' }).fill('2026-12-05');
@@ -3937,7 +4028,7 @@ test('imprime la página visible de antigüedad y conserva el CSV de la cartera 
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
   await page.getByRole('combobox', { name: 'Filas por página' }).selectOption('25');
   await page.getByRole('button', { name: 'Consultar' }).click();
   await expect(page.getByText('Cliente 1', { exact: true })).toBeVisible();
@@ -3976,7 +4067,7 @@ test('imprime la página visible de antigüedad y conserva el CSV de la cartera 
 test('antigüedad selecciona y ofrece solo la cartera autorizada', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'cuentas_por_pagar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
 
   const selectorCartera = page.getByRole('combobox', { name: 'Cartera' });
   await expect(selectorCartera).toHaveValue('pagar');
@@ -3990,7 +4081,7 @@ test('antigüedad selecciona y ofrece solo la cartera autorizada', async ({ page
 test('descarga antigüedad CSV solo con permiso de exportación y lectura de la cartera', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'cuentas_por_cobrar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
   await expect(page.getByText('Cliente con saldo')).toBeVisible();
 
   const downloadPromise = page.waitForEvent('download');
@@ -4005,7 +4096,7 @@ test('descarga antigüedad CSV solo con permiso de exportación y lectura de la 
 test('oculta la exportación de antigüedad cuando falta reportes.exportar', async ({ page }) => {
   await interceptarApi(page, ['reportes.ver', 'cuentas_por_cobrar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
   await expect(page.getByText('Cliente con saldo')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Descargar antigüedad CSV' })).toHaveCount(0);
 });
@@ -4013,7 +4104,7 @@ test('oculta la exportación de antigüedad cuando falta reportes.exportar', asy
 test('permite exportar antigüedad sin reportes.ver y no consulta el JSON de cartera', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.exportar', 'cuentas_por_cobrar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
 
   await expect(page.getByText(/La consulta en pantalla requiere el permiso reportes\.ver/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Consultar' })).toHaveCount(0);
@@ -4062,7 +4153,7 @@ test('antigüedad no conserva saldos del corte anterior mientras consulta otra f
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ }).click();
+  await navegarA(page, /Antigüedad de saldos/);
   const inputFecha = page.getByRole('textbox', { name: 'Fecha de corte' });
   const fechaAnterior = await inputFecha.inputValue();
   await expect(page.locator('.aging-report-heading')).toContainText(`Corte: ${fechaAnterior}`);
@@ -4085,8 +4176,8 @@ test('no presenta reportes ni descarga CSV con permiso general sin permisos de m
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await expect(page.locator('nav').getByRole('button', { name: /Antigüedad de saldos/ })).toHaveCount(0);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await expect(enlaceNavegacionEnArbol(page, /Antigüedad de saldos/)).toHaveCount(0);
+  await navegarA(page, /Reportes/);
   await expect(page.getByText('Sin módulos autorizados para reportes')).toBeVisible();
   await expect(page.getByText('Ventas despachadas')).toHaveCount(0);
   await expect(page.getByText('Inventario actual')).toHaveCount(0);
@@ -4103,7 +4194,7 @@ test('no presenta reportes ni descarga CSV con permiso general sin permisos de m
 test('no conserva cifras del periodo anterior si falla la consulta del nuevo periodo', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByText('Ventas despachadas', { exact: true })).toBeVisible();
   await expect(page.locator('.report-metric').filter({ hasText: 'Ventas despachadas' })).toContainText('2');
 
@@ -4122,7 +4213,7 @@ test('mantiene resumen y compras disponibles si falla el detalle de ventas y per
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver', 'compras.ver', 'inventario.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
   api.controlReporteVentas.fallarVentasHastaReintentar = true;
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
 
   await expect.poll(() => api.solicitudes.some(({ path }) => path === '/api/reportes/ventas')).toBe(true);
   expect(api.controlReporteVentas.fallarVentasHastaReintentar).toBe(true);
@@ -4145,7 +4236,7 @@ test('mantiene ventas y compras disponibles si falla el resumen general', async 
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver', 'compras.ver', 'inventario.ver'], { empresas: [empresaUsd] });
   await iniciarSesionYSeleccionarEmpresa(page);
   api.controlReporteVentas.fallarResumenHastaReintentar = true;
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
 
   const aviso = page.getByRole('alert');
   await expect(aviso).toContainText('Resumen general');
@@ -4197,7 +4288,7 @@ test('no inventa moneda base cuando falla el resumen y la empresa no la informa'
   }));
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByRole('alert')).toContainText('Resumen general');
 
   const tablaVentas = page.getByRole('table', { name: 'Ventas despachadas por moneda' });
@@ -4213,7 +4304,7 @@ test('no inventa moneda base cuando falla el resumen y la empresa no la informa'
 test('conserva las demas secciones de reportes si falla la consulta de servicios atendidos', async ({ page }) => {
   await interceptarApi(page, ['reportes.ver', 'ventas.ver', 'compras.ver', 'inventario.ver'], { simularFalloServicios: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
 
   const alert = page.getByRole('alert').filter({ hasText: 'Servicios atendidos: Servicios temporalmente no disponibles.' });
   await expect(alert).toBeVisible();
@@ -4226,7 +4317,7 @@ test('conserva las demas secciones de reportes si falla la consulta de servicios
 test('conserva ventas y compras si falla el detalle de inventario', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver', 'compras.ver', 'inventario.ver'], { simularFalloInventario: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
 
   await expect(page.getByRole('alert')).toContainText('Inventario actual');
   await expect(page.getByRole('heading', { name: 'Detalle por moneda' })).toBeVisible();
@@ -4240,7 +4331,7 @@ test('consulta solo recepciones cuando el rol tiene lectura de compras', async (
   const api = await interceptarApi(page, ['reportes.ver', 'compras.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByRole('heading', { name: 'Detalle de recepciones' })).toBeVisible();
   await expect(page.getByText('Proveedor demostración')).toBeVisible();
   await expect(page.getByText('Ventas despachadas', { exact: true })).toHaveCount(0);
@@ -4254,7 +4345,7 @@ test('oculta costos y margenes en reportes de ventas sin permiso de inventario',
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'ventas.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await navegarA(page, /Reportes/);
   await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
   await expect(page.getByText('Ventas despachadas', { exact: true })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: 'Costo base' })).toHaveCount(0);
@@ -4268,7 +4359,7 @@ test('registra extracto, concilia coincidencia exacta aunque la fecha difiera, p
   const api = await interceptarApi(page, ['bancos.conciliar']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
   await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaBancaria.id));
@@ -4328,7 +4419,7 @@ test('importa movimientos desde CSV normalizado, los permite revisar y mantiene 
   const api = await interceptarApi(page, ['bancos.conciliar']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
   await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaBancaria.id));
@@ -4390,7 +4481,7 @@ test('la carga inicial retrasada de extractos no oculta uno recién registrado',
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('button', { name: 'Nuevo extracto' })).toBeEnabled();
   await expect.poll(() => cargaInicialIniciada).toBe(true);
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
@@ -4449,7 +4540,7 @@ test('un detalle retrasado no reemplaza el extracto que se seleccionó después'
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   const filaAnterior = page.getByRole('row').filter({ hasText: '2026-12-06' });
   const filaVigente = page.getByRole('row').filter({ hasText: '2026-12-07' });
   await filaAnterior.getByRole('button', { name: /^Revisar extracto/ }).click();
@@ -4516,7 +4607,7 @@ test('candidatos de un extracto anterior no aparecen en la línea vigente', asyn
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await page.getByRole('button', { name: /^Revisar extracto/ }).click();
   const filaAnterior = page.getByRole('row').filter({ hasText: 'LÍNEA ANTERIOR' });
   await filaAnterior.getByRole('button', { name: /^Buscar coincidencias para línea de extracto/ }).click();
@@ -4602,7 +4693,7 @@ test('permite paginar candidatos de conciliación hasta encontrar el movimiento 
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await navegarA(page, /Conciliación bancaria/);
   await page.getByRole('button', { name: /^Revisar extracto/ }).click();
   const fila = page.getByRole('row').filter({ hasText: 'DEPÓSITO PAGINADO' });
   await fila.getByRole('button', { name: /^Buscar coincidencias para línea de extracto/ }).click();
@@ -4619,7 +4710,7 @@ test('permite paginar candidatos de conciliación hasta encontrar el movimiento 
 test('aplica un saldo de nota de credito a una cuota pendiente del mismo cliente', async ({ page }) => {
   const api = await interceptarApi(page, ['cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_cobrar.registrar_ajustes']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
 
   await expect(page.locator('.credit-balance-card').getByText('Saldos a favor de clientes', { exact: true })).toBeVisible({ timeout: 10000 });
   await expect(page.getByText('NCV-000001')).toBeVisible();
@@ -4639,7 +4730,7 @@ test('aplica un saldo de nota de credito a una cuota pendiente del mismo cliente
 test('asocia errores 422 del documento de venta al campo que debe corregirse', async ({ page }) => {
   await interceptarApi(page, ['ventas.ver', 'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await navegarA(page, /Documentos de venta/);
   await page.getByRole('button', { name: /Emitir documento/ }).click();
   await page.getByLabel('Pedido para facturar').selectOption('321');
 
@@ -4659,7 +4750,7 @@ test('asocia errores 422 del documento de venta al campo que debe corregirse', a
 test('invalida las cantidades de una venta anterior si falla la carga de pedidos facturables', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await navegarA(page, /Documentos de venta/);
 
   await page.getByRole('button', { name: /Emitir documento/ }).click();
   const formulario = page.locator('.invoice-form-card');
@@ -4686,7 +4777,7 @@ test('invalida las cantidades de una venta anterior si falla la carga de pedidos
 test('permite reintentar la consulta conjunta del pedido y documentos ya emitidos', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await navegarA(page, /Documentos de venta/);
   await page.getByRole('button', { name: /Emitir documento/ }).click();
 
   const formulario = page.locator('.invoice-form-card');
@@ -4717,7 +4808,7 @@ test('asocia errores 422 de facturas de proveedor al producto correcto después 
     'compras.ver', 'compras.facturas.ver', 'compras.facturas.registrar', 'test.factura.proveedor.validation',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor' }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await page.getByRole('button', { name: /Nueva factura/ }).click();
   await page.getByLabel('Orden de compra recibida').selectOption('501');
   await page.getByLabel('Número del comprobante').fill('FV-422');
@@ -4741,7 +4832,7 @@ test('asocia errores 422 de facturas de proveedor al producto correcto después 
 test('no conserva una orden anterior ni permite guardar una factura si falla la carga inicial', async ({ page }) => {
   const api = await interceptarApi(page, ['compras.facturas.ver', 'compras.facturas.registrar', 'compras.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
 
   await page.getByRole('button', { name: /Nueva factura/ }).click();
   const formulario = page.locator('.invoice-form-card');
@@ -4768,7 +4859,7 @@ test('no conserva una orden anterior ni permite guardar una factura si falla la 
 test('permite reintentar la carga del detalle de la orden antes de registrar una factura', async ({ page }) => {
   const api = await interceptarApi(page, ['compras.facturas.ver', 'compras.facturas.registrar', 'compras.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await page.getByRole('button', { name: /Nueva factura/ }).click();
 
   const formulario = page.locator('.invoice-form-card');
@@ -4796,7 +4887,7 @@ test('asocia errores 422 del cobro a su campo de importe', async ({ page }) => {
     'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'caja.ver', 'caja.registrar_ingresos', 'test.cobro.validation',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -4830,7 +4921,7 @@ test('cobros suma varias aplicaciones conservando importes mayores al entero seg
     'test.cobro.validation', 'test.precision.monetaria',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -4863,7 +4954,7 @@ test('pagos suma varias aplicaciones conservando importes mayores al entero segu
     'test.pago.validation', 'test.precision.monetaria',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -4893,7 +4984,7 @@ test('pagos aplica una sola operación a varias facturas del mismo proveedor', a
     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'caja.ver', 'caja.registrar_egresos', 'test.pago.multidoc',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -4945,7 +5036,7 @@ test('permite reintentar la carga de cuotas en el formulario de pagos', async ({
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -4993,7 +5084,7 @@ test('bloquea el registro de cobros si falla la consulta de vencimientos', async
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Cliente').selectOption('77');
@@ -5021,7 +5112,7 @@ test('cobros impide enviar aplicaciones que superan el importe recibido', async 
     'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'caja.ver', 'caja.registrar_ingresos',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await navegarA(page, /Cobros/);
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -5043,7 +5134,7 @@ test('pagos impide enviar aplicaciones que superan el importe pagado', async ({ 
     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'caja.ver', 'caja.registrar_egresos',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -5081,7 +5172,7 @@ test('cobros descarta respuestas atrasadas de un filtro anterior', async ({ page
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Cobros', exact: true }).click();
+  await navegarA(page, 'Cobros');
   await expect(page.getByText('Cliente inicial')).toBeVisible();
 
   const desde = page.getByRole('textbox', { name: 'Desde' });
@@ -5119,7 +5210,7 @@ test('sesiones de caja descarta respuestas atrasadas de un filtro anterior', asy
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await expect(page.getByText('CAJA-INICIAL')).toBeVisible();
 
   const desde = page.getByRole('textbox', { name: 'Desde' });
@@ -5157,7 +5248,7 @@ test('movimientos de tesorería descarta respuestas atrasadas de un filtro anter
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await expect(page.getByRole('cell', { name: 'apertura inicial', exact: true })).toBeVisible();
 
   const desde = page.getByRole('textbox', { name: 'Desde' });
@@ -5203,7 +5294,7 @@ test('imprime el historial y arqueo de caja de la página visible sin acciones o
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await expect(page.getByRole('table', { name: 'Sesiones de caja de la empresa activa' })).toBeVisible();
   await expect(page.getByRole('cell', { name: '132.00', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: '100.00', exact: true })).toBeVisible();
@@ -5275,7 +5366,7 @@ test('consulta y exporta los movimientos completos de una sesión de caja', asyn
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await page.getByRole('button', { name: 'Ver movimientos de Caja PEN número 44', exact: true }).click();
   const dialogo = page.getByRole('dialog', { name: 'Movimientos de la sesión #44' });
   await expect(dialogo).toBeVisible();
@@ -5359,7 +5450,7 @@ test('el detalle de arqueo es utilizable en un viewport móvil', async ({ page }
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await navegarA(page, 'Sesiones de caja');
   await page.getByRole('button', { name: 'Ver movimientos de Caja PEN número 44', exact: true }).click();
   const dialogo = page.getByRole('dialog', { name: 'Movimientos de la sesión #44' });
   await expect(dialogo).toBeVisible();
@@ -5402,7 +5493,7 @@ test('exporta el libro de tesorería con período aplicado y sin contexto enviad
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   const exportar = page.getByRole('button', { name: 'Exportar movimientos', exact: true });
   await expect(exportar).toBeDisabled();
 
@@ -5439,7 +5530,7 @@ test('exporta el libro de tesorería con período aplicado y sin contexto enviad
 test('oculta la exportación del libro de tesorería sin permiso de reporte', async ({ page }) => {
   await interceptarApi(page, ['caja.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await expect(page.getByRole('button', { name: 'Exportar movimientos', exact: true })).toHaveCount(0);
 });
 
@@ -5470,7 +5561,7 @@ test('imprime solo la página visible del libro de tesorería y oculta controles
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería', exact: true }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await expect(page.getByRole('cell', { name: 'Movimiento que debe imprimirse', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Imprimir página actual', exact: true }).click();
   expect(await page.evaluate(() => window.__impresiones)).toBe(1);
@@ -5490,7 +5581,7 @@ test('asocia errores 422 del pago al proveedor seleccionado', async ({ page }) =
     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'caja.ver', 'caja.registrar_egresos', 'test.pago.validation',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await navegarA(page, /Pagos/);
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -5512,7 +5603,7 @@ test('asocia errores 422 del pago al proveedor seleccionado', async ({ page }) =
 test('navega páginas de resultados y vuelve a la primera página al buscar', async ({ page }) => {
   const api = await interceptarApi(page, ['terceros.ver', 'test.pagination.terceros']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Clientes y proveedores' }).click();
+  await navegarA(page, 'Clientes y proveedores');
 
   await expect(page.getByText('Cliente de prueba')).toBeVisible();
   const paginacion = page.getByRole('group', { name: 'Paginación de resultados' });
@@ -5532,7 +5623,7 @@ test('navega páginas de resultados y vuelve a la primera página al buscar', as
 test('una respuesta tardia de una busqueda anterior no reemplaza los resultados vigentes', async ({ page }) => {
   const api = await interceptarApi(page, ['terceros.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Clientes y proveedores' }).click();
+  await navegarA(page, 'Clientes y proveedores');
   await expect(page.getByText('Cliente de prueba')).toBeVisible();
 
   api.controlTerceros.consultaDemorada = 'Cliente lento';
@@ -5550,7 +5641,7 @@ test('una respuesta tardia de una busqueda anterior no reemplaza los resultados 
 test('página miembros con el metadato de paginación propio de la API', async ({ page }) => {
   const api = await interceptarApi(page, ['usuarios.roles.ver', 'test.pagination.usuarios']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Usuarios', exact: true }).click();
+  await navegarA(page, 'Usuarios');
 
   await expect(page.getByText('Miembro página 1')).toBeVisible();
   const paginacion = page.getByRole('group', { name: 'Paginación de resultados' });
@@ -5564,7 +5655,7 @@ test('página miembros con el metadato de paginación propio de la API', async (
 test('las acciones repetidas de membresia y roles identifican al usuario y el rol', async ({ page }) => {
   await interceptarApi(page, ['usuarios.roles.ver', 'usuarios.roles.gestionar'], { datosUsuariosAcciones: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Usuarios', exact: true }).click();
+  await navegarA(page, 'Usuarios');
 
   const fila = page.getByRole('row').filter({ hasText: 'Ana Torres' });
   await expect(fila.getByRole('button', { name: 'Administrar roles de Ana Torres' })).toBeVisible();
@@ -5578,7 +5669,7 @@ test('las acciones repetidas de membresia y roles identifican al usuario y el ro
 test('anuncia los errores al cargar permisos de un rol como alerta accesible', async ({ page }) => {
   await interceptarApi(page, ['roles.ver', 'roles.permisos.gestionar'], { fallarCargaPermisosRol: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Roles y permisos', exact: true }).click();
+  await navegarA(page, 'Roles y permisos');
 
   const fila = page.getByRole('row').filter({ hasText: 'Gerente E2E' });
   await fila.getByRole('button', { name: 'Ver permisos' }).click();
@@ -5589,7 +5680,7 @@ test('anuncia los errores al cargar permisos de un rol como alerta accesible', a
 test('filtra almacenes activos e inactivos usando el parámetro validado por la API', async ({ page }) => {
   const api = await interceptarApi(page, ['inventario.almacenes.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Almacenes', exact: true }).click();
+  await navegarA(page, 'Almacenes');
 
   await expect(page.getByText('Almacén principal')).toBeVisible();
   await page.getByRole('combobox', { name: 'Filtrar registros por estado' }).selectOption('0');
@@ -5604,14 +5695,14 @@ test('filtra compras y ventas con estados admitidos sin mezclar los filtros entr
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Compras', exact: true }).click();
+  await navegarA(page, 'Compras');
   await page.getByRole('combobox', { name: 'Filtrar compras por estado' }).selectOption('recepcion_parcial');
   await expect(page.getByText('OC-00502')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Registrar recepción de Orden OC-00502' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ver detalle de Orden OC-00502' })).toBeVisible();
   expect(api.solicitudes.some(({ path, query }) => path === '/api/compras' && new URLSearchParams(query).get('estado') === 'recepcion_parcial')).toBe(true);
 
-  await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+  await navegarA(page, 'Ventas');
   const ventasIniciales = api.solicitudes.filter(({ path }) => path === '/api/ventas');
   expect(ventasIniciales.some(({ query }) => !new URLSearchParams(query).has('estado'))).toBe(true);
   await page.getByRole('combobox', { name: 'Filtrar ventas por estado' }).selectOption('despacho_parcial');
@@ -5648,7 +5739,7 @@ test('bloquea y permite reintentar una recepción si falla la carga de almacenes
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Compras', exact: true }).click();
+  await navegarA(page, 'Compras');
   await page.getByLabel('Filtrar compras por estado').selectOption('recepcion_parcial');
   const trigger = page.getByRole('button', { name: 'Registrar recepción de Orden OC-00502' });
   await expect(trigger).toBeVisible();
@@ -5718,7 +5809,7 @@ test('bloquea el cumplimiento del servicio y permite reintentar la carga del ped
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+  await navegarA(page, 'Ventas');
   await page.getByLabel('Filtrar ventas por estado').selectOption('despacho_parcial');
   const trigger = page.getByRole('button', { name: 'Registrar servicios de Pedido PV-000322' });
   await expect(trigger).toBeVisible();
@@ -5753,12 +5844,12 @@ test('filtra notas de venta y vencimientos de cuentas con nombres de parámetros
   const api = await interceptarApi(page, ['ventas.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Notas de venta', exact: true }).click();
+  await navegarA(page, 'Notas de venta');
   await expect(page.getByText('NV-000055')).toBeVisible();
   await page.getByRole('textbox', { name: 'Fecha desde' }).fill('2026-12-01');
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/notas-venta' && new URLSearchParams(query).get('desde') === '2026-12-01')).toBe(true);
 
-  await page.locator('nav').getByRole('button', { name: 'Cuentas por cobrar', exact: true }).click();
+  await navegarA(page, 'Cuentas por cobrar');
   await expect(page.getByText('VFV-0001')).toBeVisible();
   await page.getByRole('textbox', { name: 'Vencimiento desde' }).fill('2026-12-01');
   await page.getByRole('textbox', { name: 'Vencimiento hasta' }).fill('2026-12-31');
@@ -5766,7 +5857,7 @@ test('filtra notas de venta y vencimientos de cuentas con nombres de parámetros
     && new URLSearchParams(query).get('vencimiento_desde') === '2026-12-01'
     && new URLSearchParams(query).get('vencimiento_hasta') === '2026-12-31')).toBe(true);
 
-  await page.locator('nav').getByRole('button', { name: 'Cuentas por pagar', exact: true }).click();
+  await navegarA(page, 'Cuentas por pagar');
   await expect(page.getByText('F001-0092')).toBeVisible();
   await page.getByRole('textbox', { name: 'Vencimiento desde' }).fill('2026-12-01');
   await page.getByRole('textbox', { name: 'Vencimiento hasta' }).fill('2026-12-31');
@@ -5779,12 +5870,12 @@ test('aplica rangos de fecha en las listas especializadas de facturas y document
   const api = await interceptarApi(page, ['compras.facturas.ver', 'ventas.documentos_financieros.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await page.getByRole('textbox', { name: 'Fecha desde' }).fill('2026-12-01');
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/facturas-proveedor'
     && new URLSearchParams(query).get('desde') === '2026-12-01')).toBe(true);
 
-  await page.locator('nav').getByRole('button', { name: 'Documentos de venta', exact: true }).click();
+  await navegarA(page, 'Documentos de venta');
   await page.getByRole('textbox', { name: 'Fecha hasta' }).fill('2026-12-31');
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/documentos-financieros-venta'
     && new URLSearchParams(query).get('hasta') === '2026-12-31')).toBe(true);
@@ -5793,7 +5884,7 @@ test('aplica rangos de fecha en las listas especializadas de facturas y document
 test('pagina facturas de proveedor y delega el estado al filtro del servidor', async ({ page }) => {
   const api = await interceptarApi(page, ['compras.facturas.ver', 'compras.facturas.registrar', 'test.facturas.pagination']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
 
   await expect(page.getByText('01-F001-0001')).toBeVisible();
   await expect(page.getByRole('table', { name: 'Facturas de proveedor registradas' })).toBeVisible();
@@ -5838,22 +5929,22 @@ test('imprime cotización, nota interna, orden de compra y pedido con advertenci
     await page.locator('.print-document').getByLabel('Cerrar', { exact: true }).click();
   };
 
-  await page.locator('nav').getByRole('button', { name: 'Cotizaciones', exact: true }).click();
+  await navegarA(page, 'Cotizaciones');
   await expect(page.getByText('COT-000071')).toBeVisible();
   await page.getByRole('button', { name: /Ver detalle de Cotización COT-000071/ }).click();
   await imprimirDetalle('Imprimir cotización', 'No genera una cuenta por cobrar ni sustituye un comprobante fiscal.');
 
-  await page.locator('nav').getByRole('button', { name: 'Notas de venta', exact: true }).click();
+  await navegarA(page, 'Notas de venta');
   await page.getByRole('button', { name: /Ver nota de venta Nota NV-000055/ }).click();
   await imprimirDetalle('Imprimir nota', 'No sustituye comprobante fiscal ni genera deuda o movimientos de inventario.');
 
-  await page.locator('nav').getByRole('button', { name: 'Compras', exact: true }).click();
+  await navegarA(page, 'Compras');
   await page.getByRole('combobox', { name: 'Filtrar compras por estado' }).selectOption('recepcion_parcial');
   await expect(page.getByText('OC-00502')).toBeVisible();
   await page.getByRole('button', { name: /Ver detalle de Orden OC-00502/ }).click();
   await imprimirDetalle('Imprimir orden de compra', 'No es factura de proveedor, comprobante fiscal ni genera cuenta por pagar.');
 
-  await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+  await navegarA(page, 'Ventas');
   await page.getByLabel('Filtrar ventas por estado').selectOption('despachado');
   await expect(page.getByText('PV-000321')).toBeVisible();
   await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000321' }).click();
@@ -5863,7 +5954,7 @@ test('imprime cotización, nota interna, orden de compra y pedido con advertenci
 test('imprime la ficha como registro interno del comprobante del proveedor', async ({ page }) => {
   await interceptarApi(page, ['compras.facturas.ver', 'test.facturas.pagination']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await page.getByRole('button', { name: 'Ver detalle de factura 01-F001-0001' }).click();
 
   await page.evaluate(() => {
@@ -5890,7 +5981,7 @@ test('imprime la ficha como registro interno del comprobante del proveedor', asy
 test('facturas de proveedor ignora una respuesta tardia de un filtro anterior', async ({ page }) => {
   const api = await interceptarApi(page, ['compras.facturas.ver', 'test.facturas.pagination']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Facturas de proveedor', exact: true }).click();
+  await navegarA(page, 'Facturas de proveedor');
   await expect(page.getByText('01-F001-0001')).toBeVisible();
 
   api.documentosProveedor.retrasarBorradores = true;
@@ -5912,7 +6003,7 @@ test('prepara una transferencia entre PEN y USD con importe y tipo de cambio del
     'bancos.ver', 'bancos.registrar_movimientos',
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Movimientos de tesorería' }).click();
+  await navegarA(page, 'Movimientos de tesorería');
   await page.getByRole('button', { name: 'Transferir' }).click();
 
   const dialog = page.getByRole('dialog');
@@ -5944,7 +6035,7 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
   const api = await interceptarApi(page, ['ventas.documentos_financieros.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Documentos de venta' }).click();
+  await navegarA(page, 'Documentos de venta');
   await expect(page.getByRole('heading', { name: 'Documentos de venta' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Documentos de venta comerciales no fiscales' })).toBeVisible();
   await page.getByRole('button', { name: 'Ver detalle del documento de venta DFV-000321' }).click();
@@ -5982,7 +6073,7 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
 test('administra parámetros generales con permisos y API de empresa activa', async ({ page }) => {
   const api = await interceptarApi(page, ['configuracion.ver', 'configuracion.gestionar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Configuración' }).click();
+  await navegarA(page, 'Configuración');
 
   await expect(page.getByText(/Par.metros generales/).first()).toBeVisible();
   await expect(page.getByText('zona_horaria')).toBeVisible();
@@ -6018,7 +6109,7 @@ test('administra parámetros generales con permisos y API de empresa activa', as
 test('permite reintentar la consulta fallida del perfil de la empresa activa', async ({ page }) => {
   const api = await interceptarApi(page, ['empresas.ver', 'empresas.editar'], { simularFalloPerfilEmpresaHastaReintentar: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Perfil de empresa' }).click();
+  await navegarA(page, 'Perfil de empresa');
 
   await expect(page.getByRole('heading', { name: 'Perfil de empresa' })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('Perfil temporalmente no disponible.');
@@ -6036,7 +6127,7 @@ test('permite reintentar la consulta fallida del perfil de la empresa activa', a
 test('bloquea la edición del catálogo tributario hasta cargarlo y permite reintentar', async ({ page }) => {
   const api = await interceptarApi(page, ['configuracion.ver', 'configuracion.gestionar'], { simularFalloAfectacionesTributariasHastaReintentar: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Configuración' }).click();
+  await navegarA(page, 'Configuración');
   await expect(page.getByRole('heading', { name: 'Afectaciones tributarias' })).toBeVisible();
   expect(api.controlAfectacionesTributarias.fallos).toBeGreaterThan(0);
   await expect(page.getByRole('alert')).toContainText('No puedes editarlo hasta completar la carga.');
@@ -6056,7 +6147,7 @@ test('bloquea la edición del catálogo tributario hasta cargarlo y permite rein
 test('permite consultar parámetros sin mostrar controles de modificación', async ({ page }) => {
   await interceptarApi(page, ['configuracion.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Configuración' }).click();
+  await navegarA(page, 'Configuración');
 
   await expect(page.getByText('zona_horaria')).toBeVisible();
   await expect(page.getByRole('button', { name: /Nuevo par.metro/ })).toHaveCount(0);
@@ -6146,15 +6237,14 @@ test('una respuesta tardia de permisos del PAT anterior no reemplaza la sesion n
   await expect(page.getByRole('heading', { name: /Elige una empresa/ })).toBeVisible();
   await page.getByRole('button', { name: /Empresa Demo/ }).click();
   await expect(page.getByRole('heading', { name: /Hola, Ana/ })).toBeVisible();
-  const navegacion = page.locator('nav');
-  await expect(navegacion.getByRole('button', { name: /Clientes y proveedores/ })).toBeVisible();
-  await expect(navegacion.getByRole('button', { name: /Productos y servicios/ })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Clientes y proveedores/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
 
   liberarPermisoA();
   await permisoARespondido;
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(navegacion.getByRole('button', { name: /Clientes y proveedores/ })).toBeVisible();
-  await expect(navegacion.getByRole('button', { name: /Productos y servicios/ })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Clientes y proveedores/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
 });
 
 test('una lista empresarial pendiente no filtra datos al usuario de una sesion nueva', async ({ page }) => {
@@ -6224,7 +6314,7 @@ test('una lista empresarial pendiente no filtra datos al usuario de una sesion n
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
   await listaAIniciada;
 
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
@@ -6236,8 +6326,8 @@ test('una lista empresarial pendiente no filtra datos al usuario de una sesion n
   await expect(page.getByRole('heading', { name: /Elige una empresa/ })).toBeVisible();
   await page.getByRole('button', { name: /Empresa Demo/ }).click();
   await expect(page.getByRole('heading', { name: /Hola, Ana/ })).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Clientes y proveedores/)).toHaveCount(0);
 
   liberarListaA();
   await listaARespondida;
@@ -6306,7 +6396,7 @@ test('una operacion pendiente no muestra avisos de la sesion anterior a otro usu
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   const dialogo = page.getByRole('dialog');
   await dialogo.getByRole('textbox', { name: /Raz.n social/ }).fill('Cliente de la primera sesion');
@@ -6385,7 +6475,7 @@ test('una operacion pendiente de la empresa anterior no avisa en la empresa sele
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   const dialogo = page.getByRole('dialog');
   await dialogo.getByRole('textbox', { name: /Raz.n social/ }).fill('Cliente pendiente en A');
@@ -6395,8 +6485,8 @@ test('una operacion pendiente de la empresa anterior no avisa en la empresa sele
   await dialogo.getByRole('button', { name: 'Cerrar' }).click();
 
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Clientes y proveedores/)).toHaveCount(0);
 
   liberarAlta();
   await altaRespondida;
@@ -6408,7 +6498,7 @@ test('una operacion pendiente de la empresa anterior no avisa en la empresa sele
 test('nombra las acciones de cada serie de documentos y expone la tabla a lectores de pantalla', async ({ page }) => {
   await interceptarApi(page, ['ventas.ver', 'ventas.series.ver', 'ventas.series.gestionar', 'test.series.accessibility']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+  await navegarA(page, 'Ventas');
 
   const table = page.getByRole('table', { name: 'Series de numeración de documentos de venta' });
   await expect(table).toBeVisible();
@@ -6421,7 +6511,7 @@ test('nombra las acciones de cada serie de documentos y expone la tabla a lector
 test('bloquea la administración de series si falla la carga inicial y permite recuperarla', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'ventas.series.ver', 'ventas.series.gestionar'], { simularFalloSeriesHastaReintentar: true });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Ventas', exact: true }).click();
+  await navegarA(page, 'Ventas');
 
   const panel = page.locator('.document-series-panel');
   await expect(panel.getByRole('alert')).toContainText('Series temporalmente no disponibles.');
@@ -6443,7 +6533,7 @@ test('bloquea la administración de series si falla la carga inicial y permite r
 test('queries and exports due schedules using the selected permitted portfolio', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
 
   await expect(page.getByRole('heading', { name: /Programaci/ })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Cuotas pendientes por vencimiento' })).toBeVisible();
@@ -6482,7 +6572,7 @@ test('limita a 366 dias los reportes y vencimientos antes de consultar o exporta
   ]);
   await iniciarSesionYSeleccionarEmpresa(page);
 
-  await page.locator('nav').getByRole('button', { name: 'Reportes', exact: true }).click();
+  await navegarA(page, 'Reportes');
   await expect(page.getByRole('heading', { name: 'Reportes', exact: true })).toBeVisible();
   await page.getByRole('textbox', { name: 'Desde' }).fill('2026-01-01');
   await page.getByRole('textbox', { name: 'Hasta' }).fill('2027-01-01');
@@ -6498,7 +6588,7 @@ test('limita a 366 dias los reportes y vencimientos antes de consultar o exporta
   await expect(page.getByRole('button', { name: 'Descargar ventas CSV' })).toBeDisabled();
   expect(api.solicitudes.filter(({ path }) => path === '/api/reportes/resumen')).toHaveLength(resumenesValidos);
 
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
   await expect(page.getByRole('heading', { name: /Programaci/ })).toBeVisible();
   await page.getByRole('textbox', { name: 'Desde' }).fill('2026-01-01');
   await page.getByRole('textbox', { name: 'Hasta' }).fill('2027-01-01');
@@ -6517,9 +6607,9 @@ test('limita a 366 dias los reportes y vencimientos antes de consultar o exporta
 test('medios de pago esta disponible con permiso exclusivo de lectura bancaria', async ({ page }) => {
   const api = await interceptarApi(page, ['bancos.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  const modulo = page.locator('nav').getByRole('button', { name: 'Medios de pago', exact: true });
+  const modulo = await mostrarEnlaceNavegacion(page, 'Medios de pago');
   await expect(modulo).toBeVisible();
-  await modulo.click();
+  await navegarA(page, 'Medios de pago');
   await expect(page.getByRole('heading', { name: 'Medios de pago', exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Transferencia', exact: true })).toBeVisible();
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/medios-pago' && metodo === 'GET')).toBe(true);
@@ -6536,7 +6626,7 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
     permisosPorEmpresa: { [empresa.id]: permisos, [segundaEmpresa.id]: permisos },
   });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
 
   await page.getByRole('button', { name: /Preparar cobro para Cliente con vencimiento/ }).click();
   let dialog = page.getByRole('dialog', { name: 'Registrar cobro' });
@@ -6547,7 +6637,7 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
   await expect.poll(() => api.solicitudes.some(({ path, metodo }) => path === '/api/cobros' && metodo === 'POST')).toBe(false);
   await dialog.getByRole('button', { name: 'Cancelar' }).click();
 
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
   await page.getByRole('combobox', { name: 'Tipo de vencimiento' }).selectOption('pagar');
   await page.getByRole('button', { name: 'Aplicar filtros de vencimiento' }).click();
   await expect(page.getByText('Proveedor con vencimiento')).toBeVisible();
@@ -6592,7 +6682,7 @@ test('permite revalidar una cuota precargada si la consulta inicial falla', asyn
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
   await page.getByRole('combobox', { name: 'Tipo de vencimiento' }).selectOption('pagar');
   await page.getByRole('button', { name: 'Aplicar filtros de vencimiento' }).click();
   await expect(page.getByText('Proveedor con vencimiento')).toBeVisible();
@@ -6620,7 +6710,7 @@ test('bloquea el borrador cuando la cuota ya fue saldada desde la consulta del c
   ];
   const api = await interceptarApi(page, permisos, { saldoCuotaPrecargada: '0.00' });
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
   await page.getByRole('button', { name: /Preparar cobro para Cliente con vencimiento/ }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Registrar cobro' });
@@ -6632,7 +6722,7 @@ test('bloquea el borrador cuando la cuota ya fue saldada desde la consulta del c
 test('permite exportar vencimientos sin reportes.ver y no consulta JSON de cartera', async ({ page }) => {
   const api = await interceptarApi(page, ['reportes.exportar', 'cuentas_por_cobrar.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: /Antig/ }).click();
+  await navegarA(page, /Antig/);
 
   await expect(page.getByText(/La consulta de vencimientos en pantalla requiere reportes\.ver/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Aplicar filtros de vencimiento' })).toHaveCount(0);
@@ -6654,7 +6744,7 @@ test('permite exportar vencimientos sin reportes.ver y no consulta JSON de carte
 test('administra sucursales mediante el API de la empresa activa sin enviar empresa_id', async ({ page }) => {
   const api = await interceptarApi(page, ['sucursales.ver', 'sucursales.crear', 'sucursales.editar', 'sucursales.eliminar']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sucursales', exact: true }).click();
+  await navegarA(page, 'Sucursales');
 
   await expect(page.getByRole('row').filter({ hasText: 'Sucursal central' })).toBeVisible();
   await page.getByRole('button', { name: 'Nuevo registro' }).click();
@@ -6691,7 +6781,7 @@ test('administra sucursales mediante el API de la empresa activa sin enviar empr
 test('un usuario con permiso de solo lectura de sucursales no ve acciones de escritura', async ({ page }) => {
   const api = await interceptarApi(page, ['sucursales.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);
-  await page.locator('nav').getByRole('button', { name: 'Sucursales', exact: true }).click();
+  await navegarA(page, 'Sucursales');
 
   await expect(page.getByRole('row').filter({ hasText: 'Sucursal central' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Nuevo registro' })).toHaveCount(0);
@@ -6723,9 +6813,58 @@ test('la suscripcion vencida anuncia solo lectura y oculta las acciones de escri
   await iniciarSesionYSeleccionarEmpresa(page);
 
   await expect(page.getByRole('status').filter({ hasText: 'Acceso de solo lectura' })).toBeVisible();
-  await page.locator('nav').getByRole('button', { name: /Clientes y proveedores/ }).click();
+  await navegarA(page, /Clientes y proveedores/);
   await expect(page.getByRole('heading', { name: 'Clientes y proveedores' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Nuevo registro/ })).toHaveCount(0);
+});
+
+test('oculta módulos mientras consulta la suscripción y vuelve a mostrarlos tras reintentar', async ({ page }) => {
+  await interceptarApi(page, ['productos.ver', 'ventas.ver']);
+  let liberarRespuestaInicial;
+  let notificarSuscripcionIniciada;
+  let notificarPermisosCargados;
+  let intentosSuscripcion = 0;
+  let fallarSuscripcion = true;
+  const respuestaInicialLiberada = new Promise((resolve) => { liberarRespuestaInicial = resolve; });
+  const suscripcionIniciada = new Promise((resolve) => { notificarSuscripcionIniciada = resolve; });
+  const permisosCargados = new Promise((resolve) => { notificarPermisosCargados = resolve; });
+
+  await page.route('**/api/suscripcion', async (route) => {
+    intentosSuscripcion += 1;
+    if (fallarSuscripcion) {
+      notificarSuscripcionIniciada();
+      await respuestaInicialLiberada;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'No disponible.' }) });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false } }),
+    });
+  });
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname === '/api/permisos/efectivos' && response.status() === 200) notificarPermisosCargados();
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await suscripcionIniciada;
+  await permisosCargados;
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
+  await expect(enlaceNavegacionEnArbol(page, 'Ventas')).toHaveCount(0);
+  await expect(page.locator('#erp-sidebar .erp-navigation').getByRole('button')).toHaveCount(0);
+
+  liberarRespuestaInicial();
+  const aviso = page.getByRole('status').filter({ hasText: 'No se pudo consultar el estado de la suscripción' });
+  await expect(aviso).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, /Productos y servicios/)).toHaveCount(0);
+
+  const intentosAntesDeReintentar = intentosSuscripcion;
+  fallarSuscripcion = false;
+  await aviso.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(aviso).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
+  await expect(await mostrarEnlaceNavegacion(page, 'Ventas')).toBeVisible();
+  expect(intentosSuscripcion).toBeGreaterThan(intentosAntesDeReintentar);
 });
 
 test('el menú oculta los módulos que no están habilitados en el plan activo', async ({ page }) => {
@@ -6742,8 +6881,8 @@ test('el menú oculta los módulos que no están habilitados en el plan activo',
   await iniciarSesionYSeleccionarEmpresa(page);
   await suscripcionConsultada;
 
-  await expect(page.locator('nav').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
-  await expect(page.locator('nav').getByRole('button', { name: 'Ventas', exact: true })).toHaveCount(0);
+  await expect(await mostrarEnlaceNavegacion(page, /Productos y servicios/)).toBeVisible();
+  await expect(enlaceNavegacionEnArbol(page, 'Ventas')).toHaveCount(0);
   await expect(page.locator('.quick-links').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
   await expect(page.locator('.quick-links').getByRole('button', { name: 'Ventas' })).toHaveCount(0);
 });

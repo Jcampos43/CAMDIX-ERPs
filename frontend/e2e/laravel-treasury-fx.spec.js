@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import process from 'node:process';
+import { navegarA } from './navegacion-erp.js';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = 'http://127.0.0.1:8000/api';
@@ -64,7 +65,7 @@ test('la UI registra y revierte una transferencia PEN/USD con Laravel y MariaDB 
     tipo_cambio: '4',
   });
 
-  await page.locator('nav').getByRole('button', { name: /Movimientos de tesorería/ }).click();
+  await navegarA(page, /Movimientos de tesorería/);
   await expect(page.getByRole('heading', { name: 'Movimientos de tesorería' })).toBeVisible();
   await page.getByRole('button', { name: 'Transferir' }).click();
   const dialog = page.getByRole('dialog');

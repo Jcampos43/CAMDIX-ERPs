@@ -41,11 +41,11 @@ La empresa principal `Empresa Demostrativa CAMDIX S.A.C.` tiene usuarios con rol
 
 Recorrido recomendado:
 
-1. Entra como administrador, selecciona la empresa demo y revisa el dashboard.
-2. Consulta usuarios, roles y permisos; la empresa contiene membresías de vendedor, almacenero, compras, contabilidad, supervisor, gerente y consulta. La guía no publica contraseñas de esas cuentas.
-3. Revisa Terceros, Productos, Compras, Inventario y Ventas. La factura de proveedor confirma CxP; el documento financiero de venta confirma CxC.
-4. Consulta las cuotas, registra aplicaciones parciales, reembolsa una parte de una cobranza y verifica la reapertura trazable de la cuota.
-5. Revisa movimientos de caja/banco y los reportes. Prueba el portal `/plataforma` con el operador SaaS y la empresa E2E sintética, no con la empresa demo principal.
+1. Entra como administrador, selecciona la empresa demo y revisa Inicio.
+2. Abre Administración para revisar usuarios, roles y permisos; la empresa contiene membresías de vendedor, almacenero, compras, contabilidad, supervisor, gerente y consulta. La guía no publica contraseñas de esas cuentas.
+3. Desde Maestros revisa Terceros, Productos y servicios, Almacenes y Sucursales. Comercial contiene cotizaciones, pedidos, notas y documentos; Compras contiene órdenes, recepciones y facturas; Almacenes contiene existencias y kardex.
+4. En Tesorería consulta cuotas y vencimientos, registra aplicaciones parciales, reembolsa una parte de una cobranza y verifica la reapertura trazable de la cuota.
+5. Revisa movimientos de caja/banco y los reportes disponibles por permiso. Las áreas Contabilidad y Fabricación no se muestran porque aún no tienen pantallas operativas. Prueba el portal `/plataforma` con el operador SaaS y la empresa E2E sintética, no con la empresa demo principal.
 
 La suite E2E añadió empresas y documentos ficticios separados en el mismo esquema demo; no pertenecen a la empresa principal. Una empresa E2E quedó suspendida por la prueba del portal. No limpies esos fixtures automáticamente.
 

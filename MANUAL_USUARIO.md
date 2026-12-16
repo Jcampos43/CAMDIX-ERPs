@@ -4,7 +4,8 @@
 
 1. Abre la dirección local que te entregó el script de inicio y entra con tu cuenta.
 2. Si perteneces a varias empresas, selecciona la empresa con la que vas a trabajar. Los registros y permisos se limitan a esa empresa.
-3. Usa el menú lateral para cambiar de módulo. El menú muestra únicamente las funciones que corresponden a tus permisos.
+3. Usa el menú lateral por grupos: Inicio, Comercial, Compras, Almacenes, Tesorería, Maestros y Administración. Expande el grupo y elige una gestión; las migas de pan y pestañas muestran la ubicación actual. En escritorio puedes contraer el menú; en móvil, abre el botón de navegación y ciérralo con Escape o pulsando fuera del panel.
+4. Solo se muestran opciones habilitadas para tus permisos y el plan de la empresa. Contabilidad, Fabricación y otras áreas permanecen ocultas hasta que exista una pantalla funcional.
 
 ## Preparación de la empresa
 

@@ -1001,4 +1001,13 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - La concurrencia real de límites SaaS se puede repetir en el esquema dedicado con `D:\tools\php83\php.exe backend\tests\Support\mariadb_concurrencia_limites_saas.php --preflight` y luego `--run`. El guion crea fixtures sintéticos persistentes en el esquema `camdix_erp_concurrency_test_*`; no se ejecuta contra `camdix_erp` ni la demo y no limpia los datos de prueba.
 - La serialización de `limites` vacíos debe conservar forma de objeto JSON `{}` para que la administración del plan permita editar planes sin topes configurados; el backend acepta `{}` como configuración sin límites.
 - Cierre comprobado: backend, pruebas unitarias frontend, Playwright, lint, build, E2E reales y concurrencia InnoDB pasan según `PROGRESO.md`; incluye contención de altas SaaS y bloqueo de escritura con suscripción vencida. No es una aceptación manual del usuario ni preparación para producción. Lector de pantalla manual, comprobación oficial final de SUNAT y controles de despliegue productivo siguen pendientes; emisión fiscal real permanece deshabilitada.
-- La candidata local 0.1.0-rc.1 identifica el cierre técnico. No se hizo push; la aceptación manual, la verificación oficial de SUNAT y la preparación de producción siguen pendientes.
+- La candidata local `v0.1.0-rc.1` identifica el cierre técnico. No se hizo push; la aceptación manual, la verificación oficial de SUNAT y la preparación de producción siguen pendientes.
+
+## Navegación modular del frontend — 2026-12-16
+
+- `frontend/src/navegacion.js` es el registro único de las rutas hash y los grupos empresariales existentes. `NavegacionERP.jsx` renderiza Inicio, Comercial, Compras, Almacenes, Tesorería, Maestros y Administración; no agregues grupos para Contabilidad, Fabricación o gestiones fiscales que no tengan una pantalla funcional.
+- La navegación empresarial se filtra mediante permisos efectivos y módulos del plan antes de mostrar enlaces, pestañas o breadcrumbs. Al fallar o estar pendiente la consulta de suscripción, la interfaz oculta capacidades empresariales hasta recuperar el estado; la API mantiene la autorización definitiva.
+- El portal global solo se selecciona en `/plataforma` y sus subrutas. No amplíes la coincidencia a prefijos como `/plataforma-extra`.
+- Los enlaces usan hashes anidados y `obtenerRutaERP`/`obtenerRutaPorPagina`; conserva el fallback de rutas desconocidas, el guard de página y la sincronización de `popstate`/`hashchange`.
+- El menú móvil es un diálogo modal accesible. El fondo interactivo debe permanecer dentro de la rama del diálogo que aísla `useAccessibleDialogs`; verifica Escape, cierre fuera del panel, retorno de foco y foco visible.
+- Los cambios de navegación deben actualizar `frontend/e2e/navegacion-erp.js` y conservar la cobertura funcional existente en Playwright. No elimines escenarios; adapta selectores al árbol agrupado.
