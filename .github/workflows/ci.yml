@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (PHP 8.3 / SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      APP_KEY: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      DB_URL: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up PHP 8.3.37
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3.37'
+          extensions: mbstring, sqlite3, pdo_sqlite
+          coverage: none
+
+      - name: Show PHP version
+        run: php -v
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Validate Composer manifests and platform
+        working-directory: backend
+        run: |
+          composer validate --no-check-publish
+          composer check-platform-reqs
+
+      - name: Audit Composer dependencies
+        working-directory: backend
+        run: composer audit --locked --no-interaction
+
+      - name: Check PHP formatting
+        working-directory: backend
+        run: php vendor/bin/pint --test app bootstrap/app.php config database routes tests
+
+      - name: Run backend tests on SQLite memory
+        working-directory: backend
+        run: php artisan test
+
+  frontend:
+    name: Frontend (Node.js / Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CI: 'true'
+      CAMDIX_E2E_LARAVEL: '0'
+      PLAYWRIGHT_BROWSER_CHANNEL: chromium
+      VITE_API_URL: /api
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 24.16.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.16.0'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Audit NPM dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=low
+
+      - name: Audit backend NPM dependencies
+        working-directory: backend
+        run: npm audit --audit-level=low
+
+      - name: Run frontend unit tests
+        working-directory: frontend
+        run: npm test
+
+      - name: Install Playwright Chromium and system dependencies
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run browser smoke tests without real database integrations
+        working-directory: frontend
+        run: npm run test:e2e
+
+      - name: Check frontend lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Audit frontend build artifact
+        shell: pwsh
+        run: ./scripts/auditar-bundle-frontend.ps1
