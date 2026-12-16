@@ -1,0 +1,604 @@
+import { expect, test } from '@playwright/test';
+import process from 'node:process';
+
+const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
+const apiBase = 'http://127.0.0.1:8000/api';
+
+test('integración real Laravel recorre onboarding, compras, ventas, obligaciones, tesorería y conciliación', async ({ page, request }) => {
+  test.skip(!enabled, 'Requiere el servidor Laravel conectado al esquema MariaDB aislado autorizado.');
+  test.setTimeout(600_000);
+  page.setDefaultTimeout(30_000);
+
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+  const nombreUsuario = 'Usuario E2E';
+  const correo = `e2e-${suffix}@camdix.test`;
+  const contrasena = `Camdix-E2E-${suffix}-Seguro`;
+  const nombreEmpresa = `Empresa E2E ${suffix}`;
+  const numeroDocumento = `20${String(Date.now()).slice(-9)}`;
+  const respuestasPermisosEfectivos = [];
+  page.on('response', (respuesta) => {
+    if (new URL(respuesta.url()).pathname === '/api/permisos/efectivos') {
+      respuestasPermisosEfectivos.push(respuesta.status());
+    }
+  });
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Inicia sesión/ })).toBeVisible();
+  await page.getByRole('button', { name: /Crea una cuenta/ }).click();
+  await page.getByLabel('Nombre completo').fill(nombreUsuario);
+  await page.getByLabel('Correo electrónico').fill(correo);
+  await page.locator('input[type="password"]').nth(0).fill(contrasena);
+  await page.locator('input[type="password"]').nth(1).fill(contrasena);
+  await page.getByRole('button', { name: /Crear cuenta/ }).click();
+
+  await expect(page.getByRole('heading', { name: 'Registra tu empresa' })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Razón social').fill(nombreEmpresa);
+  await page.getByLabel('Nombre comercial').fill(nombreEmpresa);
+  await page.getByLabel('Número de documento').fill(numeroDocumento);
+  await page.getByRole('button', { name: /Crear empresa/ }).click();
+  await expect(page.getByRole('heading', { name: `Hola, ${nombreUsuario.split(' ')[0]}` })).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.welcome-block strong')).toHaveText(nombreEmpresa);
+  await expect(page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ })).toBeVisible();
+
+  const token = await page.evaluate(() => sessionStorage.getItem('camdix_token'));
+  expect(token).toBeTruthy();
+  const authorization = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const enviarJson = async (ruta, datos, estado = 201) => {
+    const respuesta = await request.post(`${apiBase}${ruta}`, { headers: authorization, data: datos });
+    expect(respuesta.status(), ruta).toBe(estado);
+    return respuesta.json();
+  };
+  const consultarJson = async (ruta) => {
+    const respuesta = await request.get(`${apiBase}${ruta}`, { headers: authorization });
+    expect(respuesta.status(), ruta).toBe(200);
+    expect(respuesta.headers()['content-type'] ?? '', `${ruta} content type`).toContain('application/json');
+    return respuesta.json();
+  };
+  const codigoCuenta = `E2E-${suffix}`;
+  const crearCuenta = await request.post(`${apiBase}/cuentas-bancarias`, {
+    headers: authorization,
+    data: {
+      codigo: codigoCuenta,
+      nombre: 'Cuenta integración E2E',
+      entidad_financiera: 'Banco de pruebas',
+      moneda: 'PEN',
+    },
+  });
+  expect(crearCuenta.status()).toBe(201);
+  const cuentaId = (await crearCuenta.json()).cuenta_bancaria.id;
+
+  const ahora = new Date();
+  const fecha = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-${String(ahora.getDate()).padStart(2, '0')}`;
+  const ingreso = await request.post(`${apiBase}/tesoreria/movimientos/ingresos`, {
+    headers: authorization,
+    data: {
+      origen_tipo: 'banco',
+      cuenta_bancaria_id: cuentaId,
+      fecha,
+      tipo_cambio: '1',
+      importe: '37.25',
+      clave_idempotencia: `e2e-ingreso-${suffix}`,
+      descripcion: 'Depósito para integración Playwright con Laravel.',
+    },
+  });
+  expect(ingreso.status()).toBe(201);
+
+  const cuentaUsd = await enviarJson('/cuentas-bancarias', {
+    codigo: `USD-${suffix}`,
+    nombre: 'Cuenta USD de integración',
+    entidad_financiera: 'Banco de pruebas',
+    moneda: 'USD',
+  });
+  await enviarJson('/tesoreria/movimientos/ingresos', {
+    origen_tipo: 'banco',
+    cuenta_bancaria_id: cuentaUsd.cuenta_bancaria.id,
+    fecha,
+    tipo_cambio: '3.50',
+    importe: '10.00',
+    clave_idempotencia: `e2e-ingreso-usd-${suffix}`,
+    descripcion: 'Depósito USD para verificar saldos multimoneda del dashboard.',
+  });
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
+
+  await page.locator('nav').getByRole('button', { name: /Conciliación bancaria/ }).click();
+  await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Nuevo extracto' }).click();
+  await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaId));
+  await page.getByLabel('Desde').fill(fecha);
+  await page.getByLabel('Hasta').fill(fecha);
+  await page.getByLabel('Saldo inicial').fill('0.00');
+  await page.getByLabel('Saldo final del banco').fill('37.25');
+  await page.getByLabel('Fecha de línea 1').fill(fecha);
+  await page.getByLabel('Importe de línea 1').fill('37.25');
+  await page.getByLabel('Referencia de línea 1').fill(`E2E-${suffix}`);
+  await page.getByLabel('Descripción de línea 1').fill('Depósito de integración');
+  await expect(page.locator('.bank-statement-balance')).toContainText('Coincide con el saldo bancario');
+  await page.getByRole('button', { name: 'Registrar extracto' }).click();
+
+  await expect(page.getByRole('heading', { name: `${fecha} al ${fecha}` })).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: /^Buscar coincidencias para l[ií]nea de extracto/ }).click();
+  await expect(page.getByText('Depósito para integración Playwright con Laravel.')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: /^Conciliar movimiento/ }).click();
+  await expect(page.getByText('Conciliado')).toBeVisible();
+  await page.locator('.bank-reconciliation-footer').getByRole('button', { name: 'Cerrar extracto' }).click();
+  await expect(page.getByText('Cerrado', { exact: true })).toBeVisible();
+
+  const sufijoCodigo = suffix.replace(/\D/g, '').slice(-12);
+  const digitosProveedor = `${Date.now()}${Math.floor(Math.random() * 1_000_000)}`.slice(-9);
+  const digitosCliente = `${Date.now() + 1}${Math.floor(Math.random() * 1_000_000)}`.slice(-9);
+  const proveedor = await enviarJson('/terceros', {
+    tipo_documento: '6',
+    numero_documento: `20${digitosProveedor}`,
+    razon_social: `Proveedor E2E ${sufijoCodigo}`,
+    es_proveedor: true,
+  });
+  const cliente = await enviarJson('/terceros', {
+    tipo_documento: '6',
+    numero_documento: `20${digitosCliente}`,
+    razon_social: `Cliente E2E ${sufijoCodigo}`,
+    es_cliente: true,
+  });
+  const unidad = await enviarJson('/unidades-medida', {
+    codigo: `UND${sufijoCodigo}`,
+    descripcion: 'Unidad de integración',
+    simbolo: 'und',
+  });
+  const producto = await enviarJson('/productos', {
+    codigo: `SKU${sufijoCodigo}`,
+    nombre: `Producto E2E ${sufijoCodigo}`,
+    tipo: 'producto',
+    unidad_medida_id: unidad.unidad_medida.id,
+    precio_venta: '10.00',
+    precio_compra_referencial: '4.00',
+    controla_existencias: true,
+  });
+  const almacen = await enviarJson('/almacenes', {
+    codigo: `ALM${sufijoCodigo}`,
+    nombre: `Almacén E2E ${sufijoCodigo}`,
+  });
+
+  const numeroOrden = `OC${sufijoCodigo}`;
+  await page.locator('nav').getByRole('button', { name: /Compras/ }).click();
+  await page.getByRole('button', { name: /Nuevo registro/ }).click();
+  await expect(page.getByRole('heading', { name: 'Crear en compras' })).toBeVisible();
+  await page.getByLabel('Número de orden').fill(numeroOrden);
+  await page.getByLabel('Proveedor', { exact: true }).selectOption(String(proveedor.tercero.id));
+  await page.getByLabel('Fecha').fill(fecha);
+  await page.getByLabel('Producto de la línea 1', { exact: true }).selectOption(String(producto.producto.id));
+  await page.getByLabel('Cantidad de la línea 1').fill('3');
+  await page.getByLabel('Precio unitario').fill('4.00');
+  await page.getByRole('button', { name: 'Guardar registro' }).click();
+  let filaCompra = page.getByRole('row').filter({ hasText: numeroOrden });
+  await expect(filaCompra).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await filaCompra.getByRole('button', { name: `Aprobar Orden ${numeroOrden}` }).click();
+  await expect(filaCompra.getByText('aprobada')).toBeVisible();
+  await filaCompra.getByRole('button', { name: `Registrar recepción de Orden ${numeroOrden}` }).click();
+  await expect(page.getByRole('heading', { name: 'Registrar recepción' })).toBeVisible();
+  await page.getByLabel('Almacén de destino').selectOption(String(almacen.almacen.id));
+  await page.getByLabel(`Cantidad Producto E2E ${sufijoCodigo}`).fill('3');
+  await page.getByLabel(`Costo Producto E2E ${sufijoCodigo}`).fill('4.00');
+  await page.getByRole('button', { name: 'Registrar recepción', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Órdenes de compra' })).toBeVisible();
+  filaCompra = page.getByRole('row').filter({ hasText: numeroOrden });
+  await expect(filaCompra.getByText('recibida')).toBeVisible();
+  const comprasEncontradas = await consultarJson(`/compras?buscar=${encodeURIComponent(numeroOrden)}&por_pagina=10`);
+  const compraId = comprasEncontradas.compras.data.find((item) => item.numero === numeroOrden)?.id;
+  expect(compraId).toBeTruthy();
+
+  await filaCompra.getByRole('button', { name: `Ver detalle de Orden ${numeroOrden}` }).click();
+  const detalleCompra = page.getByRole('dialog').last();
+  await expect(detalleCompra.getByRole('heading', { name: numeroOrden })).toBeVisible();
+  const recepcionParaDevolver = detalleCompra.locator('.return-origin-card');
+  await expect(recepcionParaDevolver.getByRole('button', { name: 'Registrar devolución' })).toBeVisible();
+  await recepcionParaDevolver.getByRole('button', { name: 'Registrar devolución' }).click();
+  await recepcionParaDevolver.getByLabel(`Cantidad a devolver de Producto E2E ${sufijoCodigo}`).fill('1');
+  await recepcionParaDevolver.getByRole('button', { name: 'Confirmar devolución' }).click();
+  await expect(recepcionParaDevolver.locator('.return-source-table tbody tr td').nth(3)).toHaveText('2');
+  page.once('dialog', (dialog) => dialog.accept());
+  await recepcionParaDevolver.getByRole('button', { name: 'Revertir devolución' }).click();
+  await expect(recepcionParaDevolver.getByText('Revertida')).toBeVisible();
+  await expect(recepcionParaDevolver.locator('.return-source-table tbody tr td').nth(3)).toHaveText('3');
+  await detalleCompra.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
+
+  const fechaVencimiento = new Date(ahora);
+  fechaVencimiento.setDate(fechaVencimiento.getDate() + 30);
+  const fechaVencimientoTexto = `${fechaVencimiento.getFullYear()}-${String(fechaVencimiento.getMonth() + 1).padStart(2, '0')}-${String(fechaVencimiento.getDate()).padStart(2, '0')}`;
+  await page.locator('nav').getByRole('button', { name: /Facturas de proveedor/ }).click();
+  await expect(page.getByRole('heading', { name: 'Facturas de proveedor' })).toBeVisible();
+  await page.getByRole('button', { name: '＋ Nueva factura' }).click();
+  await expect(page.getByRole('heading', { name: 'Registrar borrador' })).toBeVisible();
+  await page.getByLabel('Orden de compra recibida').selectOption(String(compraId));
+  await expect(page.getByText(`Producto E2E ${sufijoCodigo}`)).toBeVisible();
+  await page.getByLabel('Número del comprobante').fill(`E2E-${sufijoCodigo}`);
+  await page.getByLabel('Fecha del documento').fill(fecha);
+  await page.getByLabel('Condición de pago').selectOption('credito');
+  await page.getByLabel('Vencimiento').fill(fechaVencimientoTexto);
+  await page.getByLabel('Cantidad a facturar').fill('3.000000');
+  await page.getByLabel('Importe de línea').fill('12.00');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  let numeroFactura = `E2E-${sufijoCodigo}`;
+  let filaFactura = page.getByRole('row').filter({ hasText: numeroFactura });
+  await expect(filaFactura).toBeVisible({ timeout: 15_000 });
+  await filaFactura.getByRole('button', { name: /^Ver detalle de factura / }).click();
+  const detalleFacturaDialogo = page.getByRole('dialog');
+  await expect(detalleFacturaDialogo.getByRole('heading', { name: `Factura F001-${numeroFactura}` })).toBeVisible();
+  await detalleFacturaDialogo.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await filaFactura.getByRole('button', { name: /^Editar borrador de factura / }).click();
+  await expect(page.getByRole('heading', { name: 'Editar borrador' })).toBeVisible();
+  numeroFactura = `${numeroFactura}-R1`;
+  await page.getByLabel('Número del comprobante').fill(numeroFactura);
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  filaFactura = page.getByRole('row').filter({ hasText: numeroFactura });
+  await expect(filaFactura).toBeVisible({ timeout: 15_000 });
+  await filaFactura.getByRole('button', { name: /^Confirmar factura / }).click();
+  await expect(filaFactura.getByText('confirmada')).toBeVisible({ timeout: 15_000 });
+
+  const cuentasPorPagarListado = await consultarJson('/cuentas-por-pagar?por_pagina=100');
+  const cuentaPorPagar = cuentasPorPagarListado.cuentas_por_pagar.data.find((cuenta) => cuenta.factura_proveedor?.documento_numero === numeroFactura);
+  expect(cuentaPorPagar?.total).toBe('12.00');
+  const cuotaPorPagar = cuentaPorPagar.cuotas[0];
+  const cuentaPorPagarInicial = await consultarJson(`/cuentas-por-pagar/${cuentaPorPagar.id}`);
+  expect(cuentaPorPagarInicial.cuenta_por_pagar.saldo_pendiente).toBe('12.00');
+  const vencimientosCxPInicial = (await consultarJson(`/reportes/vencimientos?tipo=pagar&desde=${fecha}&hasta=${fechaVencimientoTexto}&fecha_corte=${fecha}&por_pagina=100`)).reporte;
+  const vencimientoCxPInicial = vencimientosCxPInicial.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorPagar.id));
+  expect(vencimientoCxPInicial?.fecha_vencimiento).toBe(fechaVencimientoTexto);
+  expect(vencimientoCxPInicial?.saldo_pendiente).toBe('12.00');
+  const csvVencimientosCxP = await request.get(`${apiBase}/reportes/vencimientos/exportar?tipo=pagar&desde=${fecha}&hasta=${fechaVencimientoTexto}&fecha_corte=${fecha}`, {
+    headers: authorization,
+  });
+  expect(csvVencimientosCxP.status()).toBe(200);
+  expect(csvVencimientosCxP.headers()['content-type'] ?? '').toContain('text/csv');
+  const contenidoCsvCxP = await csvVencimientosCxP.text();
+  expect(contenidoCsvCxP).toContain('tipo_cartera,fecha_corte,tercero,cuenta_id,numero_cuota');
+  expect(contenidoCsvCxP).toContain(fechaVencimientoTexto);
+  expect(contenidoCsvCxP).toContain('12.00');
+
+  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  await page.getByRole('button', { name: /Nuevo registro/ }).click();
+  await expect(page.getByRole('heading', { name: 'Crear en ventas' })).toBeVisible();
+  await page.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
+  await page.getByLabel('Fecha').fill(fecha);
+  await page.getByLabel('Producto de la línea 1', { exact: true }).selectOption(String(producto.producto.id));
+  await page.getByLabel('Cantidad de la línea 1').fill('2');
+  await page.getByRole('button', { name: 'Guardar registro' }).click();
+  const pedidosCreados = await consultarJson(`/ventas?tercero_id=${cliente.tercero.id}&por_pagina=100`);
+  const pedidoCreado = pedidosCreados.pedidos.data.find((item) => item.cliente?.id === cliente.tercero.id);
+  const pedidoId = pedidoCreado?.id;
+  expect(pedidoId).toBeTruthy();
+  let filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
+  await expect(filaPedido).toBeVisible();
+  page.once('dialog', (dialog) => dialog.accept());
+  await filaPedido.getByRole('button', { name: `Aprobar Pedido ${pedidoCreado.numero}` }).click();
+  await expect(filaPedido.getByText('aprobado')).toBeVisible();
+  await filaPedido.getByRole('button', { name: `Registrar despacho de Pedido ${pedidoCreado.numero}` }).click();
+  await expect(page.getByRole('heading', { name: 'Registrar despacho' })).toBeVisible();
+  await page.getByLabel('Almacén de destino').selectOption(String(almacen.almacen.id));
+  await page.getByLabel(`Cantidad Producto E2E ${sufijoCodigo}`).fill('2');
+  const despachoCreadoPromise = page.waitForResponse((response) => response.url().endsWith(`/api/ventas/${pedidoId}/despachos`) && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Registrar despacho', exact: true }).click();
+  const respuestaDespacho = await despachoCreadoPromise;
+  expect(respuestaDespacho.status()).toBe(201);
+  const { despacho: despachoE2E } = await respuestaDespacho.json();
+  await expect(page.getByRole('heading', { name: 'Pedidos de venta' })).toBeVisible();
+  filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
+  await expect(filaPedido.getByText('despachado')).toBeVisible();
+  await filaPedido.getByRole('button', { name: `Ver detalle de Pedido ${pedidoCreado.numero}` }).click();
+  const detalleVenta = page.getByRole('dialog').last();
+  await expect(detalleVenta.getByRole('heading', { name: pedidoCreado.numero })).toBeVisible();
+  const despachoParaDevolver = detalleVenta.locator('.return-origin-card');
+  await expect(despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' })).toBeVisible();
+  await despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' }).click();
+  await despachoParaDevolver.getByLabel(`Cantidad a devolver de Producto E2E ${sufijoCodigo}`).fill('1');
+  await despachoParaDevolver.getByRole('button', { name: 'Confirmar devolución' }).click();
+  await expect(despachoParaDevolver.locator('.return-source-table tbody tr td').nth(3)).toHaveText('1');
+
+  await detalleVenta.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
+  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await page.getByRole('button', { name: '＋ Emitir documento' }).click();
+  await page.getByLabel('Pedido para facturar').selectOption(String(pedidoId));
+  const cantidadesNetas = page.locator('.invoice-lines-table tbody tr').filter({ hasText: `Producto E2E ${sufijoCodigo}` });
+  await expect(cantidadesNetas.locator('td').nth(2)).toHaveText('2');
+  await expect(cantidadesNetas.locator('td').nth(3)).toHaveText('1');
+  await expect(cantidadesNetas.locator('td').nth(4)).toHaveText('1');
+  await expect(cantidadesNetas.locator('td').nth(6)).toHaveText('1');
+  await page.getByRole('button', { name: 'Cancelar' }).click();
+
+  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
+  await filaPedido.getByRole('button', { name: `Ver detalle de Pedido ${pedidoCreado.numero}` }).click();
+  const detalleVentaParaReversion = page.getByRole('dialog').last();
+  const devolucionActiva = detalleVentaParaReversion.locator('.return-origin-card');
+  page.once('dialog', (dialog) => dialog.accept());
+  await devolucionActiva.getByRole('button', { name: 'Revertir devolución' }).click();
+  await expect(devolucionActiva.getByText('Revertida')).toBeVisible();
+  await expect(devolucionActiva.locator('.return-source-table tbody tr td').nth(3)).toHaveText('2');
+
+  await detalleVentaParaReversion.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
+  await page.locator('nav').getByRole('button', { name: /Documentos de venta/ }).click();
+  await expect(page.getByRole('heading', { name: 'Documentos de venta' })).toBeVisible();
+  await page.getByRole('button', { name: '＋ Emitir documento' }).click();
+  await expect(page.getByRole('heading', { name: 'Confirmar documento y generar CxC' })).toBeVisible();
+  await page.getByLabel('Pedido para facturar').selectOption(String(pedidoId));
+  await expect(page.getByText(`Producto E2E ${sufijoCodigo}`)).toBeVisible();
+  await page.getByLabel(`Cantidad a facturar Producto E2E ${sufijoCodigo}`).fill('2');
+  await page.getByRole('button', { name: 'Confirmar y generar CxC' }).click();
+  const documentoListado = await consultarJson(`/documentos-financieros-venta?pedido_venta_id=${pedidoId}&por_pagina=100`);
+  const documento = { documento: documentoListado.documentos.data[0] };
+  const cuentaPorCobrar = documento.documento.cuenta_por_cobrar;
+  const cuota = cuentaPorCobrar.cuotas[0];
+  expect(cuentaPorCobrar.importe_total).toBe('20.00');
+
+  await page.locator('nav').getByRole('button', { name: /Ventas/ }).click();
+  filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
+  await filaPedido.getByRole('button', { name: `Ver detalle de Pedido ${pedidoCreado.numero}` }).click();
+  const detalleVentaParaCredito = page.getByRole('dialog').last();
+  const devolucionParaCredito = detalleVentaParaCredito.locator('.return-origin-card');
+  await devolucionParaCredito.getByRole('button', { name: 'Registrar devolución' }).click();
+  await page.getByLabel(`Cantidad a devolver de Producto E2E ${sufijoCodigo}`).fill('0.5');
+  const respuestaDevolucionPromise = page.waitForResponse((response) => response.url().includes(`/api/ventas/${pedidoId}/despachos/`) && response.url().endsWith('/devoluciones') && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Confirmar devolución' }).click();
+  const respuestaDevolucion = await respuestaDevolucionPromise;
+  expect(respuestaDevolucion.status()).toBe(201);
+  const { devolucion: devolucionConCredito } = await respuestaDevolucion.json();
+  const respuestaNotaCreditoPromise = page.waitForResponse((response) => response.url().endsWith(`/api/devoluciones-venta/${devolucionConCredito.id}/nota-credito`) && response.request().method() === 'POST');
+  page.once('dialog', (dialog) => dialog.accept());
+  await devolucionParaCredito.getByRole('button', { name: 'Emitir crédito comercial' }).click();
+  const respuestaNotaCredito = await respuestaNotaCreditoPromise;
+  const cuerpoNotaCredito = await respuestaNotaCredito.json();
+  expect(respuestaNotaCredito.status(), JSON.stringify(cuerpoNotaCredito)).toBe(201);
+  const { nota_credito: notaCredito } = cuerpoNotaCredito;
+  expect(notaCredito.importe_total).toBe('5.00');
+  expect(notaCredito.importe_aplicado).toBe('5.00');
+  expect(notaCredito.saldo_favor_disponible).toBe('0.00');
+  const cuentaConCreditoAplicado = await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`);
+  expect(cuentaConCreditoAplicado.cuenta_por_cobrar.saldo_pendiente).toBe('15.00');
+  const fechaHastaReporte = new Date(ahora);
+  fechaHastaReporte.setDate(fechaHastaReporte.getDate() + 365);
+  const fechaHastaReporteTexto = `${fechaHastaReporte.getFullYear()}-${String(fechaHastaReporte.getMonth() + 1).padStart(2, '0')}-${String(fechaHastaReporte.getDate()).padStart(2, '0')}`;
+  const rangoVencimientosCxC = `desde=${fecha}&hasta=${fechaHastaReporteTexto}&fecha_corte=${fecha}`;
+  const vencimientosCxCInicial = (await consultarJson(`/reportes/vencimientos?tipo=cobrar&${rangoVencimientosCxC}&por_pagina=100`)).reporte;
+  const vencimientoCxCInicial = vencimientosCxCInicial.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorCobrar.id));
+  expect(vencimientoCxCInicial?.saldo_pendiente).toBe('15.00');
+  await detalleVentaParaCredito.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
+
+  const caja = await enviarJson('/cajas', {
+    codigo: `CAJ${sufijoCodigo}`,
+    nombre: `Caja E2E ${sufijoCodigo}`,
+    moneda: 'PEN',
+  });
+  const medioPago = await enviarJson('/medios-pago', {
+    codigo: `EFE${sufijoCodigo}`,
+    nombre: 'Efectivo E2E',
+    tipo: 'efectivo',
+  });
+  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sesiones de caja' })).toBeVisible();
+  const botonAbrirCaja = page.getByRole('button', { name: 'Abrir caja', exact: true });
+  await botonAbrirCaja.click();
+  const dialogoAperturaCaja = page.getByRole('dialog').last();
+  await expect(dialogoAperturaCaja.getByRole('heading', { name: 'Abrir sesión de caja' })).toBeVisible();
+  await expect(dialogoAperturaCaja.getByRole('button', { name: 'Cerrar' })).toBeFocused();
+  await expect(page.locator('.app-shell > .sidebar')).toHaveAttribute('inert', '');
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialogoAperturaCaja.getByRole('button', { name: 'Registrar apertura' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialogoAperturaCaja).toHaveCount(0);
+  await expect(page.locator('.app-shell > .sidebar')).not.toHaveAttribute('inert');
+  await expect(botonAbrirCaja).toBeFocused();
+  await botonAbrirCaja.click();
+  await dialogoAperturaCaja.getByLabel('Caja activa').selectOption(String(caja.caja.id));
+  await dialogoAperturaCaja.getByLabel('Importe de apertura').fill('100.00');
+  await dialogoAperturaCaja.getByLabel(/Tipo de cambio/).fill('1');
+  await dialogoAperturaCaja.getByRole('button', { name: 'Registrar apertura' }).click();
+  await expect(dialogoAperturaCaja).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole('row').filter({ hasText: `Caja E2E ${sufijoCodigo}` }).getByText('abierta')).toBeVisible();
+  const sesionesAbiertas = await consultarJson('/sesiones-caja?estado=abierta&por_pagina=100');
+  const sesionAbierta = sesionesAbiertas.sesiones_caja.data.find((item) => Number(item.caja_id) === Number(caja.caja.id));
+  expect(sesionAbierta?.id).toBeTruthy();
+  const sesion = { sesion_caja: { id: sesionAbierta.id } };
+  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await expect(page.getByRole('heading', { name: 'Cobros' })).toBeVisible();
+  await page.getByRole('button', { name: 'Registrar cobro' }).click();
+  const dialogCobro = page.getByRole('dialog');
+  await dialogCobro.getByLabel('Cliente').selectOption(String(cliente.tercero.id));
+  await dialogCobro.getByLabel('Origen del dinero').selectOption('caja');
+  await dialogCobro.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
+  await dialogCobro.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
+  await dialogCobro.getByLabel('Medio de pago').selectOption(String(medioPago.medio_pago.id));
+  await dialogCobro.getByLabel('Fecha de operación').fill(fecha);
+  await dialogCobro.getByLabel('Importe total').fill('10.00');
+  await expect(dialogCobro.locator('.application-add-row select')).not.toBeDisabled({ timeout: 15_000 });
+  await dialogCobro.locator('.application-add-row select').selectOption(`${cuentaPorCobrar.id}:${cuota.id}`);
+  await dialogCobro.getByRole('button', { name: 'Agregar aplicación' }).click();
+  await dialogCobro.getByLabel('Importe en PEN para cuota 1').fill('10.00');
+  await dialogCobro.getByLabel('Importe aplicado en PEN para cuota 1').fill('10.00');
+  await dialogCobro.getByRole('button', { name: 'Registrar cobro' }).click();
+  await expect(dialogCobro).toHaveCount(0, { timeout: 15_000 });
+  const cuentaSaldada = await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`);
+  expect(cuentaSaldada.cuenta_por_cobrar.saldo_pendiente).toBe('5.00');
+  const vencimientosCxCDespuesDelCobro = (await consultarJson(`/reportes/vencimientos?tipo=cobrar&${rangoVencimientosCxC}&por_pagina=100`)).reporte;
+  const vencimientoCxCDespuesDelCobro = vencimientosCxCDespuesDelCobro.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorCobrar.id));
+  expect(vencimientoCxCDespuesDelCobro?.saldo_pendiente).toBe('5.00');
+
+  const registrarPagoDesdePantalla = async (importe) => {
+    await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+    await expect(page.getByRole('heading', { name: 'Pagos' })).toBeVisible();
+    await page.getByRole('button', { name: 'Registrar pago' }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Proveedor').selectOption(String(proveedor.tercero.id));
+    await dialog.getByLabel('Origen del dinero').selectOption('caja');
+    await dialog.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
+    await dialog.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
+    await dialog.getByLabel('Medio de pago').selectOption(String(medioPago.medio_pago.id));
+    await dialog.getByLabel('Fecha de operación').fill(fecha);
+    await dialog.getByLabel('Importe total').fill(importe);
+    await expect(dialog.locator('.application-add-row select')).not.toBeDisabled({ timeout: 15_000 });
+    await dialog.locator('.application-add-row select').selectOption(`${cuentaPorPagar.id}:${cuotaPorPagar.id}`);
+    await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
+    await dialog.getByLabel('Importe en PEN para cuota 1').fill(importe);
+    await dialog.getByLabel('Importe aplicado en PEN para cuota 1').fill(importe);
+    await dialog.getByRole('button', { name: 'Registrar pago' }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 15_000 });
+  };
+
+  await registrarPagoDesdePantalla('5.00');
+  const cuentaPorPagarParcial = await consultarJson(`/cuentas-por-pagar/${cuentaPorPagar.id}`);
+  expect(cuentaPorPagarParcial.cuenta_por_pagar.saldo_pendiente).toBe('7.00');
+  await registrarPagoDesdePantalla('7.00');
+  const cuentaPorPagarSaldada = await consultarJson(`/cuentas-por-pagar/${cuentaPorPagar.id}`);
+  expect(cuentaPorPagarSaldada.cuenta_por_pagar.saldo_pendiente).toBe('0.00');
+
+  const cobrosCliente = await consultarJson(`/cobros?cliente_id=${cliente.tercero.id}&por_pagina=100`);
+  const cobroE2E = cobrosCliente.cobros.data.find((item) => Number(item.cliente_id) === Number(cliente.tercero.id));
+  expect(cobroE2E?.saldo_reembolsable).toBe('10.00');
+  const reembolsoE2E = await enviarJson(`/cobros/${cobroE2E.id}/reembolsos`, {
+    origen_tipo: 'caja',
+    caja_id: caja.caja.id,
+    sesion_caja_id: sesion.sesion_caja.id,
+    fecha,
+    tipo_cambio: '1',
+    importe: '4.00',
+    clave_idempotencia: `refund-e2e-${suffix}`,
+    motivo: 'Reembolso parcial sobre cuota aplicada E2E.',
+  });
+  expect(reembolsoE2E.reembolso.importe).toBe('4.00');
+  const detalleCobroReembolsado = await consultarJson(`/cobros/${cobroE2E.id}`);
+  expect(detalleCobroReembolsado.cobro.reembolsos[0].reversiones_aplicaciones_cobros).toHaveLength(1);
+  expect(detalleCobroReembolsado.cobro.reembolsos[0].reversiones_aplicaciones_cobros[0].importe_cuenta).toBe('4.00');
+  const cuentaReabierta = await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`);
+  expect(cuentaReabierta.cuenta_por_cobrar.saldo_pendiente).toBe('9.00');
+  const vencimientosCxCReembolsados = (await consultarJson(`/reportes/vencimientos?tipo=cobrar&${rangoVencimientosCxC}&por_pagina=100`)).reporte;
+  const vencimientoCxCReembolsado = vencimientosCxCReembolsados.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorCobrar.id));
+  expect(vencimientoCxCReembolsado?.saldo_pendiente).toBe('9.00');
+
+  await page.locator('nav').getByRole('button', { name: /^Cobros$/ }).click();
+  const filaCobroE2E = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social });
+  await filaCobroE2E.getByRole('button', { name: `Ver detalle de cobro #${cobroE2E.id}` }).click();
+  const detalleCobroDialogo = page.getByRole('dialog', { name: `Detalle de cobro #${cobroE2E.id}` });
+  await expect(detalleCobroDialogo.getByRole('cell', { name: 'Cuota 1: PEN 4.00' })).toBeVisible();
+  await detalleCobroDialogo.getByRole('button', { name: 'Cerrar' }).last().click();
+
+  const movimientosSesion = await consultarJson(`/sesiones-caja/${sesion.sesion_caja.id}/movimientos?por_pagina=100`);
+  expect(movimientosSesion.movimientos_tesoreria.total).toBe(5);
+  expect(movimientosSesion.movimientos_tesoreria.data.map((movimiento) => movimiento.tipo)).toEqual([
+    'apertura_caja', 'cobro', 'pago', 'pago', 'reembolso_cobro',
+  ]);
+  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  const filaSesion = page.getByRole('row').filter({ hasText: `Caja E2E ${sufijoCodigo}` });
+  await expect(filaSesion).toBeVisible();
+  await filaSesion.getByRole('button', {
+    name: `Ver movimientos de Caja E2E ${sufijoCodigo} número ${sesion.sesion_caja.id}`,
+  }).click();
+  const detalleSesion = page.getByRole('dialog', { name: `Movimientos de la sesión #${sesion.sesion_caja.id}` });
+  await expect(detalleSesion).toBeVisible();
+  await expect(detalleSesion.locator('tbody tr')).toHaveCount(5);
+  await expect(detalleSesion).toContainText('apertura caja');
+  const descargaSesion = page.waitForEvent('download');
+  await detalleSesion.getByRole('button', { name: 'Exportar CSV completo' }).click();
+  expect((await descargaSesion).suggestedFilename()).toBe(`movimientos_sesion_caja_${sesion.sesion_caja.id}.csv`);
+  await detalleSesion.getByRole('button', { name: 'Cerrar detalle', exact: true }).click();
+
+  const resumen = await consultarJson(`/reportes/resumen?desde=${despachoE2E.fecha}&hasta=${despachoE2E.fecha}`);
+  expect(resumen.reporte.ventas_despachadas.cantidad_despachos).toBeGreaterThan(0);
+  await page.locator('nav').getByRole('button', { name: /Reportes/ }).click();
+  await expect(page.getByRole('heading', { name: 'Reportes' })).toBeVisible();
+
+  await page.locator('nav').getByRole('button', { name: /Cobros/ }).click();
+  await expect(page.getByRole('heading', { name: 'Cobros' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: cliente.tercero.razon_social, exact: true })).toBeVisible({ timeout: 30_000 });
+
+  await page.locator('nav').getByRole('button', { name: 'Cuentas por pagar' }).click();
+  await expect(page.getByRole('heading', { name: 'Cuentas por pagar' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: `E2E-${sufijoCodigo}` })).toBeVisible();
+  await page.locator('nav').getByRole('button', { name: /Pagos/ }).click();
+  await expect(page.getByRole('heading', { name: 'Pagos' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: `Proveedor E2E ${sufijoCodigo}`, exact: true })).toHaveCount(2);
+
+  const respuestaDetalle = await request.get(`${apiBase}/conciliaciones-bancarias/extractos?por_pagina=100`, {
+    headers: authorization,
+  });
+  expect(respuestaDetalle.status()).toBe(200);
+  const extractos = (await respuestaDetalle.json()).extractos_bancarios.data;
+  expect(extractos.some((extracto) => Number(extracto.cuenta_bancaria_id) === Number(cuentaId) && extracto.cerrado_at !== null)).toBe(true);
+
+  await page.reload();
+  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
+  await page.locator('nav').getByRole('button', { name: /Inicio/ }).click();
+  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible();
+  const tarjetaVencimientosProximos = page.locator('.upcoming-due-summary');
+  await expect(tarjetaVencimientosProximos.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(tarjetaVencimientosProximos.getByText('Por cobrar', { exact: true })).toBeVisible();
+  await expect(tarjetaVencimientosProximos.getByText('Por pagar', { exact: true })).toBeVisible();
+  await expect(tarjetaVencimientosProximos).not.toContainText('No se pudieron consultar');
+  const tarjetaFacturasProveedor = page.locator('.supplier-invoice-summary');
+  await expect(tarjetaFacturasProveedor.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
+  await expect(tarjetaFacturasProveedor.getByText('PEN 12.00', { exact: true })).toBeVisible();
+  await expect(tarjetaFacturasProveedor.getByText('1 factura', { exact: false })).toBeVisible();
+  await expect(tarjetaFacturasProveedor).not.toContainText('No se pudo consultar el resumen');
+  for (const etiqueta of ['Pedidos de venta', 'Órdenes de compra', 'Cuentas por cobrar', 'Cuentas por pagar']) {
+    await expect(page.getByRole('button', { name: new RegExp(etiqueta) }).locator('strong')).toHaveText(/^[1-9]\d*$/, { timeout: 30_000 });
+  }
+
+  const empresaActiva = (await consultarJson('/empresa-activa')).empresa;
+  const saldosApi = (await consultarJson('/tesoreria/saldos')).saldos_tesoreria;
+  const saldoCaja = saldosApi.cajas.find((item) => Number(item.caja_id) === Number(caja.caja.id));
+  const cuentaPen = saldosApi.cuentas_bancarias.find((item) => Number(item.cuenta_bancaria_id) === Number(cuentaId));
+  const cuentaUsdSaldo = saldosApi.cuentas_bancarias.find((item) => Number(item.cuenta_bancaria_id) === Number(cuentaUsd.cuenta_bancaria.id));
+  expect(saldoCaja).toBeTruthy();
+  expect(cuentaPen).toBeTruthy();
+  expect(cuentaUsdSaldo).toBeTruthy();
+  expect(cuentaUsdSaldo.saldo).toBe('10.00');
+  expect(cuentaUsdSaldo.saldo_moneda_base).toBe('35.00');
+
+  const tarjetaTesoreria = page.locator('.treasury-balance-card').first();
+  await expect(tarjetaTesoreria.locator('.balance-row').filter({ hasText: saldoCaja.caja }))
+    .toContainText(`${saldoCaja.moneda} ${saldoCaja.saldo}`);
+  await expect(tarjetaTesoreria.locator('.balance-row').filter({ hasText: saldoCaja.caja }))
+    .toContainText(`Base ${empresaActiva.codigo_moneda} ${saldoCaja.saldo_moneda_base}`);
+  for (const cuenta of [cuentaPen, cuentaUsdSaldo]) {
+    const fila = tarjetaTesoreria.locator('.balance-row').filter({ hasText: cuenta.cuenta });
+    await expect(fila).toContainText(`${cuenta.moneda} ${cuenta.saldo}`);
+    await expect(fila).toContainText(`Base ${empresaActiva.codigo_moneda} ${cuenta.saldo_moneda_base}`);
+  }
+
+  const antiguedadCxC = (await consultarJson('/reportes/antiguedad-saldos?tipo=cobrar')).reporte;
+  const antiguedadCxP = (await consultarJson('/reportes/antiguedad-saldos?tipo=pagar')).reporte;
+  const tarjetaAntiguedad = page.locator('.financial-aging-summary');
+  for (const [indice, reporte] of [antiguedadCxC, antiguedadCxP].entries()) {
+    const seccion = tarjetaAntiguedad.locator('.balance-section').nth(indice);
+    const totales = Object.entries(reporte.totales_por_moneda ?? {});
+    if (totales.length === 0) {
+      await expect(seccion.getByText('Sin saldos pendientes.')).toBeVisible();
+    } else {
+      for (const [moneda, total] of totales) {
+        await expect(seccion.locator('.dashboard-aging-total').filter({ hasText: moneda })).toContainText(total.total);
+      }
+    }
+  }
+
+  await page.locator('nav').getByRole('button', { name: 'Sesiones de caja', exact: true }).click();
+  const filaSesionCaja = page.getByRole('row').filter({ hasText: `Caja E2E ${sufijoCodigo}` });
+  await expect(filaSesionCaja.getByRole('cell').nth(5)).toContainText('94.00');
+  await filaSesionCaja.getByRole('button', {
+    name: `Cerrar sesión de Caja E2E ${sufijoCodigo} número ${sesion.sesion_caja.id}`,
+  }).click();
+  const dialogoCierreCaja = page.getByRole('dialog').last();
+  await expect(dialogoCierreCaja.getByRole('heading', { name: 'Cerrar y arquear sesión' })).toBeVisible();
+  await expect(dialogoCierreCaja.getByText(/Importe esperado según la última consulta: 94\.00 PEN/)).toBeVisible();
+  await dialogoCierreCaja.getByLabel('Efectivo declarado en arqueo').fill('93.50');
+  await dialogoCierreCaja.getByLabel(/Tipo de cambio de cierre/).fill('1');
+  await dialogoCierreCaja.getByRole('button', { name: 'Confirmar cierre' }).click();
+  await expect(dialogoCierreCaja).toHaveCount(0, { timeout: 15_000 });
+  await expect(filaSesionCaja.getByRole('cell').nth(1)).toHaveText('cerrada', { timeout: 15_000 });
+  await expect(filaSesionCaja.getByRole('cell').nth(5)).toContainText('94.00');
+  await expect(filaSesionCaja.getByRole('cell').nth(6)).toContainText('93.50');
+  await expect(filaSesionCaja.getByRole('cell').nth(7)).toContainText('-0.50');
+  await expect(filaSesionCaja.getByRole('button', { name: /Cerrar sesión de Caja E2E/ })).toHaveCount(0);
+  const saldosDespuesDelCierre = (await consultarJson('/tesoreria/saldos')).saldos_tesoreria;
+  expect(saldosDespuesDelCierre.cajas.some((item) => Number(item.sesion_caja_id) === Number(sesion.sesion_caja.id))).toBe(false);
+  expect(respuestasPermisosEfectivos.length).toBeGreaterThan(0);
+  expect(respuestasPermisosEfectivos).toEqual(respuestasPermisosEfectivos.map(() => 200));
+});

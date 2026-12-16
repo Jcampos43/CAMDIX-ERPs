@@ -1,0 +1,109 @@
+.kardex-filters {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px #192b4205;
+}
+
+.kardex-option-searches,
+.kardex-filter-row {
+  display: grid;
+  gap: 12px;
+  align-items: end;
+}
+
+.kardex-option-searches {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.kardex-filter-row {
+  grid-template-columns: minmax(170px, 1fr) minmax(230px, 1.5fr) 150px auto;
+}
+
+.kardex-filter-row .primary-button {
+  min-height: 37px;
+  white-space: nowrap;
+}
+
+.kardex-hint {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.kardex-table-card {
+  margin-top: 15px;
+}
+
+.kardex-table-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kardex-table {
+  min-width: 1050px;
+}
+
+.kardex-table th,
+.kardex-table td {
+  padding: 10px 12px;
+}
+
+.kardex-table td:nth-child(5),
+.kardex-table td:nth-child(6),
+.kardex-table td:nth-child(7),
+.kardex-table td:nth-child(8) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.kardex-reference {
+  display: block;
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 8px;
+  text-overflow: ellipsis;
+}
+
+.kardex-table .badge {
+  white-space: nowrap;
+}
+
+@media (max-width: 1050px) {
+  .kardex-filter-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .kardex-filter-row .primary-button {
+    width: fit-content;
+  }
+}
+
+@media (max-width: 620px) {
+  .kardex-filters {
+    padding: 13px;
+  }
+
+  .kardex-option-searches,
+  .kardex-filter-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kardex-filter-row .primary-button {
+    width: 100%;
+  }
+
+  .kardex-table-card .table-pagination {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .kardex-table-actions {
+    flex-wrap: wrap;
+  }
+}

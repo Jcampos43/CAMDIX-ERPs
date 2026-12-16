@@ -1,0 +1,21 @@
+import React, { lazy, Suspense } from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles.css';
+import './kardex.css';
+import './tesoreria.css';
+import './conciliacion-bancaria.css';
+import './accessibility.css';
+import './reportes.css';
+import './configuracion.css';
+
+const App = lazy(() => import('./App.jsx'));
+const PlataformaApp = lazy(() => import('./PlataformaApp.jsx'));
+const Aplicacion = window.location.pathname.startsWith('/plataforma') ? PlataformaApp : App;
+
+createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <Suspense fallback={<main className="loading-screen" role="status" aria-live="polite">Cargando CAMDIX ERP…</main>}>
+      <Aplicacion />
+    </Suspense>
+  </React.StrictMode>,
+);

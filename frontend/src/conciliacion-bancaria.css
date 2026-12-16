@@ -1,0 +1,45 @@
+.bank-reconciliation-page{max-width:1550px}
+.bank-reconciliation-card{margin:12px 0 16px;padding:16px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.bank-reconciliation-card-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:14px;padding-bottom:12px;border-bottom:1px solid #eff1f4}
+.bank-reconciliation-card-header h2{margin:5px 0 0;font-family:Manrope,sans-serif;font-size:14px;color:#27364d}
+.bank-reconciliation-card-header .eyebrow{font-size:8px;color:var(--muted)}
+.bank-reconciliation-fields{grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-bottom:16px}
+.bank-reconciliation-page input:not([type=checkbox]),.bank-reconciliation-page select{width:100%;height:35px;min-width:0;border:1px solid #dfe4ec;border-radius:6px;padding:0 8px;color:#344155;background:#fff;font-size:10px}
+.bank-statement-lines-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:12px 0 9px}
+.bank-statement-lines-header h3{margin:0;font-family:Manrope,sans-serif;font-size:11px;color:#344155}
+.bank-statement-lines-header p{margin:4px 0 0;color:var(--muted);font-size:8px;line-height:1.5}
+.bank-statement-csv-import{display:flex;align-items:flex-end;gap:10px;margin:12px 0 0;padding:10px;border:1px solid #e8ecf2;border-radius:8px;background:#f9fafc}
+.bank-statement-csv-import .form-field{flex:1;min-width:0}
+.bank-reconciliation-page input[type=file]{height:auto;min-height:35px;padding:6px;background:#fff}
+.bank-statement-csv-help,.bank-statement-csv-loaded{margin:6px 0 10px;color:var(--muted);font-size:9px;line-height:1.5}
+.bank-statement-csv-help code{color:#344155;overflow-wrap:anywhere}
+.bank-statement-csv-loaded{color:#176b51}
+.bank-statement-lines{display:flex;flex-direction:column;gap:8px}
+.bank-statement-entry{display:grid;grid-template-columns:130px 115px 130px minmax(120px,.8fr) minmax(150px,1.2fr) 32px;align-items:end;gap:8px;padding:10px;border:1px solid #edf0f4;border-radius:8px;background:#fcfcfd}
+.bank-statement-entry .form-field{min-width:0}
+.bank-statement-entry .form-field>span{font-size:8px}
+.bank-statement-remove{height:34px}
+.bank-statement-balance{margin-top:12px;padding:10px;border-radius:7px;font-size:9px;font-weight:650}
+.bank-statement-balance.matches{background:#eff8f2;color:#2c7550}
+.bank-statement-balance.mismatch{background:#fff6e9;color:#916321}
+.bank-reconciliation-summary{margin:6px 0 14px}
+.bank-reconciliation-table{min-width:860px}
+.bank-reconciliation-table td{vertical-align:top}
+.bank-reconciliation-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.bank-reconciliation-actions .badge{white-space:nowrap}
+.bank-reconciliation-actions .action-link{white-space:nowrap}
+.bank-candidate-list{min-width:700px;margin:10px 0 3px;padding:11px;border:1px solid #e4e9f1;border-radius:8px;background:#f9fafc}
+.bank-candidate-list>header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:8px}
+.bank-candidate-list>header>div{display:flex;flex-direction:column;gap:4px}
+.bank-candidate-list>header strong{font-size:9px;color:#344155}
+.bank-candidate-list>header small,.bank-candidate-list>header>span{font-size:8px;color:#8994a4}
+.bank-candidate-list table{min-width:650px}
+.bank-candidate-mismatch{color:#929cab;font-size:8px}
+.bank-unmatch-form{display:flex;align-items:flex-end;flex-wrap:wrap;gap:7px;margin-top:9px;padding:9px;border:1px solid #f0ddda;border-radius:7px;background:#fffafa}
+.bank-unmatch-form .form-field{flex:1;min-width:180px}
+.bank-unmatch-form .primary-button,.bank-unmatch-form .secondary-button{white-space:nowrap}
+.bank-reconciliation-inline-error{margin:7px 0 0;color:#a7433e;font-size:8px}
+.bank-reconciliation-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:13px;padding-top:12px;border-top:1px solid #eff1f4;color:var(--muted);font-size:8px}
+.bank-reconciliation-footer .primary-button{white-space:nowrap}
+@media(max-width:900px){.bank-statement-entry{grid-template-columns:repeat(3,minmax(0,1fr)) 32px}.bank-statement-entry .bank-statement-remove{grid-column:4;grid-row:1}.bank-reconciliation-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.bank-reconciliation-card{padding:11px}.bank-reconciliation-card-header{align-items:center}.bank-reconciliation-card-header h2{font-size:12px}.bank-statement-lines-header{align-items:stretch;flex-direction:column}.bank-statement-lines-header>.secondary-button{width:100%}.bank-statement-csv-import{align-items:stretch;flex-direction:column}.bank-statement-csv-import>.secondary-button{width:100%}.bank-statement-entry{grid-template-columns:1fr 1fr;padding:8px}.bank-statement-entry .bank-statement-remove{grid-column:2;grid-row:4;justify-self:end}.bank-reconciliation-summary{grid-template-columns:1fr 1fr}.bank-candidate-list{min-width:0;padding:8px}.bank-reconciliation-footer{align-items:stretch;flex-direction:column}.bank-reconciliation-footer .primary-button{width:100%}.bank-unmatch-form{align-items:stretch;flex-direction:column}.bank-unmatch-form .primary-button,.bank-unmatch-form .secondary-button{width:100%}}

@@ -1,0 +1,8 @@
+.report-purchases-table {
+  min-width: 1180px;
+}
+
+.report-purchases-table th,
+.report-purchases-table td {
+  white-space: nowrap;
+}
