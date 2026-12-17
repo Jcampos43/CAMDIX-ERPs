@@ -5,11 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\Producto;
+use App\Models\TrasladoInventario;
 use App\Services\CalculoTotalesVentaService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -124,6 +126,18 @@ class ProductoController extends Controller
                 $controlVencimientosFinal = $datos['controla_vencimientos'] ?? $registro->controla_vencimientos;
                 $controlSeriesFinal = $datos['controla_series'] ?? $registro->controla_series;
 
+                $hayTrasladosPendientes = $this->tieneTrasladosPendientes($empresaBloqueada, $registro);
+                if ($hayTrasladosPendientes && (
+                    $tipoFinal !== $registro->tipo
+                    || (bool) $activoFinal !== (bool) $registro->activo
+                    || (bool) $controlExistenciasFinal !== (bool) $registro->controla_existencias
+                    || (bool) $controlLotesFinal !== (bool) $registro->controla_lotes
+                    || (bool) $controlVencimientosFinal !== (bool) $registro->controla_vencimientos
+                    || (bool) $controlSeriesFinal !== (bool) $registro->controla_series
+                )) {
+                    abort(409, 'Resuelva los traslados en tránsito del producto antes de cambiar su estado o configuración de inventario.');
+                }
+
                 $this->validarConfiguracionTrazabilidad([
                     'tipo' => $tipoFinal,
                     'controla_existencias' => $controlExistenciasFinal,
@@ -214,10 +228,24 @@ class ProductoController extends Controller
             ->where('producto_id', $producto->getKey())
             ->where('estado', 'pendiente')
             ->exists();
+        $tieneTrasladosPendientes = $this->tieneTrasladosPendientes($empresa, $producto);
 
-        if ($tieneSaldo || $tieneAjustesPendientes) {
-            abort(409, 'No se puede desactivar, retirar o quitar el control de existencias mientras haya stock o conteos pendientes.');
+        if ($tieneSaldo || $tieneAjustesPendientes || $tieneTrasladosPendientes) {
+            abort(409, 'No se puede desactivar, retirar o quitar el control de existencias mientras haya stock, conteos o traslados pendientes.');
         }
+    }
+
+    private function tieneTrasladosPendientes(Empresa $empresa, Producto $producto): bool
+    {
+        if (! Schema::hasTable('traslados_inventario')) {
+            return false;
+        }
+
+        return $empresa->trasladosInventario()
+            ->where('producto_id', $producto->getKey())
+            ->whereIn('estado', [TrasladoInventario::ESTADO_EN_TRANSITO, TrasladoInventario::ESTADO_RECIBIDO_PARCIAL])
+            ->whereColumn('cantidad_recibida', '<', 'cantidad_enviada')
+            ->exists();
     }
 
     /** @return array<string, array<int, mixed>> */

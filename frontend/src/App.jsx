@@ -1677,6 +1677,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
   const [purchasePage, setPurchasePage] = useState(1);
   const [servicePage, setServicePage] = useState(1);
   const [stockPage, setStockPage] = useState(1);
+  const [stockTransitPage, setStockTransitPage] = useState(1);
   const [financialSalesPage, setFinancialSalesPage] = useState(1);
   const [payablesInvoicesPage, setPayablesInvoicesPage] = useState(1);
   const [creditNotesPage, setCreditNotesPage] = useState(1);
@@ -1738,7 +1739,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
       ...(canViewAvailableBalances ? [['availableBalances', apiRequest(`/reportes/saldos-favor?pagina=${availableBalancesPage}&por_pagina=20`, { token })]] : []),
       ...(canViewSales ? [['services', apiRequest(`/reportes/servicios?${period}&pagina=${servicePage}&por_pagina=20`, { token })]] : []),
       ...(canViewPurchases ? [['purchases', apiRequest(`/reportes/compras?${period}&pagina=${purchasePage}&por_pagina=20`, { token })]] : []),
-      ...(canViewInventory ? [['inventory', apiRequest(`/reportes/inventario?pagina=${stockPage}&por_pagina=20`, { token })]] : []),
+      ...(canViewInventory ? [['inventory', apiRequest(`/reportes/inventario?pagina=${stockPage}&pagina_transito=${stockTransitPage}&por_pagina=20`, { token })]] : []),
     ];
     if (!queries.length) {
       setLoading(false);
@@ -1766,7 +1767,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
     setStockDetail(loaded.inventory ?? null);
     setErrors(failed);
     setLoading(false);
-  }, [availableBalancesPage, canViewAvailableBalances, canViewCreditNotes, canViewFinancialSales, canViewInventory, canViewPayablesInvoices, canViewPurchases, canViewSales, creditNotesPage, desde, hasta, financialSalesPage, payablesInvoicesPage, permissions, purchasePage, servicePage, stockPage, token]);
+  }, [availableBalancesPage, canViewAvailableBalances, canViewCreditNotes, canViewFinancialSales, canViewInventory, canViewPayablesInvoices, canViewPurchases, canViewSales, creditNotesPage, desde, hasta, financialSalesPage, payablesInvoicesPage, permissions, purchasePage, servicePage, stockPage, stockTransitPage, token]);
 
   useEffect(() => {
     // load() starts asynchronous API requests; state changes occur after the responses.
@@ -1806,6 +1807,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
   const compras = report?.compras_recibidas;
   const detalleCompras = purchasesDetail?.detalle;
   const existencias = stockDetail?.existencias;
+  const mercaderiaTransito = stockDetail?.transito;
   const stock = report?.inventario_actual;
   return <section className="content-page reports-page">
     <div className="page-heading"><div><span className="eyebrow">CONSULTA GERENCIAL</span><h1>Reportes</h1><p>Consultas operativas de despachos y recepciones, documentos comerciales confirmados y obligaciones reconocidas.</p></div><div className="report-actions">{(report || sales || financialSalesDetail || payablesInvoicesDetail || creditNotesDetail || availableBalancesDetail || servicesDetail || purchasesDetail || stockDetail) && <button className="secondary-button" onClick={() => window.print()}>Imprimir reporte</button>}{canExportSales && <button className="secondary-button" onClick={() => exportCsv('ventas')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar ventas CSV'}</button>}{canExportFinancialSales && <button className="secondary-button" onClick={() => exportCsv('documentos-financieros-venta')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar documentos confirmados CSV'}</button>}{canExportPayablesInvoices && <button className="secondary-button" onClick={() => exportCsv('facturas-proveedor-confirmadas')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar facturas confirmadas CSV'}</button>}{canExportCreditNotes && <button className="secondary-button" onClick={() => exportCsv('notas-credito-venta')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar notas de crédito CSV'}</button>}{canExportAvailableBalances && <button className="secondary-button" onClick={() => exportCsv('saldos-favor')} disabled={exporting || loading}>{exporting ? 'Generando…' : 'Descargar saldos a favor CSV'}</button>}{canExportSales && <button className="secondary-button" onClick={() => exportCsv('servicios')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar servicios CSV'}</button>}{canExportPurchases && <button className="secondary-button" onClick={() => exportCsv('compras')} disabled={exporting || loading || !rangoPeriodoValido}>{exporting ? 'Generando…' : 'Descargar compras CSV'}</button>}{canExportInventory && <button className="secondary-button" onClick={() => exportCsv('inventario')} disabled={exporting || loading}>{exporting ? 'Generando…' : 'Descargar inventario CSV'}</button>}</div></div>
@@ -1890,6 +1892,14 @@ function ReportsPage({ token, company, permissions, onNotice }) {
             <div className="table-pagination quote-pagination"><button className="secondary-button" onClick={() => setStockPage((pagina) => Math.max(1, pagina - 1))} disabled={stockPage <= 1 || loading}>Anterior</button><span>Página {existencias.pagina} · {existencias.total} posiciones</span><button className="secondary-button" onClick={() => setStockPage((pagina) => pagina + 1)} disabled={loading || stockPage * existencias.por_pagina >= existencias.total}>Siguiente</button></div>
             <p className="installments-help">Valorización a costo promedio actual; consulta operativa por almacén, no reporte contable.</p>
           </> : <EmptyReport text="No hay posiciones de inventario registradas." />}
+        </article>}
+        {canViewInventory && !errors.inventory && mercaderiaTransito && <article className="report-panel report-wide"><header><div><span className="eyebrow">INVENTARIO EN MOVIMIENTO</span><h2>Mercadería en tránsito</h2></div><span className="report-chip">{mercaderiaTransito.total} traslados pendientes</span></header>
+          <p className="installments-help">Estas cantidades salieron del almacén de origen y todavía no forman parte de las existencias físicas del destino. Valorización al costo unitario registrado al enviar.</p>
+          {(mercaderiaTransito.datos ?? []).length ? <>
+            <div className="report-table-scroll"><table><caption className="sr-only">Mercadería enviada y pendiente de recepción, separada de las existencias físicas</caption><thead><tr><th>Referencia</th><th>Origen</th><th>Destino</th><th>Código</th><th>Producto</th><th>Pendiente</th><th>Costo de origen</th><th>Valorización</th></tr></thead><tbody>{mercaderiaTransito.datos.map((item) => <tr key={item.traslado_id}><td>{item.referencia || `Traslado #${item.traslado_id}`}</td><td>{item.almacen_origen}</td><td>{item.almacen_destino}</td><td>{item.codigo}</td><td>{item.producto}</td><td>{item.cantidad_pendiente} {item.simbolo}</td><td>{importeBase(item.costo_unitario)}</td><td><strong>{importeBase(item.valoracion_moneda_base)}</strong></td></tr>)}</tbody></table></div>
+            <div className="table-pagination quote-pagination"><button className="secondary-button" onClick={() => setStockTransitPage((pagina) => Math.max(1, pagina - 1))} disabled={stockTransitPage <= 1 || loading}>Anterior</button><span>Página {mercaderiaTransito.pagina} · {mercaderiaTransito.total} traslados</span><button className="secondary-button" onClick={() => setStockTransitPage((pagina) => pagina + 1)} disabled={loading || stockTransitPage * mercaderiaTransito.por_pagina >= mercaderiaTransito.total}>Siguiente</button></div>
+          </> : <EmptyReport text="No hay traslados pendientes de recepción." />}
+          <p className="report-caveat">La recepción incorpora la cantidad al almacén destino. Esta vista no modifica el costo promedio ni sustituye el kardex.</p>
         </article>}
         {canViewSales && !errors.services && <article className="report-panel report-wide"><header><div><span className="eyebrow">SERVICIOS ATENDIDOS</span><h2>Detalle de cumplimiento</h2></div><span className="report-chip">{servicesDetail?.resumen?.cantidad_entregas ?? 0} entregas</span></header>
           {(servicesDetail?.detalle?.datos ?? []).length ? <>

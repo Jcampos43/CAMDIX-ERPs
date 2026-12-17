@@ -3,7 +3,7 @@ import process from 'node:process';
 import { navegarA } from './navegacion-erp.js';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
-const apiBase = 'http://127.0.0.1:8000/api';
+const apiBase = process.env.CAMDIX_E2E_API_BASE || 'http://127.0.0.1:8000/api';
 
 test('la UI registra y revierte una transferencia PEN/USD con Laravel y MariaDB reales', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere Laravel conectado al esquema MariaDB de pruebas aislado.');

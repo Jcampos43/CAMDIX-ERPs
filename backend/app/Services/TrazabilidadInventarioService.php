@@ -13,11 +13,13 @@ use App\Models\MovimientoInventario;
 use App\Models\MovimientoInventarioLote;
 use App\Models\MovimientoInventarioSerie;
 use App\Models\Producto;
+use App\Models\TrasladoInventario;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -104,6 +106,7 @@ class TrazabilidadInventarioService
         User $usuario,
         bool $permitirSeriesExistentes = false,
         bool $permitirReingresoLoteBaja = false,
+        bool $permitirSeriesEnTransito = false,
     ): void {
         $cantidad = $this->cantidad($cantidadTexto);
         $asignacionesLotes = [];
@@ -192,6 +195,7 @@ class TrazabilidadInventarioService
                     $fila,
                     $usuario,
                     $permitirSeriesExistentes,
+                    $permitirSeriesEnTransito,
                     $indice,
                 );
             }
@@ -352,11 +356,13 @@ class TrazabilidadInventarioService
                     $serie->forceFill([
                         'estado' => $marcarSeriesFaltantes
                             ? InventarioSerie::ESTADO_FALTANTE
-                            : (str_contains($movimiento->tipo, 'baja_lote')
+                            : (str_contains($movimiento->tipo, 'transferencia_en_transito')
+                                ? InventarioSerie::ESTADO_EN_TRANSITO
+                                : (str_contains($movimiento->tipo, 'baja_lote')
                             ? InventarioSerie::ESTADO_BAJA
                             : (str_contains($movimiento->tipo, 'devolucion_compra')
                                 ? InventarioSerie::ESTADO_DEVUELTA_PROVEEDOR
-                                : (str_contains($movimiento->tipo, 'produccion') ? 'consumida' : InventarioSerie::ESTADO_DESPACHADA))),
+                                : (str_contains($movimiento->tipo, 'produccion') ? 'consumida' : InventarioSerie::ESTADO_DESPACHADA)))),
                         'almacen_id' => null,
                     ])->save();
                     $this->registrarMovimientoSerie(
@@ -712,6 +718,10 @@ class TrazabilidadInventarioService
         $estadoAnterior = $lote->estado;
         $estadoPosterior = $cantidadRestante->isZero() ? InventarioLote::ESTADO_BAJA : $estadoAnterior;
 
+        if ($estadoPosterior === InventarioLote::ESTADO_BAJA && $this->loteTieneCantidadPendienteEnTransito($empresa, $lote)) {
+            abort(409, 'No se puede dar de baja el lote mientras tenga unidades pendientes de recibir en un traslado.');
+        }
+
         if ($estadoPosterior !== $estadoAnterior) {
             $lote->forceFill(['estado' => $estadoPosterior])->save();
         }
@@ -728,6 +738,41 @@ class TrazabilidadInventarioService
         );
 
         return $lote->fresh();
+    }
+
+    private function loteTieneCantidadPendienteEnTransito(Empresa $empresa, InventarioLote $lote): bool
+    {
+        if (! Schema::hasTable('traslados_inventario') || ! Schema::hasTable('traslados_inventario_recepciones')) {
+            return false;
+        }
+
+        $cantidadesRecibidas = DB::table('movimiento_inventario_lotes as entrada')
+            ->join('traslados_inventario_recepciones as recepcion', function ($join): void {
+                $join->on('recepcion.empresa_id', '=', 'entrada.empresa_id')
+                    ->on('recepcion.movimiento_id', '=', 'entrada.movimiento_id');
+            })
+            ->where('entrada.sentido', 'entrada')
+            ->select('entrada.empresa_id', 'entrada.movimiento_origen_id', 'entrada.lote_id')
+            ->selectRaw('SUM(entrada.cantidad) as cantidad_recibida')
+            ->groupBy('entrada.empresa_id', 'entrada.movimiento_origen_id', 'entrada.lote_id');
+
+        return DB::table('movimiento_inventario_lotes as salida')
+            ->join('traslados_inventario as traslado', function ($join): void {
+                $join->on('traslado.empresa_id', '=', 'salida.empresa_id')
+                    ->on('traslado.movimiento_salida_id', '=', 'salida.movimiento_id');
+            })
+            ->leftJoinSub($cantidadesRecibidas, 'recibidas', function ($join): void {
+                $join->on('recibidas.empresa_id', '=', 'salida.empresa_id')
+                    ->on('recibidas.movimiento_origen_id', '=', 'salida.movimiento_id')
+                    ->on('recibidas.lote_id', '=', 'salida.lote_id');
+            })
+            ->where('salida.empresa_id', $empresa->getKey())
+            ->where('salida.lote_id', $lote->getKey())
+            ->where('salida.sentido', 'salida')
+            ->whereIn('traslado.estado', [TrasladoInventario::ESTADO_EN_TRANSITO, TrasladoInventario::ESTADO_RECIBIDO_PARCIAL])
+            ->whereColumn('traslado.cantidad_recibida', '<', 'traslado.cantidad_enviada')
+            ->whereRaw('salida.cantidad > COALESCE(recibidas.cantidad_recibida, 0)')
+            ->exists();
     }
 
     /** @param array{lotes?:array,series?:array} $asignaciones */
@@ -876,6 +921,7 @@ class TrazabilidadInventarioService
         array $fila,
         User $usuario,
         bool $permitirExistentes,
+        bool $permitirSeriesEnTransito,
         int $indice,
     ): void {
         $serieId = $fila['serie_id'] ?? null;
@@ -887,6 +933,25 @@ class TrazabilidadInventarioService
         $serie = $serieId !== null
             ? $empresa->seriesInventario()->where('producto_id', $producto->getKey())->whereKey($serieId)->lockForUpdate()->firstOrFail()
             : $empresa->seriesInventario()->where('producto_id', $producto->getKey())->where('numero_serie', trim((string) $numero))->lockForUpdate()->first();
+        $origen = $fila['movimiento_origen_id'] ?? null;
+
+        if ($serie?->estado === InventarioSerie::ESTADO_EN_TRANSITO
+            && (! $permitirSeriesEnTransito || $origen === null)) {
+            abort(409, 'Un número de serie en tránsito solo puede recibirse desde su traslado original.');
+        }
+
+        if ($serie !== null && $origen !== null) {
+            abort_unless(
+                MovimientoInventarioSerie::query()
+                    ->where('empresa_id', $empresa->getKey())
+                    ->where('movimiento_id', (int) $origen)
+                    ->where('serie_id', $serie->getKey())
+                    ->where('producto_id', $producto->getKey())
+                    ->exists(),
+                409,
+                'El número de serie no está asignado al movimiento de origen indicado.'
+            );
+        }
 
         if ($serie !== null && ! $permitirExistentes) {
             $this->error("series.{$indice}.numero_serie", 'El número de serie ya existe para este producto.');
@@ -906,7 +971,8 @@ class TrazabilidadInventarioService
         } else {
             $reingresable = $serie->estado === InventarioSerie::ESTADO_DESPACHADA
                 || $serie->estado === InventarioSerie::ESTADO_DEVUELTA_PROVEEDOR
-                || ($serie->estado === InventarioSerie::ESTADO_DISPONIBLE && $serie->almacen_id === null);
+                || ($serie->estado === InventarioSerie::ESTADO_DISPONIBLE && $serie->almacen_id === null)
+                || ($permitirSeriesEnTransito && $serie->estado === InventarioSerie::ESTADO_EN_TRANSITO);
             if ((int) $serie->producto_id !== (int) $producto->getKey()
                 || ! $reingresable
                 || $serie->almacen_id !== null) {
@@ -924,19 +990,6 @@ class TrazabilidadInventarioService
             ])->save();
         }
 
-        $origen = $fila['movimiento_origen_id'] ?? null;
-        if ($origen !== null) {
-            abort_unless(
-                MovimientoInventarioSerie::query()
-                    ->where('empresa_id', $empresa->getKey())
-                    ->where('movimiento_id', (int) $origen)
-                    ->where('serie_id', $serie->getKey())
-                    ->where('producto_id', $producto->getKey())
-                    ->exists(),
-                409,
-                'El número de serie no está asignado al movimiento de origen indicado.'
-            );
-        }
         $this->registrarMovimientoSerie(
             $empresa,
             $almacen,

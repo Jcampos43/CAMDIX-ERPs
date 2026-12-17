@@ -11,6 +11,8 @@ use App\Models\InventarioLote;
 use App\Models\MovimientoInventario;
 use App\Models\OperacionInventario;
 use App\Models\Producto;
+use App\Models\RecepcionTrasladoInventario;
+use App\Models\TrasladoInventario;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -505,6 +507,237 @@ class InventarioService
     }
 
     /**
+     * Envía existencias a tránsito sin acreditarlas todavía en el almacén destino.
+     * El kardex de salida queda inmutable y las recepciones posteriores se registran
+     * como movimientos de entrada independientes con la misma trazabilidad física.
+     *
+     * @param  array{almacen_origen_id:int,almacen_destino_id:int,producto_id:int,cantidad:string,clave_idempotencia:string,referencia?:?string,observacion?:?string}  $datos
+     * @return array{traslado:TrasladoInventario,repetida:bool}
+     */
+    public function transferirEnTransito(Empresa $empresa, User $usuario, array $datos): array
+    {
+        if ((int) $datos['almacen_origen_id'] === (int) $datos['almacen_destino_id']) {
+            throw ValidationException::withMessages([
+                'almacen_destino_id' => 'El almacén de destino debe ser distinto al almacén de origen.',
+            ]);
+        }
+
+        $claveIdempotencia = trim($datos['clave_idempotencia']);
+        $cantidad = $this->cantidad($datos['cantidad']);
+        $hash = hash('sha256', json_encode([
+            'tipo' => 'transferencia_en_transito',
+            'almacen_origen_id' => (int) $datos['almacen_origen_id'],
+            'almacen_destino_id' => (int) $datos['almacen_destino_id'],
+            'producto_id' => (int) $datos['producto_id'],
+            'cantidad' => (string) $cantidad,
+            'referencia' => isset($datos['referencia']) ? trim((string) $datos['referencia']) : null,
+            'observacion' => isset($datos['observacion']) ? trim((string) $datos['observacion']) : null,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos, $claveIdempotencia, $cantidad, $hash): array {
+            $existente = DB::table('operaciones_inventario_idempotencias')
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->lockForUpdate()
+                ->first();
+            if ($existente !== null) {
+                abort_unless(hash_equals((string) $existente->hash_solicitud, $hash), 409, 'La clave de idempotencia ya se utilizó con otra operación.');
+                $traslado = $empresaBloqueada->trasladosInventario()
+                    ->where('operacion_salida_id', $existente->operacion_inventario_id)
+                    ->firstOrFail();
+
+                return ['traslado' => $this->cargarTraslado($traslado), 'repetida' => true];
+            }
+
+            $almacenes = collect([$datos['almacen_origen_id'], $datos['almacen_destino_id']])
+                ->map(fn (int $id): int => (int) $id)
+                ->sort()
+                ->mapWithKeys(function (int $id) use ($empresaBloqueada): array {
+                    $almacen = $empresaBloqueada->almacenes()
+                        ->whereKey($id)
+                        ->where('activo', true)
+                        ->lockForUpdate()
+                        ->firstOrFail();
+
+                    return [$id => $almacen];
+                });
+            $origen = $almacenes->get((int) $datos['almacen_origen_id']);
+            $destino = $almacenes->get((int) $datos['almacen_destino_id']);
+            $producto = $this->productoActivo($empresaBloqueada, (int) $datos['producto_id']);
+            $existenciaOrigen = $this->obtenerOCrearExistencia($empresaBloqueada, $origen, $producto);
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $origen, $producto);
+
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'transferencia_en_transito', $datos);
+            $movimientoSalida = $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existenciaOrigen,
+                'transferencia_en_transito_salida',
+                (string) $cantidad,
+                [],
+                $usuario,
+            );
+
+            $traslado = new TrasladoInventario;
+            $traslado->forceFill([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'operacion_salida_id' => $operacion->getKey(),
+                'movimiento_salida_id' => $movimientoSalida->getKey(),
+                'almacen_origen_id' => $origen->getKey(),
+                'almacen_destino_id' => $destino->getKey(),
+                'producto_id' => $producto->getKey(),
+                'usuario_id' => $usuario->getKey(),
+                'cantidad_enviada' => (string) $cantidad,
+                'cantidad_recibida' => '0.000000',
+                'estado' => TrasladoInventario::ESTADO_EN_TRANSITO,
+                'referencia' => $datos['referencia'] ?? null,
+                'observacion' => $datos['observacion'] ?? null,
+            ])->save();
+
+            DB::table('operaciones_inventario_idempotencias')->insert([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'operacion_inventario_id' => $operacion->getKey(),
+                'clave_idempotencia' => $claveIdempotencia,
+                'hash_solicitud' => $hash,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return ['traslado' => $this->cargarTraslado($traslado), 'repetida' => false];
+        });
+    }
+
+    /**
+     * Registra una recepción parcial o total. La empresa y el traslado se bloquean
+     * antes de revisar el saldo pendiente; la asignación física procede solo del
+     * movimiento de salida original y nunca vuelve a seleccionar FEFO/FIFO.
+     *
+     * @return array{traslado:TrasladoInventario,recepcion:RecepcionTrasladoInventario,repetida:bool}
+     */
+    public function recibirTrasladoEnTransito(
+        Empresa $empresa,
+        User $usuario,
+        int $trasladoId,
+        string $cantidadTexto,
+        string $claveIdempotencia,
+    ): array {
+        $cantidad = $this->cantidad($cantidadTexto);
+        $claveIdempotencia = trim($claveIdempotencia);
+        $hash = hash('sha256', json_encode([
+            'tipo' => 'recepcion_transferencia_en_transito',
+            'traslado_id' => $trasladoId,
+            'cantidad' => (string) $cantidad,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use (
+            $usuario,
+            $trasladoId,
+            $cantidad,
+            $claveIdempotencia,
+            $hash,
+        ): array {
+            $existente = DB::table('operaciones_inventario_idempotencias')
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->lockForUpdate()
+                ->first();
+            if ($existente !== null) {
+                abort_unless(hash_equals((string) $existente->hash_solicitud, $hash), 409, 'La clave de idempotencia ya se utilizó con otra operación.');
+                $recepcion = $empresaBloqueada->recepcionesTrasladoInventario()
+                    ->where('operacion_id', $existente->operacion_inventario_id)
+                    ->where('traslado_id', $trasladoId)
+                    ->firstOrFail();
+
+                return [
+                    'traslado' => $this->cargarTraslado($recepcion->traslado),
+                    'recepcion' => $recepcion->load('movimiento'),
+                    'repetida' => true,
+                ];
+            }
+
+            $traslado = $empresaBloqueada->trasladosInventario()->whereKey($trasladoId)->lockForUpdate()->firstOrFail();
+            abort_unless($cantidad->isGreaterThan('0'), 422, 'La cantidad recibida debe ser mayor que cero.');
+            $pendiente = $this->cantidad((string) $traslado->cantidad_enviada)
+                ->minus($this->cantidad((string) $traslado->cantidad_recibida))
+                ->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+            abort_if($cantidad->isGreaterThan($pendiente), 409, 'La recepción supera la cantidad que continúa en tránsito.');
+
+            $destino = $empresaBloqueada->almacenes()->whereKey($traslado->almacen_destino_id)->lockForUpdate()->firstOrFail();
+            $producto = $empresaBloqueada->productos()->withTrashed()->whereKey($traslado->producto_id)->lockForUpdate()->firstOrFail();
+            abort_unless($producto->tipo === 'producto' && $producto->controla_existencias, 409, 'El producto ya no está configurado para control de existencias.');
+            $this->rechazarSiHayAjustePendiente($empresaBloqueada, $destino, $producto);
+
+            $movimientoSalida = $empresaBloqueada->movimientosInventario()
+                ->whereKey($traslado->movimiento_salida_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            abort_unless(
+                $movimientoSalida->tipo === 'transferencia_en_transito_salida'
+                    && (int) $movimientoSalida->almacen_id === (int) $traslado->almacen_origen_id
+                    && (int) $movimientoSalida->producto_id === (int) $traslado->producto_id
+                    && $this->cantidad((string) $movimientoSalida->cantidad)->isEqualTo($this->cantidad((string) $traslado->cantidad_enviada)),
+                409,
+                'El movimiento de salida no coincide con el traslado registrado.'
+            );
+            $asignaciones = $this->asignacionesPendientesDeRecepcion($empresaBloqueada, $traslado, $producto, $cantidad);
+            $existenciaDestino = $this->obtenerOCrearExistencia($empresaBloqueada, $destino, $producto);
+            $datosOperacion = [
+                'referencia' => $traslado->referencia,
+                'observacion' => $traslado->observacion,
+            ];
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'recepcion_traslado_en_transito', $datosOperacion);
+            $movimientoEntrada = $this->registrarEntradaEnSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existenciaDestino,
+                'transferencia_en_transito_entrada',
+                (string) $cantidad,
+                (string) $movimientoSalida->costo_unitario,
+                $asignaciones,
+                $usuario,
+                true,
+                false,
+                true,
+            );
+
+            $recepcion = new RecepcionTrasladoInventario;
+            $recepcion->forceFill([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'traslado_id' => $traslado->getKey(),
+                'operacion_id' => $operacion->getKey(),
+                'movimiento_id' => $movimientoEntrada->getKey(),
+                'usuario_id' => $usuario->getKey(),
+                'cantidad' => (string) $cantidad,
+            ])->save();
+
+            $cantidadRecibida = $this->cantidad((string) $traslado->cantidad_recibida)
+                ->plus($cantidad)
+                ->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+            $traslado->forceFill([
+                'cantidad_recibida' => (string) $cantidadRecibida,
+                'estado' => $cantidadRecibida->isEqualTo($this->cantidad((string) $traslado->cantidad_enviada))
+                    ? TrasladoInventario::ESTADO_RECIBIDO
+                    : TrasladoInventario::ESTADO_RECIBIDO_PARCIAL,
+            ])->save();
+
+            DB::table('operaciones_inventario_idempotencias')->insert([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'operacion_inventario_id' => $operacion->getKey(),
+                'clave_idempotencia' => $claveIdempotencia,
+                'hash_solicitud' => $hash,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return [
+                'traslado' => $this->cargarTraslado($traslado),
+                'recepcion' => $recepcion->load('movimiento'),
+                'repetida' => false,
+            ];
+        });
+    }
+
+    /**
      * Guarda una solicitud de conteo sin cambiar el saldo hasta su aprobaciÃ³n.
      *
      * @param  array{almacen_id: int, producto_id: int, cantidad_contada: string, observacion?: ?string}  $datos
@@ -589,6 +822,144 @@ class InventarioService
 
             return $operacion($empresaBloqueada);
         });
+    }
+
+    private function cargarTraslado(TrasladoInventario $traslado): TrasladoInventario
+    {
+        return $traslado->load([
+            'usuario:id,name',
+            'almacenOrigen:id,codigo,nombre',
+            'almacenDestino:id,codigo,nombre',
+            'producto:id,codigo,nombre',
+            'movimientoSalida.asignacionesLotes.lote:id,codigo_lote,fecha_vencimiento',
+            'movimientoSalida.asignacionesSeries.serie:id,numero_serie,lote_id',
+            'recepciones.usuario:id,name',
+            'recepciones.movimiento.almacen:id,codigo,nombre',
+            'recepciones.movimiento.asignacionesLotes.lote:id,codigo_lote,fecha_vencimiento',
+            'recepciones.movimiento.asignacionesSeries.serie:id,numero_serie,lote_id',
+        ]);
+    }
+
+    /**
+     * Divide una recepción únicamente entre las identidades de la salida original,
+     * descontando lo ya recibido según los movimientos de entrada vinculados.
+     *
+     * @return array{asignaciones_lotes:list<array<string,mixed>>,asignaciones_series:list<array<string,mixed>>}
+     */
+    private function asignacionesPendientesDeRecepcion(
+        Empresa $empresa,
+        TrasladoInventario $traslado,
+        Producto $producto,
+        BigDecimal $cantidad,
+    ): array {
+        $movimientoOrigenId = (int) $traslado->movimiento_salida_id;
+        $asignacionesLotes = [];
+        $asignacionesSeries = [];
+        $pendiente = $cantidad;
+        $seriesSalida = DB::table('movimiento_inventario_series as mis')
+            ->join('inventario_series as s', function ($join): void {
+                $join->on('s.empresa_id', '=', 'mis.empresa_id')
+                    ->on('s.id', '=', 'mis.serie_id')
+                    ->on('s.producto_id', '=', 'mis.producto_id');
+            })
+            ->where('mis.empresa_id', $empresa->getKey())
+            ->where('mis.movimiento_id', $movimientoOrigenId)
+            ->where('mis.sentido', 'salida')
+            ->orderBy('mis.id')
+            ->select(['mis.serie_id', 's.lote_id'])
+            ->get();
+        $seriesRecibidas = DB::table('movimiento_inventario_series')
+            ->where('empresa_id', $empresa->getKey())
+            ->where('movimiento_origen_id', $movimientoOrigenId)
+            ->where('sentido', 'entrada')
+            ->pluck('serie_id')
+            ->map(fn ($id): int => (int) $id)
+            ->all();
+
+        if ($producto->controla_lotes) {
+            $lotesSalida = DB::table('movimiento_inventario_lotes')
+                ->where('empresa_id', $empresa->getKey())
+                ->where('movimiento_id', $movimientoOrigenId)
+                ->where('sentido', 'salida')
+                ->orderBy('id')
+                ->get();
+            $lotesRecibidos = DB::table('movimiento_inventario_lotes')
+                ->where('empresa_id', $empresa->getKey())
+                ->where('movimiento_origen_id', $movimientoOrigenId)
+                ->where('sentido', 'entrada')
+                ->get()
+                ->groupBy('lote_id');
+
+            foreach ($lotesSalida as $loteSalida) {
+                if (! $pendiente->isGreaterThan('0')) {
+                    break;
+                }
+
+                $recibidoDeLote = ($lotesRecibidos->get($loteSalida->lote_id) ?? collect())
+                    ->reduce(fn (BigDecimal $total, object $fila): BigDecimal => $total->plus((string) $fila->cantidad), BigDecimal::zero()->toScale(self::ESCALA_CANTIDAD));
+                $disponibleDelLote = $this->cantidad((string) $loteSalida->cantidad)
+                    ->minus($recibidoDeLote)
+                    ->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+                if (! $disponibleDelLote->isGreaterThan('0')) {
+                    continue;
+                }
+
+                $tomar = $disponibleDelLote->isLessThan($pendiente) ? $disponibleDelLote : $pendiente;
+                $filaLote = [
+                    'lote_id' => (int) $loteSalida->lote_id,
+                    'cantidad' => (string) $tomar,
+                    'movimiento_origen_id' => $movimientoOrigenId,
+                    'series' => [],
+                ];
+
+                if ($producto->controla_series) {
+                    $this->exigirCantidadEntera($tomar);
+                    $cantidadSeries = (int) $tomar->toScale(0, RoundingMode::Down)->toInt();
+                    $seriesPendientes = $seriesSalida
+                        ->where('lote_id', $loteSalida->lote_id)
+                        ->reject(fn (object $serie): bool => in_array((int) $serie->serie_id, $seriesRecibidas, true))
+                        ->take($cantidadSeries)
+                        ->values();
+                    abort_unless($seriesPendientes->count() === $cantidadSeries, 409, 'Las series pendientes no coinciden con la cantidad de lotes en tránsito.');
+                    foreach ($seriesPendientes as $serie) {
+                        $filaLote['series'][] = [
+                            'serie_id' => (int) $serie->serie_id,
+                            'movimiento_origen_id' => $movimientoOrigenId,
+                        ];
+                        $seriesRecibidas[] = (int) $serie->serie_id;
+                    }
+                }
+
+                $asignacionesLotes[] = $filaLote;
+                $pendiente = $pendiente->minus($tomar)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
+            }
+        } elseif ($producto->controla_series) {
+            $this->exigirCantidadEntera($cantidad);
+            $cantidadSeries = (int) $cantidad->toScale(0, RoundingMode::Down)->toInt();
+            $seriesPendientes = $seriesSalida
+                ->reject(fn (object $serie): bool => in_array((int) $serie->serie_id, $seriesRecibidas, true))
+                ->take($cantidadSeries)
+                ->values();
+            abort_unless($seriesPendientes->count() === $cantidadSeries, 409, 'Las series pendientes no coinciden con la cantidad en tránsito.');
+            $asignacionesSeries = $seriesPendientes->map(fn (object $serie): array => [
+                'serie_id' => (int) $serie->serie_id,
+                'movimiento_origen_id' => $movimientoOrigenId,
+            ])->all();
+            $pendiente = BigDecimal::zero()->toScale(self::ESCALA_CANTIDAD);
+        } else {
+            $pendiente = BigDecimal::zero()->toScale(self::ESCALA_CANTIDAD);
+        }
+
+        abort_unless(! $pendiente->isGreaterThan('0'), 409, 'La cantidad recibida supera las identidades disponibles en la salida original.');
+
+        return ['asignaciones_lotes' => $asignacionesLotes, 'asignaciones_series' => $asignacionesSeries];
+    }
+
+    private function exigirCantidadEntera(BigDecimal $cantidad): void
+    {
+        if (! $cantidad->toScale(0, RoundingMode::Down)->isEqualTo($cantidad)) {
+            throw ValidationException::withMessages(['cantidad' => 'Los productos con series se reciben en cantidades enteras.']);
+        }
     }
 
     private function resolverAjuste(
@@ -869,6 +1240,7 @@ class InventarioService
         User $usuario,
         bool $permitirSeriesExistentes = false,
         bool $permitirReingresoLoteBaja = false,
+        bool $permitirSeriesEnTransito = false,
     ): MovimientoInventario {
         [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
@@ -911,6 +1283,7 @@ class InventarioService
             $usuario,
             $permitirSeriesExistentes,
             $permitirReingresoLoteBaja,
+            $permitirSeriesEnTransito,
         );
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
 
@@ -1079,7 +1452,7 @@ class InventarioService
             ->exists();
 
         if ($pendiente) {
-            abort(409, 'Resuelva el conteo pendiente antes de registrar el saldo inicial.');
+            abort(409, 'Resuelva el conteo físico pendiente para este producto y almacén antes de registrar movimientos.');
         }
     }
 

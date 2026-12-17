@@ -41,6 +41,7 @@ use App\Http\Controllers\Api\SucursalController;
 use App\Http\Controllers\Api\SuscripcionEmpresaController;
 use App\Http\Controllers\Api\SuscripcionesPlataformaController;
 use App\Http\Controllers\Api\TerceroController;
+use App\Http\Controllers\Api\TrasladoInventarioController;
 use App\Http\Controllers\Api\UnidadMedidaController;
 use App\Http\Controllers\Api\UsuarioController;
 use App\Http\Controllers\Api\UsuarioRolController;
@@ -267,6 +268,10 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/inventario/transferencias', [InventarioController::class, 'transferencias']);
     Route::get('/inventario/transferencias/{transferencia}', [InventarioController::class, 'verTransferencia'])->whereNumber('transferencia');
     Route::post('/inventario/transferencias', [InventarioController::class, 'storeTransferencia']);
+    Route::get('/inventario/transferencias-en-transito', [TrasladoInventarioController::class, 'index']);
+    Route::post('/inventario/transferencias-en-transito', [TrasladoInventarioController::class, 'store']);
+    Route::get('/inventario/transferencias-en-transito/{traslado}', [TrasladoInventarioController::class, 'show'])->whereNumber('traslado');
+    Route::post('/inventario/transferencias-en-transito/{traslado}/recepciones', [TrasladoInventarioController::class, 'recibir'])->whereNumber('traslado');
     Route::get('/inventario/ajustes', [InventarioController::class, 'indexAjustes']);
     Route::post('/inventario/ajustes', [InventarioController::class, 'storeAjuste']);
     Route::get('/inventario/ajustes/{ajuste}', [InventarioController::class, 'showAjuste']);

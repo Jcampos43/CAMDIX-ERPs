@@ -1,5 +1,23 @@
 # Progreso de CAMDIX ERP
 
+## Verificacion final de traslados en transito - 2026-12-17
+
+- Cierre de pruebas: las 7 E2E reales React-Laravel-MariaDB de este bloque pasaron. En la primera corrida, solo fallo una expectativa de valoracion: el E2E sembraba costo unitario 4.25 y esperaba 8.00 para 2 unidades. Se corrigio a 8.50, consistente con el costo de origen, y la prueba repetida paso. Los otros seis escenarios tambien pasaron.
+- Playwright regular: 189 pasaron y 8 integraciones opcionales se omitieron por requerir MariaDB/credenciales externas; las integraciones reales aisladas de este bloque se ejecutaron aparte. ESLint, Vite build, unitarias frontend (26/26), PHPUnit (446/446, 5,514 aserciones), Pint y `git diff --check` pasan.
+- La prueba real uso `camdix_erp_pruebas_traslados_20261217`, MariaDB 10.4.32 y PHP 8.3.37. Las migraciones de traslados estan aplicadas solo en ese esquema. El servidor temporal del puerto 8015 se detuvo. No se migraron `camdix_erp`, demo ni restauraciones. La concurrencia InnoDB independiente de recepcion parcial habia pasado previamente.
+- Pendiente inmediato: revisar el diff completo y secretos, cerrar el bloque con commit local autorizado sin mover `v0.1.0-rc.1`, y comenzar fabricacion con formulas versionadas. No generar asientos ni capitalizar trabajo en proceso sin validacion contable especializada.
+
+Ultima verificacion: 2026-12-17
+
+## Traslados en tránsito, reporte y protecciones de integridad — 2026-12-17
+
+- Se implementó envío separado de recepción para transferencias, sin cambiar el traslado inmediato. La recepción puede ser parcial o completa, es idempotente, conserva lote/serie/costo del envío y deja auditoría inmutable. La empresa activa es la única fuente de ámbito.
+- Se corrigieron cuatro riesgos hallados en la auditoría: impedir cambios incompatibles de producto con traslados pendientes; impedir dar de baja lotes con cantidad pendiente; bloquear recepción si existe conteo pendiente en el almacén destino; y presentar el saldo en tránsito en reporte/API y React sin mezclarlo con stock físico.
+- Migraciones `2026_12_17_160000_expand_inventario_quantity_precision` y `2026_12_17_161000_create_traslados_inventario_tables` están `Ran` solo en `camdix_erp_pruebas_traslados_20261217`. Este esquema tiene fixtures ficticios. Respaldo pre-migración fuera de Git: `D:\CAMDIX-ERP\backups\camdix_erp_pruebas_traslados_20261217_before_transit_migration_20261217_170215.sql` (225.765 bytes; SHA-256 `C9DE357CA44CA573B9389B01B4D4F202165894FDC3447DF632F4FCF8FD95FAE2`). Su restauración independiente `camdix_erp_restauracion_verificacion_20261217` conserva 113 tablas, 68 migraciones y cero usuarios/empresas. No se migraron ni modificaron `camdix_erp`, la demo u otros esquemas históricos.
+- Concurrencia real MariaDB 10.4.32/InnoDB: recepciones parciales simultáneas con dos procesos/conexiones; una confirma, la excedente recibe conflicto; el reintento idempotente devuelve la recepción existente. Fixtures conservados.
+- Verificación: suite completa PHPUnit con PHP 8.3.37 **446/446, 5.514 aserciones**; pruebas dirigidas `TrasladosEnTransitoTest` + `ReportesApiTest` **31/31, 473 aserciones**; Playwright del panel de reportes **1/1**; frontend unitarias **26/26**; build Vite aprobado. La corrida completa de Playwright está en curso; lint tuvo una colisión transitoria con el directorio de resultados que crea Playwright y se repetirá al terminar.
+- Estimación: ERP **75%**, MVP navegable **98%**. La cifra refleja cobertura funcional aproximada; no es aceptación manual ni preparación productiva. Siguiente tarea concreta después del cierre: iniciar fabricación operativa con fórmulas versionadas, manteniendo bloqueados los asientos y capitalización de WIP hasta revisión contable.
+
 Última actualización: 2026-12-17
 
 ## Reservas físicas verificadas con MariaDB/InnoDB aislado — 2026-12-17

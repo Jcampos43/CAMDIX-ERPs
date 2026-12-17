@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { formatearFechaEnZona } from './fechasEmpresa.js';
+import InventarioTransferenciasTransitoPanel from './InventarioTransferenciasTransitoPanel.jsx';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './inventario-transferencias.css';
 
@@ -35,6 +37,7 @@ function identidadesDe(movimiento) {
 
 export default function InventarioTransferenciasPage({ token, company, permissions, readOnly = false, onNotice }) {
   const [operaciones, setOperaciones] = useState(null);
+  const [vista, setVista] = useState('inmediatos');
   const [pagina, setPagina] = useState(1);
   const [filtros, setFiltros] = useState({ buscar: '', desde: '', hasta: '' });
   const [cargando, setCargando] = useState(true);
@@ -133,6 +136,12 @@ export default function InventarioTransferenciasPage({ token, company, permissio
       <div><span className="eyebrow">ALMACENES</span><h1 id="inventory-transfers-title">Traslados entre almacenes</h1><p>Movimientos inmediatos de {company?.nombre_comercial || company?.razon_social}, con trazabilidad de lotes y series.</p></div>
     </header>
 
+    <nav className="inventory-transfer-tabs" aria-label="Tipo de traslado">
+      <button type="button" aria-pressed={vista === 'inmediatos'} onClick={() => setVista('inmediatos')}>Inmediatos</button>
+      <button type="button" aria-pressed={vista === 'transito'} onClick={() => setVista('transito')}>En tránsito</button>
+    </nav>
+
+    {vista === 'inmediatos' ? <>
     {puedeTrasladar && <section className="table-card inventory-transfer-form-card" aria-labelledby="inventory-transfer-form-title">
       <header><div><h2 id="inventory-transfer-form-title">Registrar traslado</h2><p>La operación se guarda de forma atómica y el servidor asigna la empresa activa.</p></div></header>
       <form className="inventory-transfer-form" onSubmit={registrar}>
@@ -164,9 +173,10 @@ export default function InventarioTransferenciasPage({ token, company, permissio
                 const entrada = movimientoDe(operacion, 'transferencia_entrada');
                 const identidades = identidadesDe(salida);
 
-                return <tr key={operacion.id}><td>{operacion.created_at ? new Date(operacion.created_at).toLocaleString() : '—'}</td><td>{salida?.producto?.codigo} · {salida?.producto?.nombre}</td><td>{salida?.almacen?.codigo} · {salida?.almacen?.nombre}</td><td>{entrada?.almacen?.codigo} · {entrada?.almacen?.nombre}</td><td>{salida?.cantidad}</td><td>{operacion.referencia || '—'}</td><td>{operacion.usuario?.name || '—'}</td><td>{identidades.length ? <details><summary>{identidades.length} identidad(es)</summary><ul>{identidades.map((identidad, indice) => <li key={`${operacion.id}-${indice}`}>{identidad}</li>)}</ul></details> : 'Sin lotes o series'}</td></tr>;
+                return <tr key={operacion.id}><td>{operacion.created_at ? formatearFechaEnZona(new Date(operacion.created_at), company?.zona_horaria, { dateStyle: 'short', timeStyle: 'short' }) : '—'}</td><td>{salida?.producto?.codigo} · {salida?.producto?.nombre}</td><td>{salida?.almacen?.codigo} · {salida?.almacen?.nombre}</td><td>{entrada?.almacen?.codigo} · {entrada?.almacen?.nombre}</td><td>{salida?.cantidad}</td><td>{operacion.referencia || '—'}</td><td>{operacion.usuario?.name || '—'}</td><td>{identidades.length ? <details><summary>{identidades.length} identidad(es)</summary><ul>{identidades.map((identidad, indice) => <li key={`${operacion.id}-${indice}`}>{identidad}</li>)}</ul></details> : 'Sin lotes o series'}</td></tr>;
               })}</tbody></table></div>}
       {paginacion?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de traslados"><button className="secondary-button" type="button" disabled={cargando || pagina <= 1} onClick={() => cargar(Math.max(1, pagina - 1))}>Anterior</button><span aria-live="polite">Página {paginacion.current_page} de {paginacion.last_page}</span><button className="secondary-button" type="button" disabled={cargando || pagina >= paginacion.last_page} onClick={() => cargar(pagina + 1)}>Siguiente</button></div>}
     </section>
+    </> : <InventarioTransferenciasTransitoPanel token={token} company={company} permissions={permissions} readOnly={readOnly} onNotice={onNotice} />}
   </section>;
 }

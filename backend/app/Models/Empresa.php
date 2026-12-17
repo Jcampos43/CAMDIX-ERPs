@@ -197,6 +197,16 @@ class Empresa extends Model
         return $this->hasMany(OperacionInventario::class, 'empresa_id');
     }
 
+    public function trasladosInventario(): HasMany
+    {
+        return $this->hasMany(TrasladoInventario::class, 'empresa_id');
+    }
+
+    public function recepcionesTrasladoInventario(): HasMany
+    {
+        return $this->hasMany(RecepcionTrasladoInventario::class, 'empresa_id');
+    }
+
     public function movimientosInventario(): HasMany
     {
         return $this->hasMany(MovimientoInventario::class, 'empresa_id');

@@ -130,6 +130,14 @@ Preflight de solo lectura: esquema existente `camdix_erp_concurrency_test_202612
 La consulta JSON requiere `reportes.ver` más lectura de cartera; el CSV requiere `reportes.exportar` más lectura de cartera y se mantiene disponible para usuarios sin `reportes.ver`, igual que las demás exportaciones directas. La prueba valida ambos contratos y rechaza exportaciones sin cartera o sin permiso de exportación. PHP 8.3.37: ReportesApiTest **23/376**, suite completa **372/4,571**. Sin migraciones ni escrituras MariaDB.
 # Plan de desarrollo de CAMDIX ERP
 
+## Estado vigente — traslados de inventario en tránsito — 2026-12-17
+
+Se completó como flujo adicional al traslado inmediato el envío con recepción parcial/completa, trazabilidad de lote/serie y costo de salida, idempotencia y aislamiento multiempresa. Los reportes muestran el saldo en tránsito separado de las existencias físicas, con paginación independiente. Producto, lote, almacén y conteo pendiente tienen guardas para evitar que una configuración o conteo obsoleto deje cantidades sin posibilidad de recepción. La API y la pantalla React están cubiertas por PHPUnit, Playwright y una integración real contra MariaDB; la carrera de dos conexiones InnoDB pasó en el esquema dedicado existente.
+
+Migraciones `2026_12_17_160000_expand_inventario_quantity_precision` y `2026_12_17_161000_create_traslados_inventario_tables`: `Ran` únicamente en `camdix_erp_pruebas_traslados_20261217`, con respaldo y restauración independiente verificados. No afirmar su estado para la base principal, demo o restauraciones. No modificar migraciones ejecutadas ni históricos.
+
+Siguiente trabajo independiente: cerrar regresiones y migraciones locales únicamente donde el destino y la clasificación de datos permitan respaldo/restauración verificada; después iniciar fabricación transaccional sin contabilizar WIP ni mermas hasta revisión contable especializada. Continúan pendientes circuitos E2E reales ajenos a este flujo, aceptación manual, validación oficial SUNAT y controles de producción.
+
 ## Verificación integral del frontend — 2026-12-15
 
 La verificación actual de `frontend/` pasó: pruebas unitarias **25/25**, ESLint y build Vite. Playwright ejecutó 168 casos (**165 pasaron; 3 integraciones reales omitidas** por requerir el opt-in y el esquema de MariaDB aislado). El build generado en `frontend/dist/` está ignorado. No hubo migraciones ni escrituras en MariaDB. Backend: **371 pruebas / 4.565 aserciones**, verificadas en la ejecución completa posterior al cambio más reciente.

@@ -12,6 +12,8 @@ class InventarioSerie extends Model
 
     public const ESTADO_DESPACHADA = 'despachada';
 
+    public const ESTADO_EN_TRANSITO = 'en_transito';
+
     public const ESTADO_DEVUELTA_PROVEEDOR = 'devuelta_proveedor';
 
     public const ESTADO_CUARENTENA = 'cuarentena';

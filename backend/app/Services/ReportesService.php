@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\Empresa;
+use App\Models\TrasladoInventario;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class ReportesService
 {
@@ -615,7 +617,7 @@ class ReportesService
     }
 
     /** @return array<string, mixed> */
-    public function inventario(Empresa $empresa, int $pagina, int $porPagina): array
+    public function inventario(Empresa $empresa, int $pagina, int $porPagina, int $paginaTransito = 1): array
     {
         $consulta = $this->consultaExistencias($empresa);
         $resumen = $this->resumenExistencias($empresa);
@@ -636,6 +638,60 @@ class ReportesService
                 'valoracion' => (string) $cantidad->multipliedBy($costo)->toScale(10, RoundingMode::HalfUp),
             ];
         });
+        $consultaTransitos = $this->consultaTrasladosEnTransito($empresa);
+        $totalTransitos = $consultaTransitos === null ? 0 : (clone $consultaTransitos)->count('traslado.id');
+        $resumenTransitos = ['valoracion_moneda_base' => '0.0000000000'];
+        $datosTransitos = collect();
+
+        if ($consultaTransitos !== null) {
+            $totales = (clone $consultaTransitos)
+                ->selectRaw('COALESCE(SUM((traslado.cantidad_enviada - traslado.cantidad_recibida) * salida.costo_unitario), 0) as valoracion')
+                ->first();
+            $resumenTransitos['valoracion_moneda_base'] = (string) BigDecimal::of((string) ($totales->valoracion ?? '0'))
+                ->toScale(10, RoundingMode::HalfUp);
+            $datosTransitos = (clone $consultaTransitos)
+                ->select([
+                    'traslado.id as traslado_id',
+                    'traslado.referencia',
+                    'origen.id as almacen_origen_id',
+                    'origen.nombre as almacen_origen',
+                    'destino.id as almacen_destino_id',
+                    'destino.nombre as almacen_destino',
+                    'producto.id as producto_id',
+                    'producto.codigo',
+                    'producto.nombre as producto',
+                    'unidad.simbolo',
+                    'salida.costo_unitario',
+                ])
+                ->selectRaw('(traslado.cantidad_enviada - traslado.cantidad_recibida) as cantidad_pendiente')
+                ->orderBy('destino.nombre')
+                ->orderBy('producto.nombre')
+                ->orderBy('traslado.id')
+                ->forPage($paginaTransito, $porPagina)
+                ->get()
+                ->map(function (object $fila): array {
+                    $cantidadPendiente = BigDecimal::of((string) $fila->cantidad_pendiente)->toScale(6, RoundingMode::HalfUp);
+                    $costoUnitario = BigDecimal::of((string) $fila->costo_unitario)->toScale(10, RoundingMode::HalfUp);
+
+                    return [
+                        'traslado_id' => (int) $fila->traslado_id,
+                        'referencia' => $fila->referencia,
+                        'almacen_origen_id' => (int) $fila->almacen_origen_id,
+                        'almacen_origen' => $fila->almacen_origen,
+                        'almacen_destino_id' => (int) $fila->almacen_destino_id,
+                        'almacen_destino' => $fila->almacen_destino,
+                        'producto_id' => (int) $fila->producto_id,
+                        'codigo' => $fila->codigo,
+                        'producto' => $fila->producto,
+                        'simbolo' => $fila->simbolo,
+                        'cantidad_pendiente' => (string) $cantidadPendiente,
+                        'costo_unitario' => (string) $costoUnitario,
+                        'valoracion_moneda_base' => (string) $cantidadPendiente
+                            ->multipliedBy($costoUnitario)
+                            ->toScale(10, RoundingMode::HalfUp),
+                    ];
+                });
+        }
 
         return [
             'resumen' => $resumen,
@@ -644,6 +700,15 @@ class ReportesService
                 'por_pagina' => $porPagina,
                 'total' => $consulta->count(),
                 'datos' => $items,
+            ],
+            'transito' => [
+                'moneda_base' => $empresa->codigo_moneda,
+                'cantidad_traslados_pendientes' => $totalTransitos,
+                'valoracion_moneda_base' => $resumenTransitos['valoracion_moneda_base'],
+                'pagina' => $paginaTransito,
+                'por_pagina' => $porPagina,
+                'total' => $totalTransitos,
+                'datos' => $datosTransitos,
             ],
         ];
     }
@@ -1074,6 +1139,41 @@ class ReportesService
                 'ea.almacen_id', 'a.nombre as almacen', 'ea.producto_id', 'p.codigo',
                 'p.nombre as producto', 'ea.cantidad', 'ea.costo_promedio',
             ]);
+    }
+
+    private function consultaTrasladosEnTransito(Empresa $empresa): ?Builder
+    {
+        if (! Schema::hasTable('traslados_inventario')) {
+            return null;
+        }
+
+        return DB::table('traslados_inventario as traslado')
+            ->join('movimientos_inventario as salida', function ($join): void {
+                $join->on('salida.empresa_id', '=', 'traslado.empresa_id')
+                    ->on('salida.id', '=', 'traslado.movimiento_salida_id');
+            })
+            ->join('almacenes as origen', function ($join): void {
+                $join->on('origen.empresa_id', '=', 'traslado.empresa_id')
+                    ->on('origen.id', '=', 'traslado.almacen_origen_id');
+            })
+            ->join('almacenes as destino', function ($join): void {
+                $join->on('destino.empresa_id', '=', 'traslado.empresa_id')
+                    ->on('destino.id', '=', 'traslado.almacen_destino_id');
+            })
+            ->join('productos as producto', function ($join): void {
+                $join->on('producto.empresa_id', '=', 'traslado.empresa_id')
+                    ->on('producto.id', '=', 'traslado.producto_id');
+            })
+            ->join('unidades_medida as unidad', function ($join): void {
+                $join->on('unidad.empresa_id', '=', 'producto.empresa_id')
+                    ->on('unidad.id', '=', 'producto.unidad_medida_id');
+            })
+            ->where('traslado.empresa_id', $empresa->getKey())
+            ->whereIn('traslado.estado', [
+                TrasladoInventario::ESTADO_EN_TRANSITO,
+                TrasladoInventario::ESTADO_RECIBIDO_PARCIAL,
+            ])
+            ->whereColumn('traslado.cantidad_recibida', '<', 'traslado.cantidad_enviada');
     }
 
     /** @return array{importe: BigDecimal, importe_base: BigDecimal, costo_base: BigDecimal, cantidad: BigDecimal} */

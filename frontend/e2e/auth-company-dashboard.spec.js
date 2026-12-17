@@ -1283,6 +1283,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     if (path === '/api/reportes/inventario') {
       if (simularFalloInventario) return responder(503, { message: 'Inventario temporalmente no disponible.' });
       const pagina = Number(url.searchParams.get('pagina') || 1);
+      const paginaTransito = Number(url.searchParams.get('pagina_transito') || 1);
       return responder(200, {
         reporte: {
           resumen: { productos_con_stock: 2, cantidad_unidades: '10.000000', valoracion_moneda_base: '300.0000000000' },
@@ -1291,6 +1292,15 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
             por_pagina: 20,
             total: 21,
             datos: [{ almacen_id: pagina, almacen: `Almacén ${pagina}`, producto_id: pagina, codigo: `SKU-STOCK-${pagina}`, producto: `Producto de stock ${pagina}`, cantidad: '5.000000', costo_promedio: '30.0000000000', valoracion: '150.0000000000' }],
+          },
+          transito: {
+            moneda_base: 'PEN',
+            cantidad_traslados_pendientes: 21,
+            valoracion_moneda_base: '945.0000000000',
+            pagina: paginaTransito,
+            por_pagina: 20,
+            total: 21,
+            datos: [{ traslado_id: paginaTransito, referencia: `TR-DEMO-${paginaTransito}`, almacen_origen_id: 1, almacen_origen: 'Almacen Central', almacen_destino_id: 2, almacen_destino: 'Almacen Norte', producto_id: paginaTransito, codigo: `SKU-TRANSITO-${paginaTransito}`, producto: `Producto en transito ${paginaTransito}`, simbolo: 'und', cantidad_pendiente: '3.000000', costo_unitario: '15.0000000000', valoracion_moneda_base: '45.0000000000' }],
           },
         },
       });
@@ -3768,6 +3778,8 @@ test('presenta reportes, activa el formato de impresión y descarga CSV', async 
   await expect(page.getByRole('cell', { name: 'Servicio de instalacion' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Existencias valorizadas por almacén' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Producto de stock 1' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Mercader/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'TR-DEMO-1' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Existencias actuales por almacén y producto' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Servicios atendidos por entrega y unidad' })).toBeVisible();
   await expect(page.getByText('El cumplimiento del servicio no genera deuda; la cuenta por cobrar nace al confirmar el documento financiero.')).toBeVisible();
@@ -3830,6 +3842,12 @@ test('presenta reportes, activa el formato de impresión y descarga CSV', async 
   await expect(page.getByRole('cell', { name: 'Producto de stock 2' })).toBeVisible();
   expect(api.solicitudes.some(({ path, query }) => path === '/api/reportes/inventario'
     && new URLSearchParams(query).get('pagina') === '2')).toBe(true);
+
+  const transitPanel = page.locator('.report-panel').filter({ has: page.getByRole('heading', { name: /Mercader/ }) });
+  await transitPanel.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByRole('cell', { name: 'TR-DEMO-2' })).toBeVisible();
+  expect(api.solicitudes.some(({ path, query }) => path === '/api/reportes/inventario'
+    && new URLSearchParams(query).get('pagina_transito') === '2')).toBe(true);
 
   const inventoryDownloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Descargar inventario CSV' }).click();

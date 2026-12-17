@@ -193,6 +193,11 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
     expect(response.status(), path).toBe(201);
     return response.json();
   };
+  const getJson = async (path, status = 200) => {
+    const response = await request.get(`${apiBase}${path}`, { headers });
+    expect(response.status(), path).toBe(status);
+    return response.json();
+  };
   const unidad = await post('/unidades-medida', {
     codigo: `TU${suffix.replace(/\D/g, '').slice(-12)}`,
     descripcion: 'Unidad de traslado E2E',
@@ -254,4 +259,47 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   expect(listado.transferencias.data).toHaveLength(1);
   expect(listado.transferencias.data[0].tipo).toBe('transferencia');
   expect(listado.transferencias.data[0].movimientos).toHaveLength(2);
+
+  await page.getByRole('button', { name: 'En tránsito' }).click();
+  await expect(page.getByRole('heading', { name: 'Traslados en tránsito' })).toBeVisible();
+  await page.getByLabel('Almacén de origen', { exact: true }).selectOption(String(almacenOrigen.almacen.id));
+  await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacenDestino.almacen.id));
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption(String(producto.producto.id));
+  await page.getByLabel('Cantidad a enviar').fill('2.000000');
+  await page.getByLabel('Referencia', { exact: true }).fill(`TRANSITO-REAL-${suffix}`);
+  await page.getByRole('button', { name: 'Enviar a tránsito', exact: true }).click();
+
+  const filaTransito = page.getByRole('row').filter({ hasText: `TRANSITO-REAL-${suffix}` });
+  await expect(filaTransito).toBeVisible({ timeout: 30_000 });
+  await expect(filaTransito.locator('td').nth(4)).toHaveText('en transito');
+  await expect(filaTransito.locator('td').nth(6)).toHaveText('0.000000');
+  await expect(filaTransito.locator('td').nth(7)).toHaveText('2.000000');
+
+  const reporteAntesDeRecibir = await getJson('/reportes/inventario?pagina_transito=1&por_pagina=100');
+  const posicionEnTransito = reporteAntesDeRecibir.reporte.transito.datos.find((item) => item.referencia === `TRANSITO-REAL-${suffix}`);
+  expect(posicionEnTransito?.cantidad_pendiente).toBe('2.000000');
+  expect(posicionEnTransito?.valoracion_moneda_base).toBe('8.5000000000');
+
+  const destinoAntesDeRecibir = await getJson(`/inventario/existencias?almacen_id=${almacenDestino.almacen.id}&producto_id=${producto.producto.id}`);
+  expect(destinoAntesDeRecibir.existencias.data[0].cantidad).toBe('2.000000');
+
+  await filaTransito.getByRole('button', { name: 'Registrar recepción' }).click();
+  await filaTransito.getByLabel('Cantidad recibida').fill('1.000000');
+  await filaTransito.getByRole('button', { name: 'Confirmar recepción' }).click();
+  await expect(filaTransito.locator('td').nth(4)).toHaveText('recibido parcial');
+  await expect(filaTransito.locator('td').nth(6)).toHaveText('1.000000');
+  await expect(filaTransito.locator('td').nth(7)).toHaveText('1.000000');
+
+  await filaTransito.getByRole('button', { name: 'Registrar recepción' }).click();
+  await filaTransito.getByLabel('Cantidad recibida').fill('1.000000');
+  await filaTransito.getByRole('button', { name: 'Confirmar recepción' }).click();
+  await expect(filaTransito.locator('td').nth(4)).toHaveText('recibido');
+  await expect(filaTransito.locator('td').nth(6)).toHaveText('2.000000');
+  await expect(filaTransito.locator('td').nth(7)).toHaveText('0.000000');
+
+  const trasladosEnTransito = await getJson(`/inventario/transferencias-en-transito?buscar=TRANSITO-REAL-${suffix}`);
+  expect(trasladosEnTransito.traslados.data).toHaveLength(1);
+  expect(trasladosEnTransito.traslados.data[0].recepciones).toHaveLength(2);
+  const reporteDespuesDeRecibir = await getJson('/reportes/inventario?pagina_transito=1&por_pagina=100');
+  expect(reporteDespuesDeRecibir.reporte.transito.total).toBe(reporteAntesDeRecibir.reporte.transito.total - 1);
 });

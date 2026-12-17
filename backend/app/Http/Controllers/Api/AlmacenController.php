@@ -9,6 +9,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -139,9 +140,17 @@ class AlmacenController extends Controller
             ->where('almacen_id', $almacen->getKey())
             ->where('estado', 'pendiente')
             ->exists();
+        $tieneTrasladosPendientes = Schema::hasTable('traslados_inventario')
+            && $empresa->trasladosInventario()
+                ->whereIn('estado', ['en_transito', 'recibido_parcial'])
+                ->where(function ($consulta) use ($almacen): void {
+                    $consulta->where('almacen_origen_id', $almacen->getKey())
+                        ->orWhere('almacen_destino_id', $almacen->getKey());
+                })
+                ->exists();
 
-        if ($tieneSaldo || $tieneAjustesPendientes) {
-            abort(409, 'No se puede desactivar ni retirar un almacén con existencias o conteos pendientes.');
+        if ($tieneSaldo || $tieneAjustesPendientes || $tieneTrasladosPendientes) {
+            abort(409, 'No se puede desactivar ni retirar un almacén con existencias, conteos o traslados pendientes.');
         }
     }
 

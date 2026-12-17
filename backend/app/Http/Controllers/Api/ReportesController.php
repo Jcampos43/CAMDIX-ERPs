@@ -481,6 +481,7 @@ class ReportesController extends Controller
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
             'pagina' => ['sometimes', 'integer', 'min:1'],
+            'pagina_transito' => ['sometimes', 'integer', 'min:1'],
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
@@ -488,7 +489,8 @@ class ReportesController extends Controller
             'reporte' => $this->reportes->inventario(
                 $this->empresaDelContexto($request),
                 $filtros['pagina'] ?? 1,
-                $filtros['por_pagina'] ?? 20
+                $filtros['por_pagina'] ?? 20,
+                $filtros['pagina_transito'] ?? 1,
             ),
         ]);
     }
