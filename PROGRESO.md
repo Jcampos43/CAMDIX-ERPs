@@ -5,7 +5,8 @@
 - Cierre de pruebas: las 7 E2E reales React-Laravel-MariaDB de este bloque pasaron. En la primera corrida, solo fallo una expectativa de valoracion: el E2E sembraba costo unitario 4.25 y esperaba 8.00 para 2 unidades. Se corrigio a 8.50, consistente con el costo de origen, y la prueba repetida paso. Los otros seis escenarios tambien pasaron.
 - Playwright regular: 189 pasaron y 8 integraciones opcionales se omitieron por requerir MariaDB/credenciales externas; las integraciones reales aisladas de este bloque se ejecutaron aparte. ESLint, Vite build, unitarias frontend (26/26), PHPUnit (446/446, 5,514 aserciones), Pint y `git diff --check` pasan.
 - La prueba real uso `camdix_erp_pruebas_traslados_20261217`, MariaDB 10.4.32 y PHP 8.3.37. Las migraciones de traslados estan aplicadas solo en ese esquema. El servidor temporal del puerto 8015 se detuvo. No se migraron `camdix_erp`, demo ni restauraciones. La concurrencia InnoDB independiente de recepcion parcial habia pasado previamente.
-- Pendiente inmediato: revisar el diff completo y secretos, cerrar el bloque con commit local autorizado sin mover `v0.1.0-rc.1`, y comenzar fabricacion con formulas versionadas. No generar asientos ni capitalizar trabajo en proceso sin validacion contable especializada.
+- Bloque guardado en el commit local `da50ca4` (`feat(inventario): registrar traslados con recepcion en transito`); rama `feature/umbrales-inventario` limpia al cerrar el bloque y etiqueta `v0.1.0-rc.1` intacta. No se encontro credenciales ni respaldos versionables; `.env` reales siguen ignorados. El escaner especializado no esta instalado y el chequeo local redactado no encontro coincidencias.
+- Siguiente frente activo: catalogo de formulas versionadas de fabricacion y, despues, ordenes/eventos de consumo y produccion integrados con InventarioService. No generar asientos ni capitalizar trabajo en proceso sin validacion contable especializada.
 
 Ultima verificacion: 2026-12-17
 

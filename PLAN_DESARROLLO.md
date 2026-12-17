@@ -1,4 +1,10 @@
 # Plan maestro de finalización de CAMDIX ERP
+## Continuacion verificada - 2026-12-17
+
+- Traslados con recepcion en transito y reporte separado implementados y guardados en el commit local `da50ca4` sobre `feature/umbrales-inventario`. La etiqueta candidata `v0.1.0-rc.1` permanece intacta. La base MariaDB principal y la demo no recibieron estas migraciones; solo se aplicaron al esquema aislado `camdix_erp_pruebas_traslados_20261217`, con respaldo y restauracion comprobada.
+- Suite backend 446/446 (5,514 aserciones), frontend unitario 26/26, Playwright 189 aprobadas/8 optativas omitidas, ESLint, Vite build, Pint, diff-check y las 7 E2E reales del bloque completadas correctamente. La carrera de recepcion parcial se verifico con conexiones InnoDB independientes.
+- Los niveles de stock y trazabilidad por lote/serie ya estan implementados; no repetir. Siguiente frente activo: catalogo de formulas versionadas de fabricacion, con ordenes que fijen version. La produccion se conectara a `InventarioService`; quedan bloqueados asientos, capitalizacion de trabajo en proceso, variaciones y criterio contable de mermas hasta revision especializada. Facturacion fiscal real sigue bloqueada por validacion oficial SUNAT.
+- Estado de esquema de traslados: la migracion esta confirmada `Ran` solo en la base de pruebas aislada citada; verificar `migrate:status` por separado antes de operar en cualquier otro esquema.
 
 Actualizado: 2026-12-17. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
 
