@@ -21,7 +21,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
     env: {
-      VITE_API_URL: '/api',
+      VITE_API_URL: process.env.VITE_API_URL || '/api',
+      CAMDIX_API_PROXY_TARGET: process.env.CAMDIX_API_PROXY_TARGET || 'http://127.0.0.1:8000',
     },
   },
 });
