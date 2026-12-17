@@ -10,6 +10,7 @@ export const RUTAS_ERP = [
   { key: 'facturas_proveedor', page: 'facturas_proveedor', label: 'Facturas de proveedores', group: 'compras', route: 'compras/facturas-de-proveedores', icon: 'receipt' },
   { key: 'existencias', page: 'existencias', label: 'Existencias', group: 'almacenes', route: 'almacenes/existencias', icon: 'boxes' },
   { key: 'ajustes_inventario', page: 'ajustes_inventario', label: 'Conteos y ajustes', group: 'almacenes', route: 'almacenes/conteos-y-ajustes', icon: 'check' },
+  { key: 'transferencias_inventario', page: 'transferencias_inventario', label: 'Traslados', group: 'almacenes', route: 'almacenes/traslados', icon: 'arrows' },
   { key: 'niveles_stock', page: 'niveles_stock', label: 'Niveles de stock', group: 'almacenes', route: 'almacenes/niveles-de-stock', icon: 'layers' },
   { key: 'kardex', page: 'kardex', label: 'Kardex', group: 'almacenes', route: 'almacenes/kardex', icon: 'layers' },
   { key: 'trazabilidad_inventario', page: 'trazabilidad_inventario', label: 'Lotes, series y vencimientos', group: 'almacenes', route: 'almacenes/trazabilidad', icon: 'box' },

@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 class InventarioReservaEvento extends Model
@@ -55,5 +56,10 @@ class InventarioReservaEvento extends Model
     public function usuario(): BelongsTo
     {
         return $this->belongsTo(User::class, 'usuario_id');
+    }
+
+    public function asignaciones(): HasMany
+    {
+        return $this->hasMany(InventarioReservaEventoAsignacion::class, 'evento_id')->orderBy('id');
     }
 }

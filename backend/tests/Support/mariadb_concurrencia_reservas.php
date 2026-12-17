@@ -37,14 +37,18 @@ if (($destino->database_name ?? null) !== $database
 $migraciones = DB::table('migrations')->whereIn('migration', [
     '2026_12_17_090000_create_inventario_reservas_tables',
     '2026_12_17_091000_grant_inventario_reservas_permissions',
+    '2026_12_17_110000_create_inventario_reserva_trazabilidad_tables',
 ])->count();
 $motoresInnoDb = DB::table('information_schema.tables')
     ->where('table_schema', $database)
-    ->whereIn('table_name', ['empresas', 'existencias_almacen', 'inventario_reservas'])
+    ->whereIn('table_name', [
+        'empresas', 'existencias_almacen', 'inventario_reservas', 'inventario_reserva_asignaciones',
+        'inventario_lotes', 'inventario_lotes_saldos',
+    ])
     ->where('engine', 'InnoDB')
     ->count();
 
-if ($migraciones !== 2 || $motoresInnoDb !== 3) {
+if ($migraciones !== 3 || $motoresInnoDb !== 6) {
     fwrite(STDERR, "Reservation migrations or required InnoDB tables are not ready.\n");
     exit(4);
 }
@@ -295,6 +299,85 @@ if ($resultadoSalida !== $esperadosSalida || ! $stockFinal->minus($reservadoFina
     exit(9);
 }
 
+$unidadTrazable = $empresa->unidadesMedida()->create([
+    'codigo' => 'UND-LOTE-'.$sufijo,
+    'descripcion' => 'Unidad de producto trazable',
+    'simbolo' => 'und',
+    'activo' => true,
+]);
+$productoTrazable = $empresa->productos()->create([
+    'unidad_medida_id' => $unidadTrazable->getKey(),
+    'codigo' => 'RSV-LOTE-'.$sufijo,
+    'nombre' => 'Producto trazable de concurrencia '.$sufijo,
+    'tipo' => 'producto',
+    'precio_venta' => '1.00',
+    'controla_existencias' => true,
+    'controla_lotes' => true,
+    'controla_vencimientos' => true,
+    'activo' => true,
+]);
+app(InventarioService::class)->registrarSaldoInicial($empresa, $usuario, [
+    'almacen_id' => $almacen->getKey(),
+    'producto_id' => $productoTrazable->getKey(),
+    'cantidad' => '10.000000',
+    'costo_unitario' => '1.0000000000',
+    'referencia' => 'RSV-INICIAL-LOTE-'.$sufijo,
+    'lotes' => [[
+        'codigo_lote' => 'LOT-'.$sufijo,
+        'cantidad' => '10.000000',
+        'fecha_ingreso' => now()->toDateString(),
+        'fecha_vencimiento' => now()->addYear()->toDateString(),
+    ]],
+]);
+$pedidoTrazable = app(VentaService::class)->crear($empresa, $usuario, [
+    'tercero_id' => $tercero->getKey(),
+    'fecha' => now()->toDateString(),
+    'detalles' => [['producto_id' => $productoTrazable->getKey(), 'cantidad' => '10.000000']],
+]);
+app(VentaService::class)->aprobar($empresa, $usuario, (int) $pedidoTrazable->getKey());
+$detalleTrazable = $pedidoTrazable->detalles()->firstOrFail();
+$argumentosTrazables = [
+    $empresa->getKey(), $usuario->getKey(), $pedidoTrazable->getKey(), $detalleTrazable->getKey(),
+    $almacen->getKey(), $productoTrazable->getKey(), '7.000000',
+];
+$resultadoTrazable = $ejecutarDuelo([
+    ['--worker-reservar', [...$argumentosTrazables, 'RACE-LOTE-A-'.$sufijo]],
+    ['--worker-reservar', [...$argumentosTrazables, 'RACE-LOTE-B-'.$sufijo]],
+]);
+sort($resultadoTrazable);
+$esperadoTrazable = ['reserva_confirmada', 'reserva_rechazada'];
+sort($esperadoTrazable);
+$asignacionesTrazables = DB::table('inventario_reserva_asignaciones as a')
+    ->join('inventario_reservas as r', function ($join): void {
+        $join->on('r.empresa_id', '=', 'a.empresa_id')->on('r.id', '=', 'a.reserva_id');
+    })
+    ->where('a.empresa_id', $empresa->getKey())
+    ->where('r.pedido_venta_id', $pedidoTrazable->getKey())
+    ->whereRaw('a.cantidad_reservada > a.cantidad_consumida + a.cantidad_liberada')
+    ->get();
+$cantidadTrazableReservada = BigDecimal::zero();
+foreach ($asignacionesTrazables as $asignacion) {
+    $cantidadTrazableReservada = $cantidadTrazableReservada->plus(
+        BigDecimal::of((string) $asignacion->cantidad_reservada)
+            ->minus((string) $asignacion->cantidad_consumida)
+            ->minus((string) $asignacion->cantidad_liberada)
+    );
+}
+$saldoFisicoTrazable = BigDecimal::of((string) ExistenciaAlmacen::query()
+    ->where('empresa_id', $empresa->getKey())
+    ->where('almacen_id', $almacen->getKey())
+    ->where('producto_id', $productoTrazable->getKey())
+    ->value('cantidad'));
+
+if ($resultadoTrazable !== $esperadoTrazable
+    || $asignacionesTrazables->count() !== 1
+    || ! $cantidadTrazableReservada->isEqualTo('7.000000')
+    || ! $saldoFisicoTrazable->isEqualTo('10.000000')) {
+    fwrite(STDERR, "Concurrent lot reservations did not retain one exclusive physical allocation.\n");
+    exit(11);
+}
+
 echo "Independent MariaDB/InnoDB connections: concurrent reservation versus reservation serialized; one accepted and one rejected.\n";
 echo "Concurrent reservation versus physical output: exactly one accepted; free stock remains 3.000000.\n";
+echo "Concurrent reservations of the same FEFO lot: one accepted, one rejected, and exactly one active identity allocation remains.\n";
 echo "Synthetic company and all test fixtures were retained; no cleanup was performed.\n";

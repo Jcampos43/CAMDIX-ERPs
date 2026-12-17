@@ -2690,6 +2690,66 @@ test('configura niveles de stock desde la empresa activa y no envía un identifi
   expect(api.solicitudes.filter(({ path }) => path === '/api/inventario/niveles').every(({ query }) => !query.includes('empresa_id'))).toBe(true);
 });
 
+test('registra y consulta traslados desde Almacenes con clave idempotente y contexto del token', async ({ page }) => {
+  const api = await interceptarApi(page, ['inventario.ver', 'inventario.trasladar', 'inventario.almacenes.ver', 'productos.ver']);
+  const solicitudes = [];
+  let transferencias = [];
+  const operacion = {
+    id: 708,
+    tipo: 'transferencia',
+    referencia: 'TRASLADO-UI-708',
+    created_at: '2026-12-17T10:00:00Z',
+    usuario: { name: 'Operador demo' },
+    movimientos: [
+      { tipo: 'transferencia_salida', cantidad: '2.000000', almacen: { codigo: 'ALM-A', nombre: 'Almacén A' }, producto: { codigo: 'SKU-01', nombre: 'Producto demo' }, asignacionesLotes: [{ cantidad: '2.000000', lote: { codigo_lote: 'LOTE-A' } }], asignacionesSeries: [] },
+      { tipo: 'transferencia_entrada', cantidad: '2.000000', almacen: { codigo: 'ALM-B', nombre: 'Almacén B' }, producto: { codigo: 'SKU-01', nombre: 'Producto demo' }, asignacionesLotes: [], asignacionesSeries: [] },
+    ],
+  };
+
+  await page.route('**/api/almacenes**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ almacenes: { data: [{ id: 1, codigo: 'ALM-A', nombre: 'Almacén A' }, { id: 2, codigo: 'ALM-B', nombre: 'Almacén B' }], current_page: 1, last_page: 1, total: 2 } }),
+  }));
+  await page.route('**/api/productos**', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ productos: { data: [{ id: 7, codigo: 'SKU-01', nombre: 'Producto demo', tipo: 'producto', controla_existencias: true }], current_page: 1, last_page: 1, total: 1 } }),
+  }));
+  await page.route('**/api/inventario/transferencias**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    solicitudes.push({ method: request.method(), path: url.pathname, query: url.searchParams.toString(), body: request.postDataJSON?.() ?? null, authorization: request.headers().authorization });
+    api.solicitudes.push({ path: url.pathname, metodo: request.method(), query: url.searchParams.toString(), autorizacion: request.headers().authorization });
+    if (request.method() === 'POST') {
+      transferencias = [operacion, ...transferencias];
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ message: 'Traslado registrado correctamente.', operacion, repetida: false }) });
+    }
+
+    const pagina = Number(url.searchParams.get('page') ?? 1);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ transferencias: { data: transferencias, current_page: pagina, last_page: 1, per_page: 20, total: transferencias.length } }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await page.evaluate(() => { window.location.hash = '#/almacenes/traslados'; });
+  await expect(page.getByRole('heading', { name: 'Traslados entre almacenes', exact: true })).toBeVisible();
+  await page.getByLabel('Almacén de origen', { exact: true }).selectOption('1');
+  await page.getByLabel('Almacén de destino', { exact: true }).selectOption('2');
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption('7');
+  await page.getByLabel(/Cantidad/).fill('2.000000');
+  await page.getByLabel('Referencia', { exact: true }).fill('TRASLADO-UI-708');
+  await page.getByRole('button', { name: 'Registrar traslado', exact: true }).click();
+
+  await expect(page.getByText('TRASLADO-UI-708', { exact: true })).toBeVisible();
+  await expect(page.getByText('ALM-A · Almacén A', { exact: true })).toBeVisible();
+  await expect(page.getByText('ALM-B · Almacén B', { exact: true })).toBeVisible();
+  await page.getByText('1 identidad(es)', { exact: true }).click();
+  await expect(page.getByText('LOTE-A · 2.000000', { exact: true })).toBeVisible();
+  expect(solicitudes.some(({ method, body }) => method === 'POST' && body?.almacen_origen_id === '1' && body?.almacen_destino_id === '2' && body?.producto_id === '7' && /^[0-9a-f-]{36}$/i.test(body?.clave_idempotencia ?? '') && !Object.hasOwn(body, 'empresa_id'))).toBe(true);
+  expect(solicitudes.filter(({ path }) => path === '/api/inventario/transferencias').every(({ query }) => !query.includes('empresa_id'))).toBe(true);
+  expect(solicitudes.every(({ authorization }) => authorization === 'Bearer pat-ui-e2e')).toBe(true);
+});
+
 test('permite reintentar la carga de almacenes y productos para consultar el kardex', async ({ page }) => {
   await interceptarApi(page, ['inventario.ver']);
   const solicitudes = { almacenes: [], productos: [] };
@@ -3376,13 +3436,14 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
     id: 551, pedido_venta_id: 322, pedido_venta_detalle_id: 433, almacen_id: 1, producto_id: 702,
     cantidad_reservada: '1.000000', cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', estado: 'activa',
     almacen: { id: 1, codigo: 'PRI-01', nombre: 'Almacén principal' },
+    asignaciones: [{ id: 881, lote_id: 771, serie_id: null, cantidad_reservada: '1.000000', cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', seleccion_manual: false, lote: { id: 771, codigo_lote: 'LOTE-MOCK-FEFO', fecha_vencimiento: '2027-01-01' } }],
   }];
   const pedido = {
     id: 322, numero: 'PV-000322', estado: 'despacho_parcial', fecha: '2026-12-16', moneda: 'PEN', total: '59.00',
     cliente: { razon_social: 'Cliente de prueba' },
     detalles: [{
       id: 433, producto_id: 702, codigo_producto: 'P-01', nombre_producto: 'Producto demo', tipo_producto: 'producto', simbolo_unidad: 'und',
-      cantidad: '5.000000', cantidad_despachada: '1.000000', producto: { id: 702, tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_series: false, controla_vencimientos: false },
+      cantidad: '5.000000', cantidad_despachada: '1.000000', producto: { id: 702, tipo: 'producto', controla_existencias: true, controla_lotes: true, controla_series: false, controla_vencimientos: true },
     }],
   };
   await page.route('**/api/ventas/322', async (route) => {
@@ -3415,6 +3476,7 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
       id: 552, pedido_venta_id: 322, pedido_venta_detalle_id: 433, almacen_id: body.almacen_id, producto_id: 702,
       cantidad_reservada: body.cantidad, cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', estado: 'activa',
       almacen: { id: 1, codigo: 'PRI-01', nombre: 'Almacén principal' },
+      asignaciones: [{ id: 882, lote_id: 771, serie_id: null, cantidad_reservada: body.cantidad, cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', seleccion_manual: false, lote: { id: 771, codigo_lote: 'LOTE-MOCK-FEFO', fecha_vencimiento: '2027-01-01' } }],
     };
     reservas.push(reserva);
     disponible = '1.000000';
@@ -3445,6 +3507,10 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
   await panel.getByRole('button', { name: 'Reintentar' }).click();
   await expect(panel.getByRole('cell', { name: 'Almacén principal' })).toHaveCount(2);
   await expect(panel.getByText('La aprobación del pedido no reserva existencias.')).toBeVisible();
+  await expect(panel.getByText(/La API asigna las identidades físicas automáticamente/)).toBeVisible();
+  const detalleFisico = panel.locator('details.reservation-physical-details').first();
+  await detalleFisico.locator('summary').click();
+  await expect(detalleFisico.getByText(/Lote LOTE-MOCK-FEFO/)).toBeVisible();
 
   await panel.getByLabel('Almacén para reservar Producto demo').selectOption('1');
   await expect(panel.getByRole('cell', { name: '3.5', exact: true })).toBeVisible();

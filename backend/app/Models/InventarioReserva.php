@@ -80,4 +80,9 @@ class InventarioReserva extends Model
     {
         return $this->hasMany(InventarioReservaEvento::class, 'reserva_id')->orderBy('id');
     }
+
+    public function asignaciones(): HasMany
+    {
+        return $this->hasMany(InventarioReservaAsignacion::class, 'reserva_id')->orderBy('id');
+    }
 }

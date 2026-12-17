@@ -28,6 +28,8 @@ class TrazabilidadInventarioService
 {
     private const ESCALA = 6;
 
+    public function __construct(private readonly LiberarReservasLoteService $liberadorReservas) {}
+
     public function validarSaldoFisico(Empresa $empresa, Producto $producto, Almacen $almacen, string $cantidadAgregada): void
     {
         $esperada = $this->cantidad($cantidadAgregada);
@@ -1143,8 +1145,8 @@ class TrazabilidadInventarioService
         ?string $estadoPosterior,
         string $motivo,
         ?int $movimientoId = null,
-    ): void {
-        (new InventarioLoteEvento)->forceFill([
+    ): int {
+        $evento = (new InventarioLoteEvento)->forceFill([
             'empresa_id' => $empresa->getKey(),
             'lote_id' => $lote->getKey(),
             'movimiento_id' => $movimientoId,
@@ -1153,7 +1155,23 @@ class TrazabilidadInventarioService
             'estado_anterior' => $estadoAnterior,
             'estado_posterior' => $estadoPosterior,
             'motivo' => $motivo,
-        ])->save();
+        ]);
+        $evento->save();
+
+        if (($estadoPosterior === InventarioLote::ESTADO_CUARENTENA && $estadoAnterior !== InventarioLote::ESTADO_CUARENTENA)
+            || ($estadoPosterior === InventarioLote::ESTADO_BAJA && $estadoAnterior !== InventarioLote::ESTADO_BAJA)) {
+            $estadoBloqueado = (string) $estadoPosterior;
+            $this->liberadorReservas->liberarPorCambioEstado(
+                $empresa,
+                $usuario,
+                (int) $lote->getKey(),
+                (int) $evento->getKey(),
+                $estadoBloqueado,
+                'Liberación automática de reserva por transición de lote: '.$motivo,
+            );
+        }
+
+        return (int) $evento->getKey();
     }
 
     private function validarCantidadEntera(BigDecimal $cantidad, string $campo): void

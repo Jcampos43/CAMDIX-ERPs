@@ -340,12 +340,111 @@ class InventarioController extends Controller
             'almacen_destino_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa), 'different:almacen_origen_id'],
             'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
             'cantidad' => ['required', 'numeric', 'decimal:0,6', 'gt:0', 'max:9999999999999999.999999'],
+            'clave_idempotencia' => ['required', 'string', 'uuid', 'max:100'],
             'referencia' => ['sometimes', 'nullable', 'string', 'max:100'],
             'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ]);
-        $operacion = $this->inventario->transferir($empresa, $this->usuario($request), $datos);
+        $resultado = $this->inventario->transferir($empresa, $this->usuario($request), $datos);
 
-        return $this->respuestaOperacion($operacion, 'Traslado registrado correctamente.');
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'El traslado ya había sido registrado.' : 'Traslado registrado correctamente.',
+            'operacion' => $resultado['operacion'],
+            'repetida' => $resultado['repetida'],
+        ], $resultado['repetida'] ? 200 : 201);
+    }
+
+    public function transferencias(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'almacen_id' => ['sometimes', 'integer', 'min:1'],
+            'producto_id' => ['sometimes', 'integer', 'min:1'],
+            'desde' => ['sometimes', 'date_format:Y-m-d'],
+            'hasta' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = $empresa->operacionesInventario()
+            ->where('tipo', 'transferencia')
+            ->select(['id', 'empresa_id', 'usuario_id', 'tipo', 'referencia', 'observacion', 'created_at'])
+            ->with([
+                'usuario:id,name',
+                'movimientos' => fn ($movimientos) => $movimientos
+                    ->select(['id', 'operacion_id', 'almacen_id', 'producto_id', 'tipo', 'cantidad', 'costo_unitario', 'costo_total', 'created_at'])
+                    ->orderBy('id'),
+                'movimientos.almacen:id,codigo,nombre',
+                'movimientos.producto:id,codigo,nombre',
+                'movimientos.asignacionesLotes:id,movimiento_id,movimiento_origen_id,lote_id,sentido,cantidad',
+                'movimientos.asignacionesLotes.lote:id,codigo_lote,fecha_vencimiento',
+                'movimientos.asignacionesSeries:id,movimiento_id,movimiento_origen_id,serie_id,sentido',
+                'movimientos.asignacionesSeries.serie:id,numero_serie',
+            ])
+            ->orderByDesc('id');
+
+        if (isset($filtros['almacen_id'])) {
+            $consulta->whereHas('movimientos', fn ($movimientos) => $movimientos
+                ->where('empresa_id', $empresa->getKey())
+                ->where('almacen_id', $filtros['almacen_id']));
+        }
+
+        if (isset($filtros['producto_id'])) {
+            $consulta->whereHas('movimientos', fn ($movimientos) => $movimientos
+                ->where('empresa_id', $empresa->getKey())
+                ->where('producto_id', $filtros['producto_id']));
+        }
+
+        if (isset($filtros['desde'])) {
+            $consulta->whereDate('created_at', '>=', $filtros['desde']);
+        }
+
+        if (isset($filtros['hasta'])) {
+            $consulta->whereDate('created_at', '<=', $filtros['hasta']);
+        }
+
+        if (isset($filtros['buscar'])) {
+            $buscar = '%'.addcslashes(trim($filtros['buscar']), '%_\\').'%';
+            $consulta->where(function ($operaciones) use ($empresa, $buscar): void {
+                $operaciones->where('referencia', 'like', $buscar)
+                    ->orWhere('observacion', 'like', $buscar)
+                    ->orWhereHas('movimientos.producto', fn ($productos) => $productos
+                        ->where('productos.empresa_id', $empresa->getKey())
+                        ->where(function ($producto) use ($buscar): void {
+                            $producto->where('codigo', 'like', $buscar)
+                                ->orWhere('nombre', 'like', $buscar);
+                        }));
+            });
+        }
+
+        return response()->json(['transferencias' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function verTransferencia(Request $request, int $transferencia): JsonResponse
+    {
+        $this->authorize('inventario.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $request->validate(['empresa_id' => ['prohibited']]);
+
+        $operacion = $empresa->operacionesInventario()
+            ->where('tipo', 'transferencia')
+            ->select(['id', 'empresa_id', 'usuario_id', 'tipo', 'referencia', 'observacion', 'created_at'])
+            ->with([
+                'usuario:id,name',
+                'movimientos' => fn ($movimientos) => $movimientos
+                    ->select(['id', 'operacion_id', 'almacen_id', 'producto_id', 'tipo', 'cantidad', 'costo_unitario', 'costo_total', 'created_at'])
+                    ->orderBy('id'),
+                'movimientos.almacen:id,codigo,nombre',
+                'movimientos.producto:id,codigo,nombre',
+                'movimientos.asignacionesLotes:id,movimiento_id,movimiento_origen_id,lote_id,sentido,cantidad',
+                'movimientos.asignacionesLotes.lote:id,codigo_lote,fecha_vencimiento',
+                'movimientos.asignacionesSeries:id,movimiento_id,movimiento_origen_id,serie_id,sentido',
+                'movimientos.asignacionesSeries.serie:id,numero_serie',
+            ])
+            ->findOrFail($transferencia);
+
+        return response()->json(['transferencia' => $operacion]);
     }
 
     public function indexAjustes(Request $request): JsonResponse

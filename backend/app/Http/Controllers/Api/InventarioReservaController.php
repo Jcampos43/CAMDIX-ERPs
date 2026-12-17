@@ -21,7 +21,11 @@ class InventarioReservaController extends Controller
         $disponibilidades = $this->reservas->disponibilidadesPedido($empresa, (int) $pedido);
         $porLineaAlmacen = collect($disponibilidades)->keyBy(fn (array $fila): string => $fila['detalle_id'].':'.$fila['almacen_id']);
         $rows = $empresa->reservasInventario()->where('pedido_venta_id', $pedido)
-            ->with(['eventos', 'almacen', 'detallePedido'])->orderBy('id')->paginate(50);
+            ->with([
+                'asignaciones.lote', 'asignaciones.serie',
+                'eventos.asignaciones.lote', 'eventos.asignaciones.serie',
+                'almacen', 'detallePedido',
+            ])->orderBy('id')->paginate(50);
         $rows->getCollection()->transform(function ($reserva) use ($porLineaAlmacen) {
             $disponibilidad = $porLineaAlmacen->get($reserva->pedido_venta_detalle_id.':'.$reserva->almacen_id);
             $reserva->setAttribute('almacen_nombre', $reserva->almacen?->nombre);
@@ -42,8 +46,18 @@ class InventarioReservaController extends Controller
             'almacen_id' => ['required', 'integer', 'min:1'],
             'cantidad' => ['required', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'],
             'clave_idempotencia' => ['required', 'string', 'max:100'],
+            'seleccion_manual' => ['sometimes', 'boolean'],
+            'motivo_seleccion' => ['required_if:seleccion_manual,true', 'nullable', 'string', 'min:3', 'max:500'],
+            'lotes' => ['sometimes', 'array', 'max:100'],
+            'lotes.*.lote_id' => ['required_with:lotes', 'integer', 'min:1'],
+            'lotes.*.cantidad' => ['required_with:lotes', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'],
+            'lotes.*.series' => ['sometimes', 'array', 'max:10000'],
+            'lotes.*.series.*.serie_id' => ['required_with:lotes.*.series', 'integer', 'min:1'],
+            'series' => ['sometimes', 'array', 'max:10000'],
+            'series.*.serie_id' => ['required_with:series', 'integer', 'min:1'],
         ]);
         $result = $this->reservas->reservar($this->empresa($request), $this->usuario($request), (int) $pedido, (int) $detalle, $datos);
+        $result['reserva']->load(['asignaciones.lote', 'asignaciones.serie', 'eventos.asignaciones.lote', 'eventos.asignaciones.serie']);
 
         return response()->json(['reserva' => $result['reserva'], 'repetida' => $result['repetida']], $result['repetida'] ? 200 : 201);
     }
@@ -58,6 +72,7 @@ class InventarioReservaController extends Controller
             'clave_idempotencia' => ['required', 'string', 'max:100'],
         ]);
         $result = $this->reservas->liberar($this->empresa($request), $this->usuario($request), (int) $pedido, (int) $reserva, $datos);
+        $result['reserva']->load(['asignaciones.lote', 'asignaciones.serie', 'eventos.asignaciones.lote', 'eventos.asignaciones.serie']);
 
         return response()->json(['reserva' => $result['reserva'], 'repetida' => $result['repetida']]);
     }

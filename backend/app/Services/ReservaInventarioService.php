@@ -14,11 +14,27 @@ class ReservaInventarioService
 {
     private const ESTADOS_ACTIVOS = ['activa', 'parcial'];
 
+    public function __construct(private readonly AsignacionReservaInventarioService $asignaciones) {}
+
     /** @param array{almacen_id:int,cantidad:string,clave_idempotencia:string} $datos */
     public function reservar(Empresa $empresa, User $usuario, int $pedidoId, int $detalleId, array $datos): array
     {
         $cantidad = $this->cantidad($datos['cantidad']);
-        $hash = $this->hash([$pedidoId, $detalleId, (int) $datos['almacen_id'], (string) $cantidad]);
+        $datosHash = [
+            $pedidoId,
+            $detalleId,
+            (int) $datos['almacen_id'],
+            (string) $cantidad,
+        ];
+        if ((bool) ($datos['seleccion_manual'] ?? false)) {
+            $datosHash[] = [
+                true,
+                trim((string) ($datos['motivo_seleccion'] ?? '')),
+                $datos['lotes'] ?? [],
+                $datos['series'] ?? [],
+            ];
+        }
+        $hash = $this->hash($datosHash);
 
         return DB::transaction(function () use ($empresa, $usuario, $pedidoId, $detalleId, $datos, $cantidad, $hash): array {
             $bloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
@@ -41,9 +57,6 @@ class ReservaInventarioService
             abort_unless($detalle->tipo_producto === 'producto', 422, 'No se reservan servicios.');
             $producto = $bloqueada->productos()->whereKey($detalle->producto_id)->where('activo', true)->firstOrFail();
             abort_unless($producto->controla_existencias, 422, 'El artículo no controla existencias.');
-            if ($producto->controla_lotes || $producto->controla_series || $producto->controla_vencimientos) {
-                abort(409, 'La reserva de productos con trazabilidad requiere asignación física de lote o serie y todavía no está habilitada.');
-            }
             $almacen = $bloqueada->almacenes()->whereKey($datos['almacen_id'])->where('activo', true)->firstOrFail();
             if (! $cantidad->isGreaterThan('0')) {
                 throw ValidationException::withMessages(['cantidad' => 'La cantidad reservada debe ser mayor que cero.']);
@@ -65,6 +78,10 @@ class ReservaInventarioService
                 abort(409, 'No hay existencias disponibles suficientes para reservar.');
             }
 
+            $asignacionesPreparadas = $producto->controla_lotes || $producto->controla_series || $producto->controla_vencimientos
+                ? $this->asignaciones->prepararReserva($bloqueada, $usuario, $producto, $almacen, $cantidad, $datos)
+                : ['lotes' => [], 'series' => []];
+
             $id = DB::table('inventario_reservas')->insertGetId([
                 'empresa_id' => $bloqueada->getKey(), 'pedido_venta_id' => $pedido->getKey(),
                 'pedido_venta_detalle_id' => $detalle->getKey(), 'almacen_id' => $almacen->getKey(),
@@ -74,7 +91,8 @@ class ReservaInventarioService
                 'clave_idempotencia' => $datos['clave_idempotencia'], 'hash_solicitud' => $hash,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $this->evento($bloqueada, $usuario, $id, null, 'creada', $cantidad, $datos['clave_idempotencia'], $hash, 'Reserva explícita de pedido.');
+            $filasAsignacion = $this->guardarAsignaciones($bloqueada, $id, (int) $producto->getKey(), (int) $almacen->getKey(), $asignacionesPreparadas);
+            $this->evento($bloqueada, $usuario, $id, null, 'creada', $cantidad, $datos['clave_idempotencia'], $hash, 'Reserva explícita de pedido.', $filasAsignacion);
 
             return [
                 'reserva' => InventarioReserva::query()->where('empresa_id', $bloqueada->getKey())->whereKey($id)->firstOrFail(),
@@ -118,7 +136,8 @@ class ReservaInventarioService
             if ($cantidad->isGreaterThan($restante)) {
                 abort(409, 'La cantidad liberada supera el saldo activo de la reserva.');
             }
-            $this->evento($bloqueada, $usuario, $reservaId, null, 'liberada', $cantidad, $datos['clave_idempotencia'], $hash, trim($datos['motivo']));
+            $eventoId = $this->evento($bloqueada, $usuario, $reservaId, null, 'liberada', $cantidad, $datos['clave_idempotencia'], $hash, trim($datos['motivo']));
+            $this->liberarAsignaciones($bloqueada, $reservaId, $cantidad, $eventoId);
             $liberada = $this->cantidad((string) $reserva->cantidad_liberada)->plus($cantidad);
             $restantePosterior = $this->cantidad((string) $reserva->cantidad_reservada)
                 ->minus($this->cantidad((string) $reserva->cantidad_consumida))
@@ -189,6 +208,92 @@ class ReservaInventarioService
         }
     }
 
+    /** @return array<string,mixed> */
+    public function prepararSalidaTrazable(
+        Empresa $empresa,
+        User $usuario,
+        int $almacenId,
+        int $productoId,
+        BigDecimal $cantidad,
+        ?array $pedido,
+        array $datosTrazabilidad,
+    ): array {
+        $producto = $empresa->productos()->whereKey($productoId)->firstOrFail();
+        $almacen = $empresa->almacenes()->whereKey($almacenId)->firstOrFail();
+
+        return $this->asignaciones->prepararSalida($empresa, $usuario, $producto, $almacen, $cantidad, $pedido, $datosTrazabilidad);
+    }
+
+    /** @return array<string,mixed> */
+    public function validarSalidaTrazableAsignada(
+        Empresa $empresa,
+        int $almacenId,
+        int $productoId,
+        BigDecimal $cantidad,
+        array $datosTrazabilidad,
+    ): array {
+        $producto = $empresa->productos()->whereKey($productoId)->firstOrFail();
+        $almacen = $empresa->almacenes()->withTrashed()->whereKey($almacenId)->firstOrFail();
+
+        return $this->asignaciones->validarSalidaAsignada($empresa, $producto, $almacen, $cantidad, $datosTrazabilidad);
+    }
+
+    public function cantidadDisponibleTrazable(Empresa $empresa, int $productoId, int $almacenId): BigDecimal
+    {
+        $producto = $empresa->productos()->whereKey($productoId)->firstOrFail();
+        $almacen = $empresa->almacenes()->whereKey($almacenId)->firstOrFail();
+
+        return $this->asignaciones->cantidadDisponible($empresa, $producto, $almacen);
+    }
+
+    /** Confirma el consumo exacto después de que el kardex y la trazabilidad física se registraron. */
+    public function confirmarSalidaTrazable(Empresa $empresa, User $usuario, int $operacionId, array $plan): void
+    {
+        $porReserva = collect($plan['consumos'] ?? [])->groupBy('reserva_id');
+        foreach ($porReserva as $reservaId => $consumos) {
+            $reserva = DB::table('inventario_reservas')->where('empresa_id', $empresa->getKey())
+                ->where('id', $reservaId)->lockForUpdate()->first();
+            abort_unless($reserva !== null, 409, 'La reserva vinculada dejó de existir durante el despacho.');
+            $cantidad = BigDecimal::zero();
+            foreach ($consumos as $consumo) {
+                $cantidad = $cantidad->plus($this->cantidad((string) $consumo['cantidad']));
+            }
+            $key = 'consumir:'.$reservaId.':'.$operacionId;
+            $detalleHash = $consumos->map(fn (array $fila): array => [(int) $fila['asignacion_id'], (string) $fila['cantidad']])->values()->all();
+            $hash = $this->hash([$reservaId, $operacionId, $detalleHash]);
+            $existente = DB::table('inventario_reserva_eventos')->where('empresa_id', $empresa->getKey())
+                ->where('clave_idempotencia', $key)->lockForUpdate()->first();
+            abort_if($existente !== null, 409, 'El despacho ya consumió las asignaciones de esta reserva.');
+            $filas = [];
+            foreach ($consumos as $consumo) {
+                $asignacion = DB::table('inventario_reserva_asignaciones')->where('empresa_id', $empresa->getKey())
+                    ->where('reserva_id', $reservaId)->where('id', $consumo['asignacion_id'])->lockForUpdate()->first();
+                abort_unless($asignacion !== null, 409, 'La asignación física reservada cambió durante el despacho.');
+                $restante = $this->restante($asignacion);
+                $tomar = $this->cantidad((string) $consumo['cantidad']);
+                abort_if(! $tomar->isGreaterThan('0') || $tomar->isGreaterThan($restante), 409, 'La cantidad reservada ya no está disponible para este despacho.');
+                $filas[] = ['fila' => $asignacion, 'cantidad' => $tomar];
+            }
+            $eventoId = $this->evento($empresa, $usuario, (int) $reservaId, $operacionId, 'consumida', $cantidad, $key, $hash, null);
+            foreach ($filas as $detalle) {
+                $asignacion = $detalle['fila'];
+                $tomar = $detalle['cantidad'];
+                DB::table('inventario_reserva_asignaciones')->where('empresa_id', $empresa->getKey())->where('id', $asignacion->id)->update([
+                    'cantidad_consumida' => (string) $this->cantidad((string) $asignacion->cantidad_consumida)->plus($tomar),
+                    'updated_at' => now(),
+                ]);
+                $this->detalleEventoAsignacion($empresa, $eventoId, $asignacion, $tomar);
+            }
+            $consumida = $this->cantidad((string) $reserva->cantidad_consumida)->plus($cantidad);
+            $restante = $this->cantidad((string) $reserva->cantidad_reservada)->minus($consumida)->minus($this->cantidad((string) $reserva->cantidad_liberada));
+            DB::table('inventario_reservas')->where('empresa_id', $empresa->getKey())->where('id', $reservaId)->update([
+                'cantidad_consumida' => (string) $consumida,
+                'estado' => $restante->isGreaterThan('0') ? 'parcial' : ($this->cantidad((string) $reserva->cantidad_liberada)->isGreaterThan('0') ? 'liberada' : 'consumida'),
+                'updated_at' => now(),
+            ]);
+        }
+    }
+
     public function liberarPendientesPedido(Empresa $empresa, User $usuario, int $pedidoId, string $motivo): void
     {
         $rows = DB::table('inventario_reservas')->where('empresa_id', $empresa->getKey())->where('pedido_venta_id', $pedidoId)
@@ -200,7 +305,8 @@ class ReservaInventarioService
             }
             $key = 'auto-liberar:'.$pedidoId.':'.$reserva->id;
             $hash = $this->hash([$reserva->id, (string) $restante, $motivo]);
-            $this->evento($empresa, $usuario, (int) $reserva->id, null, 'liberada', $restante, $key, $hash, $motivo);
+            $eventoId = $this->evento($empresa, $usuario, (int) $reserva->id, null, 'liberada', $restante, $key, $hash, $motivo);
+            $this->liberarAsignaciones($empresa, (int) $reserva->id, $restante, $eventoId);
             DB::table('inventario_reservas')->where('empresa_id', $empresa->getKey())->where('id', $reserva->id)->update([
                 'cantidad_liberada' => (string) $this->cantidad((string) $reserva->cantidad_liberada)->plus($restante),
                 'estado' => 'liberada', 'updated_at' => now(),
@@ -255,7 +361,8 @@ class ReservaInventarioService
             $motivo = 'Ajuste automático del saldo reservado al despacho parcial del pedido.';
             $clave = 'despacho-ajuste:'.$operacionId.':'.$reserva->id;
             $hash = $this->hash([$pedidoId, $detalleId, $operacionId, $reserva->id, (string) $liberar, $motivo]);
-            $this->evento($empresa, $usuario, (int) $reserva->id, $operacionId, 'liberada', $liberar, $clave, $hash, $motivo);
+            $eventoId = $this->evento($empresa, $usuario, (int) $reserva->id, $operacionId, 'liberada', $liberar, $clave, $hash, $motivo);
+            $this->liberarAsignaciones($empresa, (int) $reserva->id, $liberar, $eventoId);
 
             $liberada = $this->cantidad((string) $reserva->cantidad_liberada)->plus($liberar);
             $restantePosterior = $this->cantidad((string) $reserva->cantidad_reservada)
@@ -315,10 +422,13 @@ class ReservaInventarioService
                     ->value('cantidad') ?? '0'));
                 $reservado = $this->sumarReservas((int) $empresa->getKey(), (int) $almacen->id, (int) $detalle->producto_id);
                 $disponible = $fisico->minus($reservado);
+                $producto = $detalle->producto;
+                if ($producto->controla_lotes || $producto->controla_series || $producto->controla_vencimientos) {
+                    $disponible = $this->cantidadDisponibleTrazable($empresa, (int) $producto->getKey(), (int) $almacen->id);
+                }
                 if ($disponible->isLessThan('0')) {
                     $disponible = BigDecimal::zero();
                 }
-                $producto = $detalle->producto;
 
                 $salidas[] = [
                     'detalle_id' => (int) $detalle->getKey(),
@@ -328,10 +438,7 @@ class ReservaInventarioService
                     'cantidad_fisica' => (string) $fisico,
                     'cantidad_reservada' => (string) $reservado,
                     'cantidad_disponible' => (string) $disponible,
-                    'reservable' => (bool) $producto->controla_existencias
-                        && ! $producto->controla_lotes
-                        && ! $producto->controla_series
-                        && ! $producto->controla_vencimientos,
+                    'reservable' => (bool) $producto->controla_existencias,
                 ];
             }
         }
@@ -339,12 +446,114 @@ class ReservaInventarioService
         return $salidas;
     }
 
-    private function evento(Empresa $empresa, User $usuario, int $reservaId, ?int $operacionId, string $tipo, BigDecimal $cantidad, string $key, string $hash, ?string $motivo): void
-    {
-        DB::table('inventario_reserva_eventos')->insert([
+    private function evento(
+        Empresa $empresa,
+        User $usuario,
+        int $reservaId,
+        ?int $operacionId,
+        string $tipo,
+        BigDecimal $cantidad,
+        string $key,
+        string $hash,
+        ?string $motivo,
+        array $asignaciones = [],
+    ): int {
+        $id = DB::table('inventario_reserva_eventos')->insertGetId([
             'empresa_id' => $empresa->getKey(), 'reserva_id' => $reservaId, 'operacion_inventario_id' => $operacionId,
             'usuario_id' => $usuario->getKey(), 'tipo' => $tipo, 'cantidad' => (string) $cantidad,
             'clave_idempotencia' => $key, 'hash_solicitud' => $hash, 'motivo' => $motivo, 'created_at' => now(),
+        ]);
+
+        foreach ($asignaciones as $asignacion) {
+            $this->detalleEventoAsignacion($empresa, $id, $asignacion, $this->cantidad((string) $asignacion->cantidad_reservada));
+        }
+
+        return $id;
+    }
+
+    private function guardarAsignaciones(Empresa $empresa, int $reservaId, int $productoId, int $almacenId, array $seleccion): array
+    {
+        $filas = [];
+        foreach ($seleccion['lotes'] ?? [] as $lote) {
+            if (($lote['series'] ?? []) !== []) {
+                foreach ($lote['series'] as $serie) {
+                    $filas[] = [
+                        'lote_id' => (int) $lote['lote_id'], 'serie_id' => (int) $serie['serie_id'],
+                        'cantidad' => '1.000000', 'seleccion_manual' => (bool) ($lote['seleccion_manual'] ?? $serie['seleccion_manual'] ?? false),
+                        'seleccionado_por' => $lote['seleccionado_por'] ?? $serie['seleccionado_por'] ?? null,
+                        'motivo_seleccion' => $lote['motivo_seleccion'] ?? $serie['motivo_seleccion'] ?? null,
+                    ];
+                }
+            } else {
+                $filas[] = [
+                    'lote_id' => (int) $lote['lote_id'], 'serie_id' => null, 'cantidad' => (string) $lote['cantidad'],
+                    'seleccion_manual' => (bool) ($lote['seleccion_manual'] ?? false),
+                    'seleccionado_por' => $lote['seleccionado_por'] ?? null, 'motivo_seleccion' => $lote['motivo_seleccion'] ?? null,
+                ];
+            }
+        }
+        foreach ($seleccion['series'] ?? [] as $serie) {
+            $filas[] = [
+                'lote_id' => null, 'serie_id' => (int) $serie['serie_id'], 'cantidad' => '1.000000',
+                'seleccion_manual' => (bool) ($serie['seleccion_manual'] ?? false),
+                'seleccionado_por' => $serie['seleccionado_por'] ?? null, 'motivo_seleccion' => $serie['motivo_seleccion'] ?? null,
+            ];
+        }
+        $guardadas = [];
+        foreach ($filas as $fila) {
+            $cantidad = $fila['cantidad'];
+            unset($fila['cantidad']);
+            $id = DB::table('inventario_reserva_asignaciones')->insertGetId([
+                'empresa_id' => $empresa->getKey(), 'reserva_id' => $reservaId, 'producto_id' => $productoId,
+                'almacen_id' => $almacenId, ...$fila, 'cantidad_reservada' => $cantidad,
+                'cantidad_consumida' => '0.000000', 'cantidad_liberada' => '0.000000',
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $guardadas[] = (object) ['id' => $id, 'producto_id' => $productoId, ...$fila, 'cantidad_reservada' => $cantidad];
+        }
+
+        return $guardadas;
+    }
+
+    private function liberarAsignaciones(Empresa $empresa, int $reservaId, BigDecimal $cantidad, int $eventoId): void
+    {
+        $filas = DB::table('inventario_reserva_asignaciones')->where('empresa_id', $empresa->getKey())
+            ->where('reserva_id', $reservaId)->orderByDesc('id')->lockForUpdate()->get();
+        if ($filas->isEmpty()) {
+            return;
+        }
+        $haySeries = $filas->contains(fn (object $fila): bool => $fila->serie_id !== null && $this->restante($fila)->isGreaterThan('0'));
+        if ($haySeries && ! $cantidad->toScale(0, RoundingMode::Down)->isEqualTo($cantidad)) {
+            throw ValidationException::withMessages(['cantidad' => 'Las reservas serializadas solo se liberan en unidades enteras.']);
+        }
+        $pendiente = $cantidad;
+        foreach ($filas as $fila) {
+            if (! $pendiente->isGreaterThan('0')) {
+                break;
+            }
+            $restante = $this->restante($fila);
+            if (! $restante->isGreaterThan('0')) {
+                continue;
+            }
+            $tomar = $fila->serie_id !== null
+                ? BigDecimal::one()
+                : ($restante->isLessThan($pendiente) ? $restante : $pendiente);
+            abort_if($tomar->isGreaterThan($pendiente) || $tomar->isGreaterThan($restante), 409, 'La asignación física no coincide con el saldo liberable de la reserva.');
+            DB::table('inventario_reserva_asignaciones')->where('empresa_id', $empresa->getKey())->where('id', $fila->id)->update([
+                'cantidad_liberada' => (string) $this->cantidad((string) $fila->cantidad_liberada)->plus($tomar), 'updated_at' => now(),
+            ]);
+            $this->detalleEventoAsignacion($empresa, $eventoId, $fila, $tomar);
+            $pendiente = $pendiente->minus($tomar);
+        }
+        abort_if($pendiente->isGreaterThan('0'), 409, 'La reserva no conserva identidades físicas suficientes para liberar la cantidad solicitada.');
+    }
+
+    private function detalleEventoAsignacion(Empresa $empresa, int $eventoId, object $asignacion, BigDecimal $cantidad): void
+    {
+        DB::table('inventario_reserva_evento_asignaciones')->insert([
+            'empresa_id' => $empresa->getKey(), 'evento_id' => $eventoId, 'asignacion_id' => $asignacion->id,
+            'producto_id' => $asignacion->producto_id, 'lote_id' => $asignacion->lote_id, 'serie_id' => $asignacion->serie_id,
+            'cantidad' => (string) $cantidad, 'created_at' => now(),
         ]);
     }
 

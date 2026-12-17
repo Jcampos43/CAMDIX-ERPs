@@ -16,6 +16,7 @@ use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use LogicException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -180,11 +181,12 @@ class InventarioApiTest extends TestCase
             'series' => ['SERIE-001', 'SERIE-002'],
         ])->assertCreated();
 
-        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+        $transferencia = $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
             'almacen_origen_id' => $origen->id,
             'almacen_destino_id' => $destino->id,
             'producto_id' => $producto->id,
             'cantidad' => '1',
+            'clave_idempotencia' => '20f09d42-7fd4-4c4e-8ee9-24f60eea2e85',
         ])->assertCreated();
 
         $series = InventarioSerie::query()->where('empresa_id', $empresa->id)->orderBy('numero_serie')->get();
@@ -196,6 +198,84 @@ class InventarioApiTest extends TestCase
         $this->assertSame(4, DB::table('movimiento_inventario_series')->where('empresa_id', $empresa->id)->count());
         $this->assertSame('1.000000', (string) $empresa->existenciasAlmacen()->where('almacen_id', $origen->id)->where('producto_id', $producto->id)->value('cantidad'));
         $this->assertSame('1.000000', (string) $empresa->existenciasAlmacen()->where('almacen_id', $destino->id)->where('producto_id', $producto->id)->value('cantidad'));
+
+        $movimientosTransferencia = collect($transferencia->json('operacion.movimientos'));
+        $movimientoSalida = $movimientosTransferencia->firstWhere('tipo', 'transferencia_salida');
+        $movimientoEntrada = $movimientosTransferencia->firstWhere('tipo', 'transferencia_entrada');
+        $this->assertNotNull($movimientoSalida);
+        $this->assertNotNull($movimientoEntrada);
+        $this->assertSame((int) $movimientoSalida['id'], (int) DB::table('movimiento_inventario_series')
+            ->where('empresa_id', $empresa->id)
+            ->where('movimiento_id', $movimientoEntrada['id'])
+            ->where('serie_id', $series[0]->id)
+            ->value('movimiento_origen_id'));
+    }
+
+    public function test_transferencia_conserva_lote_y_serie_y_enlaza_el_movimiento_original(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$origen, $producto] = $this->prepararArticulo($empresa, 'LOTE-SERIE-ORIGEN');
+        $destino = $this->crearAlmacen($empresa, 'LOTE-SERIE-DESTINO');
+        $producto->forceFill([
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+            'controla_series' => true,
+        ])->save();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '2',
+            'costo_unitario' => '14.50',
+            'lotes' => [[
+                'codigo_lote' => 'LOTE-TRASLADO-01',
+                'cantidad' => '2',
+                'fecha_vencimiento' => '2099-12-31',
+                'series' => ['SER-TRASLADO-01', 'SER-TRASLADO-02'],
+            ]],
+        ])->assertCreated();
+
+        $respuesta = $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'clave_idempotencia' => '85997393-633d-4a2e-bf1a-143ac2b282f1',
+        ])->assertCreated();
+
+        $salida = collect($respuesta->json('operacion.movimientos'))->firstWhere('tipo', 'transferencia_salida');
+        $entrada = collect($respuesta->json('operacion.movimientos'))->firstWhere('tipo', 'transferencia_entrada');
+        $loteId = DB::table('inventario_lotes')->where('empresa_id', $empresa->id)->where('codigo_lote', 'LOTE-TRASLADO-01')->value('id');
+        $serieId = DB::table('inventario_series')->where('empresa_id', $empresa->id)->where('numero_serie', 'SER-TRASLADO-01')->value('id');
+
+        $this->assertNotNull($salida);
+        $this->assertNotNull($entrada);
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id,
+            'movimiento_id' => $entrada['id'],
+            'movimiento_origen_id' => $salida['id'],
+            'lote_id' => $loteId,
+            'sentido' => 'entrada',
+        ]);
+        $this->assertDatabaseHas('movimiento_inventario_series', [
+            'empresa_id' => $empresa->id,
+            'movimiento_id' => $entrada['id'],
+            'movimiento_origen_id' => $salida['id'],
+            'serie_id' => $serieId,
+            'sentido' => 'entrada',
+        ]);
+        $this->assertDatabaseHas('inventario_lotes_saldos', [
+            'empresa_id' => $empresa->id,
+            'almacen_id' => $destino->id,
+            'lote_id' => $loteId,
+            'cantidad' => '1.000000',
+        ]);
+        $this->assertDatabaseHas('inventario_series', [
+            'empresa_id' => $empresa->id,
+            'id' => $serieId,
+            'almacen_id' => $destino->id,
+            'estado' => InventarioSerie::ESTADO_DISPONIBLE,
+        ]);
     }
 
     public function test_exportacion_kardex_entrega_historial_completo_y_neutraliza_texto_de_formula(): void
@@ -277,6 +357,7 @@ class InventarioApiTest extends TestCase
             'almacen_destino_id' => $destino->id,
             'producto_id' => $producto->id,
             'cantidad' => '3',
+            'clave_idempotencia' => 'ddf56c77-a65c-4fd2-8ff2-a0f32fd7ec29',
             'referencia' => 'TRASLADO-01',
         ])->assertCreated()
             ->assertJsonCount(2, 'operacion.movimientos')
@@ -302,10 +383,124 @@ class InventarioApiTest extends TestCase
             'almacen_destino_id' => $destino->id,
             'producto_id' => $producto->id,
             'cantidad' => '99',
+            'clave_idempotencia' => 'e0254176-a154-42ea-9a58-8ee627544c32',
         ])->assertStatus(409);
 
         $this->assertDatabaseCount('operaciones_inventario', 2);
         $this->assertDatabaseCount('movimientos_inventario', 3);
+    }
+
+    public function test_transferencia_reintentada_reutiliza_operacion_y_conflicto_no_duplica_movimientos(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$origen, $producto] = $this->prepararArticulo($empresa, 'TRASLADO-IDEMPOTENTE');
+        $destino = $this->crearAlmacen($empresa, 'TRASLADO-IDEMPOTENTE-DESTINO');
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '4',
+            'costo_unitario' => '3',
+        ])->assertCreated();
+
+        $solicitud = [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '2.000000',
+            'clave_idempotencia' => 'db6c0c68-4239-41cc-ad23-c17253549d91',
+        ];
+        $primera = $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', $solicitud)->assertCreated();
+        $segunda = $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', $solicitud)
+            ->assertOk()->assertJsonPath('repetida', true);
+        $this->assertSame($primera->json('operacion.id'), $segunda->json('operacion.id'));
+
+        $conflicto = $solicitud;
+        $conflicto['cantidad'] = '1';
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', $conflicto)->assertStatus(409);
+
+        $this->assertSame(2, DB::table('operaciones_inventario')->where('empresa_id', $empresa->id)->count());
+        $this->assertSame(3, DB::table('movimientos_inventario')->where('empresa_id', $empresa->id)->count());
+        $this->assertSame(1, DB::table('operaciones_inventario_idempotencias')
+            ->where('empresa_id', $empresa->id)
+            ->where('clave_idempotencia', $solicitud['clave_idempotencia'])
+            ->count());
+    }
+
+    public function test_fallo_de_transferencia_no_consume_la_clave_de_idempotencia(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$origen, $producto] = $this->prepararArticulo($empresa, 'TRASLADO-ROLLBACK');
+        $destino = $this->crearAlmacen($empresa, 'TRASLADO-ROLLBACK-DESTINO');
+        $solicitud = [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'clave_idempotencia' => 'ec8e3eb9-5516-41bb-aa65-dc7741551168',
+        ];
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', $solicitud)->assertStatus(409);
+        $this->assertDatabaseMissing('operaciones_inventario_idempotencias', [
+            'empresa_id' => $empresa->id,
+            'clave_idempotencia' => $solicitud['clave_idempotencia'],
+        ]);
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '3',
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', $solicitud)->assertCreated();
+    }
+
+    public function test_historial_de_transferencias_se_aisla_por_empresa_y_filtra_sin_exponer_claves(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [$usuarioB, $empresaB] = $this->prepararAdministrador();
+        $tokenB = $this->crearToken($usuarioB, $empresaB, 'admin-b');
+
+        $registrarTraslado = function (Empresa $empresa, string $token, string $codigo, string $referencia): int {
+            [$origen, $producto] = $this->prepararArticulo($empresa, $codigo.'-ORIGEN');
+            $destino = $this->crearAlmacen($empresa, $codigo.'-DESTINO');
+
+            $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+                'almacen_id' => $origen->id,
+                'producto_id' => $producto->id,
+                'cantidad' => '5',
+                'costo_unitario' => '2',
+            ])->assertCreated();
+
+            return $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+                'almacen_origen_id' => $origen->id,
+                'almacen_destino_id' => $destino->id,
+                'producto_id' => $producto->id,
+                'cantidad' => '2',
+                'clave_idempotencia' => (string) Str::uuid(),
+                'referencia' => $referencia,
+            ])->assertCreated()->json('operacion.id');
+        };
+
+        $idA = $registrarTraslado($empresaA, $tokenA, 'HIST-A', 'TRASLADO-A');
+        $idB = $registrarTraslado($empresaB, $tokenB, 'HIST-B', 'TRASLADO-B');
+
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias?buscar=TRASLADO-A')
+            ->assertOk()
+            ->assertJsonCount(1, 'transferencias.data')
+            ->assertJsonPath('transferencias.data.0.id', $idA)
+            ->assertJsonPath('transferencias.data.0.movimientos.0.producto.codigo', 'PROD-HIST-A-ORIGEN')
+            ->assertJsonMissing(['id' => $idB])
+            ->assertJsonMissingPath('transferencias.data.0.clave_idempotencia');
+
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias/'.$idB)->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias/'.$idA)->assertOk()
+            ->assertJsonPath('transferencia.id', $idA)
+            ->assertJsonMissingPath('transferencia.clave_idempotencia');
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias?empresa_id='.$empresaB->id)->assertUnprocessable();
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias/'.$idA.'?empresa_id='.$empresaB->id)->assertUnprocessable();
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/transferencias?almacen_id=999999')->assertOk()
+            ->assertJsonCount(0, 'transferencias.data');
     }
 
     public function test_inventario_acepta_seis_decimales_y_rechaza_siete(): void
@@ -370,6 +565,7 @@ class InventarioApiTest extends TestCase
             'almacen_destino_id' => $almacenB->id,
             'producto_id' => $productoA->id,
             'cantidad' => '1',
+            'clave_idempotencia' => '936354d0-e7ce-43fc-bbb0-4984b8f752a2',
         ])->assertUnprocessable()->assertJsonValidationErrors(['almacen_destino_id']);
         $this->solicitudConToken($tokenA)->postJson('/api/inventario/entradas', [
             'almacen_id' => $almacenA->id,

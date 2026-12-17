@@ -396,9 +396,10 @@ class InventarioService
     /**
      * Registra ambos lados del traslado dentro de una Ãºnica operaciÃ³n/transacciÃ³n.
      *
-     * @param  array{almacen_origen_id: int, almacen_destino_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
+     * @param  array{almacen_origen_id: int, almacen_destino_id: int, producto_id: int, cantidad: string, clave_idempotencia: string, referencia?: ?string, observacion?: ?string}  $datos
+     * @return array{operacion: OperacionInventario, repetida: bool}
      */
-    public function transferir(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    public function transferir(Empresa $empresa, User $usuario, array $datos): array
     {
         if ((int) $datos['almacen_origen_id'] === (int) $datos['almacen_destino_id']) {
             throw ValidationException::withMessages([
@@ -406,7 +407,33 @@ class InventarioService
             ]);
         }
 
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+        $claveIdempotencia = trim($datos['clave_idempotencia']);
+        $cantidad = $this->cantidad($datos['cantidad']);
+        $hash = hash('sha256', json_encode([
+            'tipo' => 'transferencia',
+            'almacen_origen_id' => (int) $datos['almacen_origen_id'],
+            'almacen_destino_id' => (int) $datos['almacen_destino_id'],
+            'producto_id' => (int) $datos['producto_id'],
+            'cantidad' => (string) $cantidad,
+            'referencia' => isset($datos['referencia']) ? trim((string) $datos['referencia']) : null,
+            'observacion' => isset($datos['observacion']) ? trim((string) $datos['observacion']) : null,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos, $claveIdempotencia, $cantidad, $hash): array {
+            $existente = DB::table('operaciones_inventario_idempotencias')
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->lockForUpdate()
+                ->first();
+            if ($existente !== null) {
+                abort_unless(hash_equals((string) $existente->hash_solicitud, $hash), 409, 'La clave de idempotencia ya se utilizó con otro traslado.');
+
+                return [
+                    'operacion' => $empresaBloqueada->operacionesInventario()->with('movimientos')->whereKey($existente->operacion_inventario_id)->firstOrFail(),
+                    'repetida' => true,
+                ];
+            }
+
             $almacenes = collect([$datos['almacen_origen_id'], $datos['almacen_destino_id']])
                 ->map(fn (int $id): int => (int) $id)
                 ->sort()
@@ -425,7 +452,6 @@ class InventarioService
             $existenciaOrigen = $this->obtenerOCrearExistencia($empresaBloqueada, $origen, $producto);
             $existenciaDestino = $this->obtenerOCrearExistencia($empresaBloqueada, $destino, $producto);
             $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'transferencia', $datos);
-            $cantidad = $this->cantidad($datos['cantidad']);
             $costo = BigDecimal::of($existenciaOrigen->costo_promedio)->toScale(self::ESCALA_COSTO, RoundingMode::HalfUp);
 
             $movimientoSalida = $this->registrarSalidaDeSaldo(
@@ -465,7 +491,16 @@ class InventarioService
                 true,
             );
 
-            return $operacion->load('movimientos');
+            DB::table('operaciones_inventario_idempotencias')->insert([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'operacion_inventario_id' => $operacion->getKey(),
+                'clave_idempotencia' => $claveIdempotencia,
+                'hash_solicitud' => $hash,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return ['operacion' => $operacion->load('movimientos'), 'repetida' => false];
         });
     }
 
@@ -897,16 +932,42 @@ class InventarioService
         $cantidad = $this->cantidad($cantidadTexto);
         $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadAnterior);
-        $this->reservas->validarSalida(
-            $empresa,
-            $usuario,
-            (int) $operacion->getKey(),
-            (int) $almacen->getKey(),
-            (int) $producto->getKey(),
-            $cantidad,
-            $cantidadAnterior,
-            $pedido,
-        );
+        $planReserva = null;
+        if ($producto->controla_lotes || $producto->controla_series || $producto->controla_vencimientos) {
+            $asignacionesInternas = ($datosTrazabilidad['asignaciones_lotes'] ?? []) !== []
+                || ($datosTrazabilidad['asignaciones_series'] ?? []) !== [];
+            $planReserva = $pedido === null && $asignacionesInternas
+                ? $this->reservas->validarSalidaTrazableAsignada(
+                    $empresa,
+                    (int) $almacen->getKey(),
+                    (int) $producto->getKey(),
+                    $cantidad,
+                    $datosTrazabilidad,
+                )
+                : $this->reservas->prepararSalidaTrazable(
+                    $empresa,
+                    $usuario,
+                    (int) $almacen->getKey(),
+                    (int) $producto->getKey(),
+                    $cantidad,
+                    $pedido,
+                    $datosTrazabilidad,
+                );
+            $datosTrazabilidad['asignaciones_lotes'] = $planReserva['trazabilidad']['lotes'];
+            $datosTrazabilidad['asignaciones_series'] = $planReserva['trazabilidad']['series'];
+            unset($datosTrazabilidad['lotes'], $datosTrazabilidad['motivo_seleccion_lote']);
+        } else {
+            $this->reservas->validarSalida(
+                $empresa,
+                $usuario,
+                (int) $operacion->getKey(),
+                (int) $almacen->getKey(),
+                (int) $producto->getKey(),
+                $cantidad,
+                $cantidadAnterior,
+                $pedido,
+            );
+        }
 
         if ($cantidad->isGreaterThan($cantidadAnterior)) {
             abort(409, 'La operaciÃ³n dejarÃ­a existencias negativas; no hay saldo suficiente.');
@@ -948,6 +1009,9 @@ class InventarioService
             $usuario,
             $marcarSeriesFaltantes,
         );
+        if ($planReserva !== null) {
+            $this->reservas->confirmarSalidaTrazable($empresa, $usuario, (int) $operacion->getKey(), $planReserva);
+        }
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
 
         return $movimiento;

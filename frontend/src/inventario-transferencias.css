@@ -1,0 +1,82 @@
+.inventory-transfers-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.inventory-transfer-form-card > header {
+  padding: 1rem 1.15rem 0;
+}
+
+.inventory-transfer-form-card > header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.inventory-transfer-form-card > header p {
+  margin: .35rem 0 0;
+  color: var(--text-muted, #64748b);
+  font-size: .875rem;
+}
+
+.inventory-transfer-form,
+.inventory-transfer-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .85rem;
+  padding: 1rem 1.15rem;
+}
+
+.inventory-transfer-observation {
+  grid-column: span 2;
+}
+
+.inventory-transfer-actions {
+  display: flex;
+  align-items: end;
+  justify-content: flex-end;
+}
+
+.inventory-transfer-filters {
+  grid-template-columns: minmax(14rem, 2fr) repeat(2, minmax(9rem, 1fr)) auto;
+  align-items: end;
+  padding-bottom: .5rem;
+}
+
+.inventory-transfer-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--color-danger, #b42318);
+}
+
+.inventory-transfers-page table details summary {
+  cursor: pointer;
+  color: var(--color-primary, #2458a6);
+}
+
+.inventory-transfers-page table details ul {
+  margin: .4rem 0 0;
+  padding-left: 1.1rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .inventory-transfer-form,
+  .inventory-transfer-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inventory-transfer-filters > button {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 520px) {
+  .inventory-transfer-form,
+  .inventory-transfer-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-transfer-observation {
+    grid-column: auto;
+  }
+}

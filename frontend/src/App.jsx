@@ -20,6 +20,7 @@ const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
 const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
 const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
+const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -101,6 +102,7 @@ const MODULES = [
     ['almacen.nombre', 'Almacén'], ['producto.codigo', 'Código'], ['producto.nombre', 'Producto'], ['cantidad', 'Saldo'], ['costo_promedio', 'Costo promedio'],
   ] },
   { id: 'ajustes_inventario', label: 'Conteos y ajustes', icon: '✓', permission: 'inventario.ver' },
+  { id: 'transferencias_inventario', label: 'Traslados', icon: '⇄', permission: 'inventario.ver' },
   { id: 'niveles_stock', label: 'Niveles de stock', icon: '⇅', permission: 'inventario.ver' },
   { id: 'kardex', label: 'Kardex', icon: '↗', permission: 'inventario.ver' },
   { id: 'trazabilidad_inventario', label: 'Trazabilidad', icon: '▣', permission: 'inventario.ver' },
@@ -188,7 +190,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
@@ -818,6 +820,8 @@ function App() {
               ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'ajustes_inventario'
               ? <InventarioAjustesPage key={`${company.id}-ajustes-inventario`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'transferencias_inventario'
+              ? <InventarioTransferenciasPage key={`${company.id}-transferencias-inventario`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'trazabilidad_inventario'
               ? <InventarioTrazabilidadPage key={`${company.id}-trazabilidad`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
@@ -3144,12 +3148,38 @@ function ReservasPedidoVentaPanel({ pedido, token, permissions }) {
                     <label className="sr-only" htmlFor={`reserva-cantidad-${reserva.id}`}>Cantidad a liberar de la reserva {reserva.id}</label><input id={`reserva-cantidad-${reserva.id}`} aria-label={`Cantidad a liberar de la reserva ${reserva.id}`} inputMode="decimal" value={cantidades[`liberar:${reserva.id}`] ?? ''} onChange={(event) => { restablecerClaveLiberacion(String(reserva.id)); setErrorOperacion(''); setCantidades((current) => ({ ...current, [`liberar:${reserva.id}`]: event.target.value })); }} placeholder="Cantidad" disabled={ocupado !== '' || Boolean(reintento)} />
                     <label className="sr-only" htmlFor={`reserva-motivo-${reserva.id}`}>Motivo de liberación de la reserva {reserva.id}</label><input id={`reserva-motivo-${reserva.id}`} aria-label={`Motivo de liberación de la reserva ${reserva.id}`} value={motivos[reserva.id] ?? ''} onChange={(event) => { restablecerClaveLiberacion(String(reserva.id)); setErrorOperacion(''); setMotivos((current) => ({ ...current, [reserva.id]: event.target.value })); }} maxLength="500" placeholder="Motivo" disabled={ocupado !== '' || Boolean(reintento)} />
                     <button type="submit" className="secondary-button" disabled={ocupado !== '' || Boolean(reintento)}>{ocupado === `liberar:${reserva.id}` ? 'Liberando…' : 'Liberar'}</button>
-                  </form> : '—'}</td>
+                  </form> : '—'}
+                    {(reserva.asignaciones?.length > 0 || reserva.eventos?.some((evento) => evento.asignaciones?.length > 0)) && <details className="reservation-physical-details">
+                      <summary>Ver lotes y series</summary>
+                      {reserva.asignaciones?.length > 0 && <ul aria-label={`Identidades retenidas en la reserva ${reserva.id}`}>
+                        {reserva.asignaciones.map((asignacion) => <li key={asignacion.id}>
+                          {asignacion.lote?.codigo_lote ? `Lote ${asignacion.lote.codigo_lote}` : 'Sin lote'}
+                          {asignacion.lote?.fecha_vencimiento ? ` · vence ${asignacion.lote.fecha_vencimiento}` : ''}
+                          {asignacion.serie?.numero_serie ? ` · serie ${asignacion.serie.numero_serie}` : ''}
+                          {` · reservado ${formatQuantityUnits(quantityUnits(asignacion.cantidad_reservada ?? 0))}`}
+                          {` · consumido ${formatQuantityUnits(quantityUnits(asignacion.cantidad_consumida ?? 0))}`}
+                          {` · liberado ${formatQuantityUnits(quantityUnits(asignacion.cantidad_liberada ?? 0))}`}
+                          {asignacion.seleccion_manual ? ` · selección manual: ${asignacion.motivo_seleccion || 'sin motivo devuelto'}` : ' · asignación automática'}
+                        </li>)}
+                      </ul>}
+                      {reserva.eventos?.length > 0 && <ul aria-label={`Historial físico de la reserva ${reserva.id}`}>
+                        {reserva.eventos.filter((evento) => evento.asignaciones?.length > 0).map((evento) => <li key={`evento-${evento.id}`}>
+                          <strong>{evento.tipo}</strong>{` · ${formatQuantityUnits(quantityUnits(evento.cantidad ?? 0))}`}
+                          <ul>{evento.asignaciones.map((detalle) => <li key={detalle.id}>
+                            {detalle.lote?.codigo_lote ? `Lote ${detalle.lote.codigo_lote}` : 'Sin lote'}
+                            {detalle.lote?.fecha_vencimiento ? ` · vence ${detalle.lote.fecha_vencimiento}` : ''}
+                            {detalle.serie?.numero_serie ? ` · serie ${detalle.serie.numero_serie}` : ''}
+                            {` · ${formatQuantityUnits(quantityUnits(detalle.cantidad ?? 0))}`}
+                          </li>)}</ul>
+                        </li>)}
+                      </ul>}
+                    </details>}
+                  </td>
                 </tr>;
               })}
             </tbody></table></div>
           </div> : <p className="return-empty">No hay reservas registradas para esta línea.</p>}
-          {puedeCrear && permiteGestionar && !requiereTrazabilidad && <form className="return-form reservation-create-form" onSubmit={(event) => crearReserva(event, detalle)}>
+          {puedeCrear && permiteGestionar && <form className="return-form reservation-create-form" onSubmit={(event) => crearReserva(event, detalle)}>
             <div className="form-row">
               <Field label={`Almacén para reservar ${detalle.nombre_producto}`} required><select aria-label={`Almacén para reservar ${detalle.nombre_producto}`} value={almacenElegido} onChange={(event) => { restablecerClaveReserva(String(detalle.id)); setErrorOperacion(''); setAlmacenesElegidos((current) => ({ ...current, [String(detalle.id)]: event.target.value })); }} disabled={cargandoAlmacenes || Boolean(errorAlmacenes) || ocupado !== '' || Boolean(reintento)} required>
                 <option value="">Seleccionar almacén</option>{almacenes.map((almacen) => <option key={almacen.id} value={almacen.id}>{almacen.codigo ? `${almacen.codigo} — ` : ''}{almacen.nombre}</option>)}
@@ -3160,10 +3190,10 @@ function ReservasPedidoVentaPanel({ pedido, token, permissions }) {
             {errorAlmacenes && <div className="notice error" role="alert"><p>No se pudieron consultar los almacenes. {errorAlmacenes}</p><button type="button" className="text-button" onClick={() => { setErrorAlmacenes(''); setCargandoAlmacenes(true); setRevision((current) => current + 1); }} disabled={cargandoAlmacenes}>Reintentar almacenes</button></div>}
             {cargandoAlmacenes && <p className="muted">Consultando almacenes…</p>}
             {!cargandoAlmacenes && !errorAlmacenes && !almacenes.length && <p className="muted">La API no devolvió almacenes activos para esta empresa.</p>}
+            {requiereTrazabilidad && <p className="permission-footnote">La API asigna las identidades físicas automáticamente: FEFO para productos con vencimiento y FIFO para los demás lotes. El despacho consume exactamente esas asignaciones.</p>}
             {almacenElegido && disponible === undefined && !errorCarga && <p className="permission-footnote">La API no entregó disponibilidad para esta línea y almacén; no se permite reservar con cantidades físicas no verificadas.</p>}
             <div className="form-actions"><button type="submit" className="primary-button" disabled={!permiteGestionar || cargandoAlmacenes || Boolean(errorAlmacenes) || ocupado !== '' || !almacenElegido || disponible === undefined}>{ocupado === `crear:${detalle.id}` ? 'Reservando…' : 'Registrar reserva'}</button></div>
           </form>}
-          {puedeCrear && permiteGestionar && requiereTrazabilidad && <p className="permission-footnote">Esta línea requiere trazabilidad de lotes, series o vencimientos. La reserva debe enlazarse con esa trazabilidad antes de habilitarse desde esta pantalla.</p>}
           {!permiteGestionar && <p className="permission-footnote">El estado actual del pedido no admite nuevas reservas ni liberaciones manuales.</p>}
         </article>;
       })}

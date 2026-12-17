@@ -62,18 +62,25 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
     unidad_medida_id: unidad.unidad_medida.id,
     precio_venta: '10.00',
     controla_existencias: true,
+    controla_lotes: true,
+    controla_vencimientos: true,
   }).then((response) => response.json());
   const almacen = await post('/almacenes', {
     codigo: `AL${suffix.replace(/\D/g, '').slice(-12)}`,
     nombre: `Almacén reservas E2E ${suffix}`,
   }).then((response) => response.json());
 
+  const codigoLoteFefo = `LOTE-FEFO-${suffix}`;
   await post('/inventario/saldos-iniciales', {
     almacen_id: almacen.almacen.id,
     producto_id: producto.producto.id,
     cantidad: '10.000000',
     costo_unitario: '4.0000000000',
     referencia: `RESERVAS-E2E-${suffix}`,
+    lotes: [
+      { codigo_lote: codigoLoteFefo, cantidad: '4.000000', fecha_vencimiento: new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10) },
+      { codigo_lote: `LOTE-POSTERIOR-${suffix}`, cantidad: '6.000000', fecha_vencimiento: new Date(Date.now() + 180 * 86_400_000).toISOString().slice(0, 10) },
+    ],
   });
 
   const pedidoRespuesta = await post('/ventas', {
@@ -109,7 +116,29 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
   const reservas = await getJson(`/ventas/${pedido.id}/reservas`);
   expect(reservas.reservas.data).toHaveLength(1);
   expect(reservas.reservas.data[0].cantidad_reservada).toBe('3.000000');
+  expect(reservas.reservas.data[0].asignaciones).toHaveLength(1);
+  expect(reservas.reservas.data[0].asignaciones[0].lote.codigo_lote).toBe(codigoLoteFefo);
   expect(reservas.disponibilidades[0].cantidad_disponible).toBe('7.000000');
+
+  await detalle.getByRole('button', { name: 'Actualizar reservas' }).click();
+  await panel.getByText('Ver lotes y series').click();
+  await expect(panel.getByText(new RegExp(`Lote ${codigoLoteFefo}`))).toBeVisible();
+
+  const despachoRespuesta = await post(`/ventas/${pedido.id}/despachos`, {
+    almacen_id: almacen.almacen.id,
+    fecha: new Date().toISOString().slice(0, 10),
+    numero: `DESP-RESERVA-${suffix}`,
+    detalles: [{ detalle_id: pedido.detalles[0].id, cantidad: '2.000000' }],
+  });
+  expect(despachoRespuesta.status()).toBe(201);
+  const reservasTrasDespacho = await getJson(`/ventas/${pedido.id}/reservas`);
+  expect(reservasTrasDespacho.reservas.data[0].cantidad_consumida).toBe('2.000000');
+  expect(reservasTrasDespacho.reservas.data[0].eventos.some((evento) => (
+    evento.tipo === 'consumida' && evento.asignaciones.some((asignacion) => asignacion.lote.codigo_lote === codigoLoteFefo)
+  ))).toBe(true);
+  await detalle.getByRole('button', { name: 'Actualizar reservas' }).click();
+  await panel.getByText('Ver lotes y series').click();
+  await expect(panel.getByText(/consumido 2/)).toBeVisible();
 
   const salidaExcesiva = await request.post(`${apiBase}/inventario/salidas`, {
     headers,
@@ -124,4 +153,100 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
   expect(salidaExcesiva.status()).toBe(409);
   const existencias = await getJson(`/inventario/existencias?almacen_id=${almacen.almacen.id}&producto_id=${producto.producto.id}`);
   expect(existencias.existencias.data[0].cantidad).toBe('10.000000');
+});
+
+test('traslados: React registra y consulta la operación en Laravel y MariaDB', async ({ page, request }) => {
+  test.skip(!enabled, 'Requiere Laravel conectado a un esquema MariaDB aislado autorizado.');
+  test.setTimeout(180_000);
+
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+  const nombreEmpresa = `Empresa traslado E2E ${suffix}`;
+  const correo = `traslado-e2e-${suffix}@camdix.test`;
+  const contrasena = `Camdix-E2E-${suffix}-Segura`;
+  const digitos = String(Date.now()).slice(-9);
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Inicia sesión/ })).toBeVisible();
+  await page.getByRole('button', { name: /Crea una cuenta/ }).click();
+  await page.getByLabel('Nombre completo').fill(`Operador traslados ${suffix}`);
+  await page.getByLabel('Correo electrónico').fill(correo);
+  await page.locator('input[type="password"]').nth(0).fill(contrasena);
+  await page.locator('input[type="password"]').nth(1).fill(contrasena);
+  await page.getByRole('button', { name: /Crear cuenta/ }).click();
+  await expect(page.getByRole('heading', { name: 'Registra tu empresa' })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Razón social').fill(nombreEmpresa);
+  await page.getByLabel('Nombre comercial').fill(nombreEmpresa);
+  await page.getByLabel('Número de documento').fill(`20${digitos}`);
+  await page.getByRole('button', { name: /Crear empresa/ }).click();
+  await expect(page.locator('.welcome-block strong')).toHaveText(nombreEmpresa, { timeout: 30_000 });
+
+  const token = await page.evaluate(() => sessionStorage.getItem('camdix_token'));
+  expect(token).toBeTruthy();
+  const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  const post = async (path, data) => {
+    const response = await request.post(`${apiBase}${path}`, { headers, data });
+    expect(response.status(), path).toBe(201);
+    return response.json();
+  };
+  const unidad = await post('/unidades-medida', {
+    codigo: `TU${suffix.replace(/\D/g, '').slice(-12)}`,
+    descripcion: 'Unidad de traslado E2E',
+    simbolo: 'und',
+  });
+  const producto = await post('/productos', {
+    codigo: `TP${suffix.replace(/\D/g, '').slice(-12)}`,
+    nombre: `Producto traslado ${suffix}`,
+    tipo: 'producto',
+    unidad_medida_id: unidad.unidad_medida.id,
+    precio_venta: '10.00',
+    controla_existencias: true,
+  });
+  const almacenOrigen = await post('/almacenes', {
+    codigo: `TO${suffix.replace(/\D/g, '').slice(-12)}`,
+    nombre: `Origen traslado ${suffix}`,
+  });
+  const almacenDestino = await post('/almacenes', {
+    codigo: `TD${suffix.replace(/\D/g, '').slice(-12)}`,
+    nombre: `Destino traslado ${suffix}`,
+  });
+  await post('/inventario/saldos-iniciales', {
+    almacen_id: almacenOrigen.almacen.id,
+    producto_id: producto.producto.id,
+    cantidad: '5.000000',
+    costo_unitario: '4.2500000000',
+    referencia: `SALDO-TRASLADO-${suffix}`,
+  });
+
+  let cargaTraslado;
+  page.on('request', (solicitud) => {
+    if (solicitud.url().endsWith('/api/inventario/transferencias') && solicitud.method() === 'POST') {
+      cargaTraslado = solicitud.postDataJSON();
+    }
+  });
+  await page.evaluate(() => { window.location.hash = '#/almacenes/traslados'; });
+  await expect(page.getByRole('heading', { name: 'Traslados entre almacenes', exact: true })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Almacén de origen', { exact: true }).selectOption(String(almacenOrigen.almacen.id));
+  await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacenDestino.almacen.id));
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption(String(producto.producto.id));
+  await page.getByLabel(/Cantidad/).fill('2.000000');
+  await page.getByLabel('Referencia', { exact: true }).fill(`TRASLADO-REAL-${suffix}`);
+  await page.getByRole('button', { name: 'Registrar traslado', exact: true }).click();
+  await expect(page.getByText(`TRASLADO-REAL-${suffix}`, { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(cargaTraslado).toMatchObject({
+    almacen_origen_id: String(almacenOrigen.almacen.id),
+    almacen_destino_id: String(almacenDestino.almacen.id),
+    producto_id: String(producto.producto.id),
+  });
+  expect(cargaTraslado.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(cargaTraslado).not.toHaveProperty('empresa_id');
+
+  const repetida = await request.post(`${apiBase}/inventario/transferencias`, { headers, data: cargaTraslado });
+  expect(repetida.status()).toBe(200);
+  expect((await repetida.json()).repetida).toBe(true);
+  const historial = await request.get(`${apiBase}/inventario/transferencias?buscar=TRASLADO-REAL-${suffix}`, { headers });
+  expect(historial.status()).toBe(200);
+  const listado = await historial.json();
+  expect(listado.transferencias.data).toHaveLength(1);
+  expect(listado.transferencias.data[0].tipo).toBe('transferencia');
+  expect(listado.transferencias.data[0].movimientos).toHaveLength(2);
 });
