@@ -376,14 +376,50 @@ class InventarioController extends Controller
     {
         $this->authorize('inventario.contar');
         $empresa = $this->empresaDelContexto($request);
-        $datos = $request->validate([
+        $reglas = [
             'empresa_id' => ['prohibited'],
+            'asignaciones_lotes' => ['prohibited'],
+            'asignaciones_series' => ['prohibited'],
             'almacen_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa)],
             'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
             'cantidad_contada' => ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:9999999999999999.999999'],
             'costo_unitario' => ['prohibited'],
             'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
-        ]);
+        ];
+        $base = $request->validate($reglas);
+        $producto = $empresa->productos()->whereKey($base['producto_id'])->firstOrFail();
+
+        if ($producto->controla_lotes) {
+            $reglas['lotes'] = ['present', 'array'];
+            $reglas['lotes.*.codigo_lote'] = ['required', 'string', 'max:100', 'distinct'];
+            $reglas['lotes.*.cantidad'] = ['required', 'numeric', 'decimal:0,6', 'min:0', 'max:9999999999999999.999999'];
+            $reglas['lotes.*.fecha_ingreso'] = ['sometimes', 'date_format:Y-m-d'];
+            $reglas['lotes.*.fecha_vencimiento'] = $producto->controla_vencimientos
+                ? ['required', 'date_format:Y-m-d']
+                : ['sometimes', 'nullable', 'date_format:Y-m-d'];
+            foreach (['empresa_id', 'producto_id', 'lote_id'] as $campoInterno) {
+                $reglas['lotes.*.'.$campoInterno] = ['prohibited'];
+            }
+            $reglas['lotes.*.estado_sistema'] = ['prohibited'];
+        } else {
+            $reglas['lotes'] = ['prohibited'];
+        }
+
+        if ($producto->controla_series) {
+            $reglas['series'] = ['present', 'array'];
+            $reglas['series.*.numero_serie'] = ['required', 'string', 'max:120', 'distinct'];
+            $reglas['series.*.codigo_lote'] = $producto->controla_lotes
+                ? ['required', 'string', 'max:100']
+                : ['prohibited'];
+            foreach (['empresa_id', 'producto_id', 'serie_id', 'almacen_id', 'lote_id'] as $campoInterno) {
+                $reglas['series.*.'.$campoInterno] = ['prohibited'];
+            }
+            $reglas['series.*.estado_sistema'] = ['prohibited'];
+        } else {
+            $reglas['series'] = ['prohibited'];
+        }
+
+        $datos = $request->validate($reglas);
         $ajuste = $this->inventario->solicitarAjuste($empresa, $this->usuario($request), $datos);
 
         return response()->json(['message' => 'Conteo registrado y pendiente de aprobación.', 'ajuste' => $ajuste], 201);
@@ -395,7 +431,7 @@ class InventarioController extends Controller
 
         return response()->json([
             'ajuste' => $this->empresaDelContexto($request)->ajustesInventario()
-                ->with(['almacen', 'producto', 'solicitante', 'aprobador', 'rechazador'])
+                ->with(['almacen', 'producto', 'solicitante', 'aprobador', 'rechazador', 'lotesContados', 'seriesContadas', 'operacion.movimientos'])
                 ->whereKey($ajuste)
                 ->firstOrFail(),
         ]);

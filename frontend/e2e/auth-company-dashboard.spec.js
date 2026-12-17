@@ -1403,6 +1403,102 @@ async function iniciarSesionYSeleccionarEmpresa(page) {
   await expect(page.getByRole('heading', { name: /Hola, Jorge/ })).toBeVisible();
 }
 
+async function prepararApiConteos(page, permisos, {
+  producto = { id: 710, codigo: 'SKU-COUNT', nombre: 'Producto conteo', tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_vencimientos: false, controla_series: false },
+  lotes = [],
+  series = [],
+  ajustes = [],
+  fallosLista = 0,
+  fallarCreacion = false,
+  fallarAprobacion = false,
+} = {}) {
+  const api = await interceptarApi(page, permisos);
+  const state = { ajustes: [...ajustes], cuerpos: [], aprobaciones: [], rechazos: [], fallosLista, fallarCreacion, fallarAprobacion, producto, lotes, series, detalle: null };
+  const ajusteDetalle = (cuerpo, id) => ({
+    id, almacen_id: cuerpo?.almacen_id ?? 11, producto_id: cuerpo?.producto_id ?? producto.id,
+    cantidad_sistema: '2.000000', cantidad_contada: cuerpo?.cantidad_contada ?? '0.000000', estado: 'pendiente',
+    observacion: cuerpo?.observacion ?? 'Conteo físico de prueba', created_at: '2026-12-17T10:00:00Z',
+    almacen: { id: cuerpo?.almacen_id ?? 11, codigo: 'ALM-01', nombre: 'Almacén principal' },
+    producto, solicitante: { id: 41, name: 'Jorge Campos' }, lotes_contados: [], series_contadas: [],
+  });
+  const responder = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  await page.route('**/api/inventario/ajustes**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const detalleMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)$/);
+    const aprobarMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)\/aprobar$/);
+    const rechazarMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)\/rechazar$/);
+    if (path === '/api/inventario/ajustes' && request.method() === 'GET') {
+      if (state.fallosLista > 0) {
+        state.fallosLista -= 1;
+        return responder(route, 503, { message: 'Conteos temporalmente no disponibles.' });
+      }
+      const estado = url.searchParams.get('estado');
+      const pageSize = 25;
+      const filas = state.ajustes.filter((ajuste) => !estado || ajuste.estado === estado);
+      return responder(route, 200, { ajustes: { data: filas, current_page: Number(url.searchParams.get('page') || 1), last_page: 1, per_page: pageSize, total: filas.length } });
+    }
+    if (path === '/api/inventario/ajustes' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      state.cuerpos.push(body);
+      if (state.fallarCreacion) {
+        state.fallarCreacion = false;
+        return responder(route, 422, { message: 'Revisa las cantidades y la trazabilidad del conteo.' });
+      }
+      const ajuste = ajusteDetalle(body, 910 + state.cuerpos.length);
+      ajuste.lotes_contados = (body.lotes ?? []).map((fila, index) => ({ id: 930 + index, codigo_lote: fila.codigo_lote, cantidad_sistema: '0.000000', cantidad_contada: fila.cantidad, fecha_ingreso: fila.fecha_ingreso, fecha_vencimiento: fila.fecha_vencimiento }));
+      ajuste.series_contadas = (body.series ?? []).map((fila, index) => ({ id: 950 + index, numero_serie: fila.numero_serie, codigo_lote_contado: fila.codigo_lote ?? null, contada: true, estado_sistema: null }));
+      state.detalle = ajuste;
+      state.ajustes.unshift(ajuste);
+      return responder(route, 201, { message: 'Conteo registrado y pendiente de aprobación.', ajuste });
+    }
+    if (detalleMatch && request.method() === 'GET') {
+      const ajuste = state.ajustes.find((fila) => Number(fila.id) === Number(detalleMatch[1])) ?? state.detalle ?? ajusteDetalle(null, Number(detalleMatch[1]));
+      return responder(route, 200, { ajuste });
+    }
+    if (aprobarMatch && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      state.aprobaciones.push({ id: Number(aprobarMatch[1]), body });
+      if (state.fallarAprobacion) return responder(route, 409, { message: 'El saldo cambió desde el conteo.' });
+      return responder(route, 200, { message: 'Ajuste aprobado correctamente.', ajuste: { ...state.detalle, estado: 'aprobado' } });
+    }
+    if (rechazarMatch && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      state.rechazos.push({ id: Number(rechazarMatch[1]), body });
+      return responder(route, 200, { message: 'Conteo rechazado.', ajuste: { ...state.detalle, estado: 'rechazado', motivo_rechazo: body.motivo_rechazo } });
+    }
+    return route.fallback();
+  });
+  await page.route('**/api/almacenes**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return responder(route, 200, { almacenes: { data: [{ id: 11, codigo: 'ALM-01', nombre: 'Almacén principal', activo: true }], current_page: 1, last_page: 1, per_page: 25, total: 1 } });
+  });
+  await page.route('**/api/productos**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path === `/api/productos/${state.producto.id}`) return responder(route, 200, { producto: state.producto });
+    if (path === '/api/productos') return responder(route, 200, { productos: { data: [state.producto], current_page: 1, last_page: 1, per_page: 25, total: 1 } });
+    return route.fallback();
+  });
+  await page.route('**/api/inventario/existencias**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return responder(route, 200, { existencias: { data: [{ almacen_id: 11, producto_id: state.producto.id, cantidad: '2.000000', costo_promedio: '4.0000000000' }], current_page: 1, last_page: 1, total: 1 } });
+  });
+  await page.route('**/api/inventario/lotes**', async (route) => {
+    if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== '/api/inventario/lotes') return route.fallback();
+    return responder(route, 200, { lotes: { data: state.lotes, current_page: 1, last_page: 1, per_page: 100, total: state.lotes.length } });
+  });
+  await page.route('**/api/inventario/series**', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return responder(route, 200, { series: { data: state.series, current_page: 1, last_page: 1, per_page: 100, total: state.series.length } });
+  });
+
+  return { api, state };
+}
+
 test('permite iniciar sesión y seleccionar una empresa solo con teclado', async ({ page }) => {
   await interceptarApi(page, ['productos.ver']);
   await page.goto('/');
@@ -1818,8 +1914,9 @@ test('el dashboard presenta saldos a favor por cartera y descarta respuestas de 
     await expect.poll(() => api.controlSaldosFavor.empresaAPendiente).toBe(true);
 
     const resumen = page.locator('.available-balances-summary');
-    await expect(resumen.locator('.table-loading')).toContainText('Consultando saldos disponibles');
+    await expect(resumen).toBeVisible();
     await expect(resumen.getByText(/Anticipos de clientes/)).toHaveCount(0);
+    await expect(resumen.getByText('PEN 30.00', { exact: true })).toHaveCount(0);
     await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
     await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
     await expect(resumen.getByText(/Anticipos a proveedores/)).toBeVisible();
@@ -3265,6 +3362,131 @@ test('asocia errores 422 de líneas comerciales al renglón enviado por la API',
   expect(errorId).toBeTruthy();
   await expect(dialog.locator(`#${errorId}`)).toHaveText('La cantidad no está disponible.');
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/ventas' && metodo === 'POST')).toBe(true);
+});
+
+test('gestiona reservas explícitas por línea con reintentos idempotentes usando el contrato API mockeado', async ({ page }) => {
+  await interceptarApi(page, ['ventas.ver', 'inventario.ver', 'inventario.reservas.crear', 'inventario.reservas.liberar']);
+  const operacionesReserva = [];
+  const operacionesLiberacion = [];
+  let fallosConsulta = 2;
+  let fallarReserva = true;
+  let fallarLiberacion = true;
+  let disponible = '3.500000';
+  const reservas = [{
+    id: 551, pedido_venta_id: 322, pedido_venta_detalle_id: 433, almacen_id: 1, producto_id: 702,
+    cantidad_reservada: '1.000000', cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', estado: 'activa',
+    almacen: { id: 1, codigo: 'PRI-01', nombre: 'Almacén principal' },
+  }];
+  const pedido = {
+    id: 322, numero: 'PV-000322', estado: 'despacho_parcial', fecha: '2026-12-16', moneda: 'PEN', total: '59.00',
+    cliente: { razon_social: 'Cliente de prueba' },
+    detalles: [{
+      id: 433, producto_id: 702, codigo_producto: 'P-01', nombre_producto: 'Producto demo', tipo_producto: 'producto', simbolo_unidad: 'und',
+      cantidad: '5.000000', cantidad_despachada: '1.000000', producto: { id: 702, tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_series: false, controla_vencimientos: false },
+    }],
+  };
+  await page.route('**/api/ventas/322', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pedido }) });
+  });
+  await page.route('**/api/ventas/322/reservas**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'GET') {
+      if (fallosConsulta > 0) {
+        fallosConsulta -= 1;
+        return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Reservas temporalmente no disponibles.' }) });
+      }
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        reservas: { data: reservas, current_page: 1, last_page: 1, per_page: 50, total: reservas.length },
+        disponibilidades: [{ detalle_id: 433, almacen_id: 1, cantidad_disponible: disponible }],
+      }) });
+    }
+    return route.fallback();
+  });
+  await page.route('**/api/ventas/322/detalles/433/reservas', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON();
+    operacionesReserva.push({ body, authorization: route.request().headers().authorization });
+    if (fallarReserva) {
+      fallarReserva = false;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Reserva temporalmente no disponible.' }) });
+    }
+    const reserva = {
+      id: 552, pedido_venta_id: 322, pedido_venta_detalle_id: 433, almacen_id: body.almacen_id, producto_id: 702,
+      cantidad_reservada: body.cantidad, cantidad_consumida: '0.000000', cantidad_liberada: '0.000000', estado: 'activa',
+      almacen: { id: 1, codigo: 'PRI-01', nombre: 'Almacén principal' },
+    };
+    reservas.push(reserva);
+    disponible = '1.000000';
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ reserva, repetida: false }) });
+  });
+  await page.route('**/api/ventas/322/reservas/551/liberar', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON();
+    operacionesLiberacion.push({ body, authorization: route.request().headers().authorization });
+    if (fallarLiberacion) {
+      fallarLiberacion = false;
+      return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Liberación temporalmente no disponible.' }) });
+    }
+    const reserva = reservas.find((item) => item.id === 551);
+    reserva.cantidad_liberada = body.cantidad;
+    reserva.estado = 'parcial';
+    disponible = '1.500000';
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reserva, repetida: false }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, /^Ventas$/);
+  await page.getByLabel('Filtrar ventas por estado').selectOption('despacho_parcial');
+  await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000322' }).click();
+
+  const panel = page.locator('section[aria-labelledby="reservas-pedido-title"]');
+  await expect(panel.getByRole('alert')).toContainText('Reservas temporalmente no disponibles.');
+  await panel.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(panel.getByRole('cell', { name: 'Almacén principal' })).toHaveCount(2);
+  await expect(panel.getByText('La aprobación del pedido no reserva existencias.')).toBeVisible();
+
+  await panel.getByLabel('Almacén para reservar Producto demo').selectOption('1');
+  await expect(panel.getByRole('cell', { name: '3.5', exact: true })).toBeVisible();
+  await panel.getByLabel('Cantidad a reservar de Producto demo').fill('2.500000');
+  await panel.getByRole('button', { name: 'Registrar reserva' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Reserva temporalmente no disponible.');
+  await expect(panel.getByLabel('Cantidad a reservar de Producto demo')).toBeDisabled();
+  await panel.getByRole('button', { name: 'Reintentar operación' }).click();
+  await expect(panel.getByRole('cell', { name: '2.5', exact: true })).toHaveCount(2);
+  expect(operacionesReserva).toHaveLength(2);
+  expect(operacionesReserva[0].body).toEqual({ almacen_id: 1, cantidad: '2.500000', clave_idempotencia: operacionesReserva[0].body.clave_idempotencia });
+  expect(operacionesReserva[1].body).toEqual(operacionesReserva[0].body);
+  expect(operacionesReserva[0].body.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect('empresa_id' in operacionesReserva[0].body).toBe(false);
+  expect(operacionesReserva[0].authorization).toMatch(/^Bearer /);
+
+  await panel.getByLabel('Cantidad a liberar de la reserva 551').fill('0.500000');
+  await panel.getByLabel('Motivo de liberación de la reserva 551').fill('Reasignación de existencias autorizada');
+  await panel.getByRole('button', { name: 'Liberar', exact: true }).first().click();
+  await expect(panel.getByRole('alert')).toContainText('Liberación temporalmente no disponible.');
+  await expect(panel.getByLabel('Cantidad a liberar de la reserva 551')).toBeDisabled();
+  await panel.getByRole('button', { name: 'Reintentar operación' }).click();
+  await expect(panel.getByRole('cell', { name: '1.5', exact: true })).toBeVisible();
+  expect(operacionesLiberacion).toHaveLength(2);
+  expect(operacionesLiberacion[0].body).toEqual({
+    cantidad: '0.500000', motivo: 'Reasignación de existencias autorizada', clave_idempotencia: operacionesLiberacion[0].body.clave_idempotencia,
+  });
+  expect(operacionesLiberacion[1].body).toEqual(operacionesLiberacion[0].body);
+  expect(operacionesLiberacion[0].body.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect('empresa_id' in operacionesLiberacion[0].body).toBe(false);
+  expect(operacionesLiberacion[0].authorization).toMatch(/^Bearer /);
+});
+
+test('oculta las reservas y no consulta su API sin permiso de inventario.ver', async ({ page }) => {
+  const api = await interceptarApi(page, ['ventas.ver', 'inventario.reservas.crear']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, /^Ventas$/);
+  await page.getByLabel('Filtrar ventas por estado').selectOption('despacho_parcial');
+  await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000322' }).click();
+  await expect(page.getByRole('heading', { name: 'PV-000322' })).toBeVisible();
+  await expect(page.locator('section[aria-labelledby="reservas-pedido-title"]')).toHaveCount(0);
+  expect(api.solicitudes.some(({ path }) => path === '/api/ventas/322/reservas')).toBe(false);
 });
 
 test('registra una devolución parcial y emite el crédito comercial desde el detalle de venta', async ({ page }) => {
@@ -6976,4 +7198,150 @@ test('el menú oculta los módulos que no están habilitados en el plan activo',
   await expect(enlaceNavegacionEnArbol(page, 'Ventas')).toHaveCount(0);
   await expect(page.locator('.quick-links').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
   await expect(page.locator('.quick-links').getByRole('button', { name: 'Ventas' })).toHaveCount(0);
+});
+
+test('registra un conteo con lotes existentes y nuevos e incluye fechas trazables en el contrato mockeado', async ({ page }) => {
+  const producto = { id: 720, codigo: 'SKU-LOTE', nombre: 'Producto con lotes', tipo: 'producto', controla_existencias: true, controla_lotes: true, controla_vencimientos: true, controla_series: false };
+  const lotes = [{ id: 801, codigo_lote: 'LOTE-A', fecha_ingreso: '2026-12-01', fecha_vencimiento: '2027-12-01', saldos: [{ almacen_id: 11, cantidad: '2.000000' }] }];
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.contar', 'productos.ver', 'inventario.almacenes.ver'], { producto, lotes });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await page.getByRole('button', { name: 'Registrar conteo' }).click();
+  await page.getByLabel('Almacén', { exact: true }).selectOption('11');
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption('720');
+  await expect(page.getByText('Saldo del sistema en este almacén')).toBeVisible();
+  await expect(page.getByLabel('Fecha de vencimiento del lote LOTE-A')).toHaveValue('2027-12-01');
+  await page.getByLabel('Cantidad contada del lote LOTE-A').fill('2.000000');
+  await page.getByRole('button', { name: 'Agregar lote observado' }).click();
+  await page.getByLabel('Código de lote nuevo').fill('LOTE-B');
+  await page.getByLabel('Cantidad contada del lote LOTE-B').fill('1.000000');
+  await page.getByLabel('Fecha de ingreso del lote LOTE-B').fill('2026-12-17');
+  await page.getByLabel('Fecha de vencimiento del lote LOTE-B').fill('2028-01-31');
+  await page.getByLabel('Observación del conteo').fill('Conteo cíclico del pasillo A.');
+  await page.getByRole('button', { name: 'Registrar conteo pendiente' }).click();
+  await expect(page.getByRole('button', { name: 'Revisar' })).toBeVisible();
+  expect(state.cuerpos).toHaveLength(1);
+  expect(state.cuerpos[0]).toEqual({
+    almacen_id: 11, producto_id: 720, cantidad_contada: '3', observacion: 'Conteo cíclico del pasillo A.',
+    lotes: [
+      { codigo_lote: 'LOTE-A', cantidad: '2.000000', fecha_ingreso: '2026-12-01', fecha_vencimiento: '2027-12-01' },
+      { codigo_lote: 'LOTE-B', cantidad: '1.000000', fecha_ingreso: '2026-12-17', fecha_vencimiento: '2028-01-31' },
+    ],
+  });
+  expect('empresa_id' in state.cuerpos[0]).toBe(false);
+  await page.getByRole('button', { name: 'Revisar' }).click();
+  await expect(page.getByRole('heading', { name: 'Ajuste #911' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Lotes contados del ajuste 911' })).toContainText('LOTE-B');
+});
+
+test('cuenta solo series observadas y deriva la cantidad entera desde ellas', async ({ page }) => {
+  const producto = { id: 721, codigo: 'SKU-SER', nombre: 'Producto serializado', tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_vencimientos: false, controla_series: true };
+  const series = [
+    { id: 811, producto_id: 721, almacen_id: 11, numero_serie: 'SER-A', estado: 'disponible' },
+    { id: 812, producto_id: 721, almacen_id: 11, numero_serie: 'SER-B', estado: 'cuarentena' },
+  ];
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.contar', 'productos.ver'], { producto, series });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await page.getByRole('button', { name: 'Registrar conteo' }).click();
+  await page.getByLabel('Almacén', { exact: true }).selectOption('11');
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption('721');
+  await page.getByLabel('Serie SER-A observada').check();
+  await page.getByRole('button', { name: 'Agregar serie observada' }).click();
+  await page.getByLabel('Número de serie nueva').fill('SER-C');
+  await expect(page.locator('.inventory-count-total').last()).toContainText('2');
+  await page.getByRole('button', { name: 'Registrar conteo pendiente' }).click();
+  expect(state.cuerpos).toHaveLength(1);
+  expect(state.cuerpos[0]).toMatchObject({ almacen_id: 11, producto_id: 721, cantidad_contada: '2', series: [{ numero_serie: 'SER-A' }, { numero_serie: 'SER-C' }] });
+  expect(state.cuerpos[0].series.some((serie) => serie.numero_serie === 'SER-B')).toBe(false);
+  expect('codigo_lote' in state.cuerpos[0].series[0]).toBe(false);
+  expect('empresa_id' in state.cuerpos[0]).toBe(false);
+});
+
+test('valida que las series contadas por lote coincidan con el conteo de cada lote', async ({ page }) => {
+  const producto = { id: 722, codigo: 'SKU-LOT-SER', nombre: 'Producto por lote y serie', tipo: 'producto', controla_existencias: true, controla_lotes: true, controla_vencimientos: false, controla_series: true };
+  const lotes = [
+    { id: 821, codigo_lote: 'LOTE-1', fecha_ingreso: '2026-12-01', saldos: [{ almacen_id: 11, cantidad: '1.000000' }] },
+    { id: 822, codigo_lote: 'LOTE-2', fecha_ingreso: '2026-12-02', saldos: [{ almacen_id: 11, cantidad: '1.000000' }] },
+  ];
+  const series = [
+    { id: 831, producto_id: 722, almacen_id: 11, numero_serie: 'SER-1', estado: 'disponible', lote: { codigo_lote: 'LOTE-1' } },
+    { id: 832, producto_id: 722, almacen_id: 11, numero_serie: 'SER-2', estado: 'disponible', lote: { codigo_lote: 'LOTE-2' } },
+  ];
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.contar', 'productos.ver'], { producto, lotes, series });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await page.getByRole('button', { name: 'Registrar conteo' }).click();
+  await page.getByLabel('Almacén', { exact: true }).selectOption('11');
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption('722');
+  await page.getByLabel('Cantidad contada del lote LOTE-1').fill('2');
+  await page.getByLabel('Cantidad contada del lote LOTE-2').fill('1');
+  await page.getByLabel('Serie SER-1 observada').check();
+  await page.getByLabel('Serie SER-2 observada').check();
+  await page.getByRole('button', { name: 'Registrar conteo pendiente' }).click();
+  await expect(page.getByRole('alert')).toContainText('La cantidad de series del lote LOTE-1 debe coincidir');
+  expect(state.cuerpos).toHaveLength(0);
+  await page.getByLabel('Cantidad contada del lote LOTE-1').fill('1');
+  await page.getByRole('button', { name: 'Registrar conteo pendiente' }).click();
+  expect(state.cuerpos).toHaveLength(1);
+  expect(state.cuerpos[0]).toMatchObject({
+    cantidad_contada: '2',
+    lotes: [{ codigo_lote: 'LOTE-1', cantidad: '1' }, { codigo_lote: 'LOTE-2', cantidad: '1' }],
+    series: [{ numero_serie: 'SER-1', codigo_lote: 'LOTE-1' }, { numero_serie: 'SER-2', codigo_lote: 'LOTE-2' }],
+  });
+});
+
+test('oculta captura y aprobación cuando faltan permisos y conserva la consulta autorizada', async ({ page }) => {
+  const pendiente = {
+    id: 981, almacen_id: 11, producto_id: 710, cantidad_sistema: '2.000000', cantidad_contada: '3.000000', estado: 'pendiente',
+    created_at: '2026-12-17T10:00:00Z', almacen: { id: 11, codigo: 'ALM-01', nombre: 'Almacén principal' },
+    producto: { id: 710, codigo: 'SKU-COUNT', nombre: 'Producto conteo' }, solicitante: { id: 99, name: 'Otra persona' },
+    observacion: 'Conteo validado por otra persona', lotes_contados: [], series_contadas: [],
+  };
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.ajustar'], { ajustes: [pendiente] });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await expect(page.getByRole('button', { name: 'Registrar conteo' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Revisar' }).click();
+  await expect(page.getByRole('heading', { name: 'Ajuste #981' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aprobar y aplicar ajuste' })).toHaveCount(0);
+  await expect(page.getByText('No tienes los permisos efectivos necesarios para aprobar o rechazar este conteo.')).toBeVisible();
+  expect(state.cuerpos).toHaveLength(0);
+  expect(state.aprobaciones).toHaveLength(0);
+});
+
+test('permite reintentar carga y muestra validación del API al registrar un conteo', async ({ page }) => {
+  const producto = { id: 723, codigo: 'SKU-ERR', nombre: 'Producto sin trazabilidad', tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_vencimientos: false, controla_series: false };
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.contar', 'productos.ver'], { producto, fallosLista: 2, fallarCreacion: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await expect(page.getByRole('alert')).toContainText('Conteos temporalmente no disponibles.');
+  await page.getByRole('button', { name: 'Reintentar' }).click();
+  await page.getByRole('button', { name: 'Registrar conteo' }).click();
+  await page.getByLabel('Almacén', { exact: true }).selectOption('11');
+  await page.getByLabel('Producto inventariable', { exact: true }).selectOption('723');
+  await expect(page.getByText('Saldo del sistema en este almacén')).toBeVisible();
+  await page.getByLabel('Cantidad contada').fill('4.000000');
+  await page.getByRole('button', { name: 'Registrar conteo pendiente' }).click();
+  await expect(page.locator('.inventory-adjustments-error')).toContainText('Revisa las cantidades y la trazabilidad del conteo.');
+  expect(state.cuerpos).toHaveLength(1);
+  expect(state.cuerpos[0]).toMatchObject({ almacen_id: 11, producto_id: 723, cantidad_contada: '4.000000' });
+  expect('empresa_id' in state.cuerpos[0]).toBe(false);
+});
+
+test('muestra el conflicto retornado al aprobar un conteo pendiente', async ({ page }) => {
+  const pendiente = {
+    id: 982, almacen_id: 11, producto_id: 710, cantidad_sistema: '2.000000', cantidad_contada: '3.000000', estado: 'pendiente',
+    created_at: '2026-12-17T10:00:00Z', almacen: { id: 11, codigo: 'ALM-01', nombre: 'Almacén principal' },
+    producto: { id: 710, codigo: 'SKU-COUNT', nombre: 'Producto conteo' }, solicitante: { id: 99, name: 'Otra persona' },
+    observacion: 'Conteo de turno', lotes_contados: [], series_contadas: [],
+  };
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'inventario.ajustar', 'inventario.aprobar_ajustes'], { ajustes: [pendiente], fallarAprobacion: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+  await page.getByRole('button', { name: 'Revisar' }).click();
+  await expect(page.getByRole('heading', { name: 'Ajuste #982' })).toBeVisible();
+  await page.getByRole('button', { name: 'Aprobar y aplicar ajuste' }).click();
+  await expect(page.getByRole('alert')).toContainText('El saldo cambió desde el conteo.');
+  expect(state.aprobaciones).toEqual([{ id: 982, body: {} }]);
 });

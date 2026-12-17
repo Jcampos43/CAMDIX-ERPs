@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\EmpresaActivaController;
 use App\Http\Controllers\Api\EmpresaController;
 use App\Http\Controllers\Api\FacturaProveedorController;
 use App\Http\Controllers\Api\InventarioController;
+use App\Http\Controllers\Api\InventarioReservaController;
 use App\Http\Controllers\Api\InventarioTrazabilidadController;
 use App\Http\Controllers\Api\ListaPrecioController;
 use App\Http\Controllers\Api\MedioPagoController;
@@ -293,6 +294,11 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::patch('/ventas/{pedido}', [VentaController::class, 'update']);
     Route::post('/ventas/{pedido}/documentos-financieros/confirmar', [DocumentoFinancieroVentaController::class, 'store']);
     Route::post('/ventas/{pedido}/aprobar', [VentaController::class, 'aprobar']);
+    Route::get('/ventas/{pedido}/reservas', [InventarioReservaController::class, 'index'])->whereNumber('pedido');
+    Route::post('/ventas/{pedido}/detalles/{detalle}/reservas', [InventarioReservaController::class, 'store'])
+        ->whereNumber(['pedido', 'detalle']);
+    Route::post('/ventas/{pedido}/reservas/{reserva}/liberar', [InventarioReservaController::class, 'liberar'])
+        ->whereNumber(['pedido', 'reserva']);
     Route::get('/ventas/{pedido}/despachos', [VentaController::class, 'despachos']);
     Route::post('/ventas/{pedido}/despachos', [VentaController::class, 'despachar']);
     Route::get('/ventas/{pedido}/despachos/{despacho}/devoluciones', [DevolucionVentaController::class, 'index']);

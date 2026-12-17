@@ -100,6 +100,7 @@ class InventarioTrazabilidadController extends Controller
                 InventarioSerie::ESTADO_DEVUELTA_PROVEEDOR,
                 InventarioSerie::ESTADO_CUARENTENA,
                 InventarioSerie::ESTADO_BAJA,
+                InventarioSerie::ESTADO_FALTANTE,
             ])],
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);

@@ -209,6 +209,7 @@ class TrazabilidadInventarioService
         string $cantidadTexto,
         array $datos,
         User $usuario,
+        bool $marcarSeriesFaltantes = false,
     ): array {
         $cantidad = $this->cantidad($cantidadTexto);
         $manual = array_key_exists('lotes', $datos) && $datos['lotes'] !== [];
@@ -347,11 +348,13 @@ class TrazabilidadInventarioService
                 foreach ($series as $serie) {
                     $filaSerie = collect($asignadas)->firstWhere('serie_id', (int) $serie->getKey()) ?? [];
                     $serie->forceFill([
-                        'estado' => str_contains($movimiento->tipo, 'baja_lote')
+                        'estado' => $marcarSeriesFaltantes
+                            ? InventarioSerie::ESTADO_FALTANTE
+                            : (str_contains($movimiento->tipo, 'baja_lote')
                             ? InventarioSerie::ESTADO_BAJA
                             : (str_contains($movimiento->tipo, 'devolucion_compra')
                                 ? InventarioSerie::ESTADO_DEVUELTA_PROVEEDOR
-                                : (str_contains($movimiento->tipo, 'produccion') ? 'consumida' : InventarioSerie::ESTADO_DESPACHADA)),
+                                : (str_contains($movimiento->tipo, 'produccion') ? 'consumida' : InventarioSerie::ESTADO_DESPACHADA))),
                         'almacen_id' => null,
                     ])->save();
                     $this->registrarMovimientoSerie(

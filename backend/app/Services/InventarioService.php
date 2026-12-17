@@ -24,7 +24,11 @@ class InventarioService
 
     private const ESCALA_COSTO = 10;
 
-    public function __construct(private readonly TrazabilidadInventarioService $trazabilidad) {}
+    public function __construct(
+        private readonly TrazabilidadInventarioService $trazabilidad,
+        private readonly ReservaInventarioService $reservas,
+        private readonly ConteoTrazableInventarioService $conteosTrazables,
+    ) {}
 
     /**
      * Registra el primer saldo de un producto en un almacÃ©n.
@@ -89,9 +93,9 @@ class InventarioService
     /**
      * @param  array{almacen_id: int, producto_id: int, cantidad: string, referencia?: ?string, observacion?: ?string}  $datos
      */
-    public function registrarSalida(Empresa $empresa, User $usuario, array $datos): OperacionInventario
+    public function registrarSalida(Empresa $empresa, User $usuario, array $datos, ?array $pedido = null): OperacionInventario
     {
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): OperacionInventario {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos, $pedido): OperacionInventario {
             [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
             $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
             $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'salida', $datos);
@@ -103,6 +107,7 @@ class InventarioService
                 $datos['cantidad'],
                 $datos,
                 $usuario,
+                $pedido,
             );
 
             return $operacion->load('movimientos');
@@ -473,10 +478,8 @@ class InventarioService
     {
         return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): AjusteInventario {
             [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
-            if ($producto->controla_lotes || $producto->controla_series) {
-                abort(409, 'Los conteos trazables por lote y serie aún no están disponibles; no se generó una solicitud incompleta.');
-            }
             $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $this->trazabilidad->validarSaldoFisico($empresaBloqueada, $producto, $almacen, (string) $existencia->cantidad);
 
             $pendiente = $empresaBloqueada->ajustesInventario()
                 ->where('almacen_id', $almacen->getKey())
@@ -491,7 +494,7 @@ class InventarioService
             $cantidadContada = $this->cantidad($datos['cantidad_contada']);
             $cantidadSistema = $this->cantidad((string) $existencia->cantidad);
 
-            return $empresaBloqueada->ajustesInventario()->create([
+            $ajuste = $empresaBloqueada->ajustesInventario()->create([
                 'almacen_id' => $almacen->getKey(),
                 'producto_id' => $producto->getKey(),
                 'solicitado_por' => $usuario->getKey(),
@@ -501,6 +504,12 @@ class InventarioService
                 'estado' => AjusteInventario::ESTADO_PENDIENTE,
                 'observacion' => $datos['observacion'] ?? null,
             ]);
+
+            if ($producto->controla_lotes || $producto->controla_series) {
+                $this->conteosTrazables->capturar($empresaBloqueada, $producto, $almacen, $ajuste, $datos);
+            }
+
+            return $ajuste->load(['lotesContados', 'seriesContadas']);
         });
     }
 
@@ -583,9 +592,6 @@ class InventarioService
                 ->lockForUpdate()
                 ->firstOrFail();
             $producto = $this->productoActivo($empresaBloqueada, (int) $ajuste->producto_id);
-            if ($producto->controla_lotes || $producto->controla_series) {
-                abort(409, 'Este conteo no contiene el detalle físico de lotes o series y no puede aprobarse.');
-            }
             $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
             $sistemaAlContar = $this->cantidad((string) $ajuste->cantidad_sistema);
             $cantidadActual = $this->cantidad((string) $existencia->cantidad);
@@ -597,6 +603,91 @@ class InventarioService
             $cantidadContada = $this->cantidad((string) $ajuste->cantidad_contada);
             $diferencia = $cantidadContada->minus($cantidadActual)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
 
+            if ($producto->controla_lotes || $producto->controla_series) {
+                $plan = $this->conteosTrazables->verificarYPreparar($empresaBloqueada, $producto, $almacen, $ajuste);
+                $reservado = $this->reservas->sumarReservas((int) $empresaBloqueada->getKey(), (int) $almacen->getKey(), (int) $producto->getKey());
+                if ($cantidadContada->minus($reservado)->isLessThan('0')) {
+                    abort(409, 'El conteo físico dejaría saldo disponible negativo porque existen reservas activas. Libere o concilie las reservas antes de aprobar.');
+                }
+
+                $entrada = $this->cantidad($plan['entrada']);
+                $salida = $this->cantidad($plan['salida']);
+                $costoVigente = $this->costo((string) $existencia->costo_promedio);
+                $costoEntrada = $costoVigente;
+                $operacion = null;
+                if ($costoVigente->isZero() && $diferencia->isGreaterThan('0')) {
+                    if ($costoUnitario === null) {
+                        throw ValidationException::withMessages([
+                            'costo_unitario' => 'El aprobador debe indicar el costo para existencias que no tienen costo vigente.',
+                        ]);
+                    }
+                    $costoEntrada = $this->costo($costoUnitario);
+                } elseif ($costoUnitario !== null && ! $this->costo($costoUnitario)->isEqualTo($costoVigente)) {
+                    throw ValidationException::withMessages([
+                        'costo_unitario' => 'El ajuste debe conservar el costo promedio vigente del almacén.',
+                    ]);
+                }
+
+                if ($entrada->isGreaterThan('0') || $salida->isGreaterThan('0')) {
+                    $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'ajuste', [
+                        'observacion' => $ajuste->observacion,
+                    ]);
+
+                    if ($costoVigente->isZero() && $salida->isGreaterThan('0')) {
+                        $reemplazo = $entrada->isLessThan($salida) ? $entrada : $salida;
+                        if ($reemplazo->isGreaterThan('0')) {
+                            [$datosReemplazo, $datosNuevos] = $this->conteosTrazables->dividirEntrada($producto, $plan['datos_entrada'], (string) $reemplazo);
+                            $this->registrarEntradaEnSaldo($empresaBloqueada, $operacion, $existencia, 'ajuste_entrada', (string) $reemplazo, '0', $datosReemplazo, $usuario, true);
+                            $plan['datos_entrada'] = $datosNuevos;
+                        }
+                    }
+
+                    if ($entrada->isGreaterThan('0')) {
+                        $cantidadEntradaRestante = $costoVigente->isZero() && $salida->isGreaterThan('0')
+                            ? $entrada->minus($entrada->isLessThan($salida) ? $entrada : $salida)
+                            : $entrada;
+                        if ($cantidadEntradaRestante->isGreaterThan('0')) {
+                            $this->registrarEntradaEnSaldo(
+                                $empresaBloqueada,
+                                $operacion,
+                                $existencia,
+                                'ajuste_entrada',
+                                (string) $cantidadEntradaRestante,
+                                (string) $costoEntrada,
+                                $plan['datos_entrada'],
+                                $usuario,
+                                true,
+                            );
+                        }
+                    }
+
+                    if ($salida->isGreaterThan('0')) {
+                        $this->registrarSalidaDeSaldo(
+                            $empresaBloqueada,
+                            $operacion,
+                            $existencia,
+                            'ajuste_salida',
+                            (string) $salida,
+                            $plan['datos_salida'],
+                            $usuario,
+                            null,
+                            true,
+                        );
+                    }
+                }
+
+                $ajuste->forceFill([
+                    'estado' => AjusteInventario::ESTADO_APROBADO,
+                    'aprobado_por' => $usuario->getKey(),
+                    'costo_unitario' => ! $diferencia->isZero() ? (string) $costoEntrada : null,
+                    'operacion_id' => $operacion?->getKey(),
+                    'aprobado_at' => now(),
+                ])->save();
+
+                return $ajuste->load(['almacen', 'producto', 'solicitante', 'aprobador', 'lotesContados', 'seriesContadas', 'operacion.movimientos']);
+            }
+
+            $operacion = null;
             if (! $diferencia->isZero()) {
                 $entrada = $diferencia->isGreaterThan('0');
                 $cantidadMovimiento = $diferencia->abs()->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
@@ -649,6 +740,7 @@ class InventarioService
                 'estado' => AjusteInventario::ESTADO_APROBADO,
                 'aprobado_por' => $usuario->getKey(),
                 'costo_unitario' => ! $diferencia->isZero() ? (string) $costo : null,
+                'operacion_id' => $operacion?->getKey(),
                 'aprobado_at' => now(),
             ])->save();
 
@@ -798,11 +890,23 @@ class InventarioService
         string $cantidadTexto,
         array $datosTrazabilidad,
         User $usuario,
+        ?array $pedido = null,
+        bool $marcarSeriesFaltantes = false,
     ): MovimientoInventario {
         [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
         $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadAnterior);
+        $this->reservas->validarSalida(
+            $empresa,
+            $usuario,
+            (int) $operacion->getKey(),
+            (int) $almacen->getKey(),
+            (int) $producto->getKey(),
+            $cantidad,
+            $cantidadAnterior,
+            $pedido,
+        );
 
         if ($cantidad->isGreaterThan($cantidadAnterior)) {
             abort(409, 'La operaciÃ³n dejarÃ­a existencias negativas; no hay saldo suficiente.');
@@ -842,6 +946,7 @@ class InventarioService
             (string) $cantidad,
             $datosTrazabilidad,
             $usuario,
+            $marcarSeriesFaltantes,
         );
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
 

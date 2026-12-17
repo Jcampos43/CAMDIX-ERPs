@@ -187,6 +187,11 @@ class Empresa extends Model
         return $this->hasMany(NivelStockInventario::class, 'empresa_id');
     }
 
+    public function reservasInventario(): HasMany
+    {
+        return $this->hasMany(InventarioReserva::class, 'empresa_id');
+    }
+
     public function operacionesInventario(): HasMany
     {
         return $this->hasMany(OperacionInventario::class, 'empresa_id');

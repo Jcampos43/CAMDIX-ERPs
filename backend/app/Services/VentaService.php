@@ -30,6 +30,7 @@ class VentaService
         private readonly ProgramacionPagosVentaService $programacionPagos,
         private readonly NumeracionDocumentoVentaService $numeracionDocumentos,
         private readonly NotaVentaService $notasVenta,
+        private readonly ReservaInventarioService $reservas,
     ) {}
 
     /** @param array<string, mixed> $datos */
@@ -251,6 +252,9 @@ class VentaService
                     'observacion' => 'Despacho de pedido de venta '.$pedido->numero,
                     'lotes' => $linea['lotes'],
                     'motivo_seleccion_lote' => $linea['motivo_seleccion_lote'],
+                ], [
+                    'pedido_venta_id' => (int) $pedido->getKey(),
+                    'detalle_id' => (int) $detalle->getKey(),
                 ]);
 
                 $detalleDespacho = new DespachoVentaDetalle([
@@ -264,6 +268,17 @@ class VentaService
                 $detalle->forceFill([
                     'cantidad_despachada' => (string) $this->cantidad((string) $detalle->cantidad_despachada)->plus($cantidad),
                 ])->save();
+
+                $pendienteDetalle = $this->cantidad((string) $detalle->cantidad)
+                    ->minus($this->cantidad((string) $detalle->cantidad_despachada));
+                $this->reservas->ajustarTrasDespacho(
+                    $empresaBloqueada,
+                    $usuario,
+                    (int) $pedido->getKey(),
+                    (int) $detalle->getKey(),
+                    (int) $operacion->getKey(),
+                    (string) $pendienteDetalle,
+                );
             }
 
             $pedido->forceFill([
@@ -271,6 +286,10 @@ class VentaService
                     ? PedidoVenta::ESTADO_DESPACHADO
                     : PedidoVenta::ESTADO_DESPACHO_PARCIAL,
             ])->save();
+
+            if ($pedido->estado === PedidoVenta::ESTADO_DESPACHADO) {
+                $this->reservas->liberarPendientesPedido($empresaBloqueada, $usuario, (int) $pedido->getKey(), 'Pedido completado; se liberó el saldo no despachado.');
+            }
 
             if ($pedido->estado === PedidoVenta::ESTADO_DESPACHADO) {
                 $this->notasVenta->emitir($empresaBloqueada, $pedido, $usuario);
@@ -361,6 +380,10 @@ class VentaService
             ])->save();
 
             if ($pedido->estado === PedidoVenta::ESTADO_DESPACHADO) {
+                $this->reservas->liberarPendientesPedido($bloqueada, $usuario, (int) $pedido->getKey(), 'Pedido completado; se liberó el saldo no atendido.');
+            }
+
+            if ($pedido->estado === PedidoVenta::ESTADO_DESPACHADO) {
                 $this->notasVenta->emitir($bloqueada, $pedido, $usuario);
             }
 
@@ -370,7 +393,7 @@ class VentaService
 
     public function anular(Empresa $empresa, User $usuario, int $pedidoId): PedidoVenta
     {
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($pedidoId): PedidoVenta {
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($pedidoId, $usuario): PedidoVenta {
             $pedido = $empresaBloqueada->pedidosVenta()->whereKey($pedidoId)->lockForUpdate()->firstOrFail();
 
             if (! in_array($pedido->estado, [PedidoVenta::ESTADO_BORRADOR, PedidoVenta::ESTADO_APROBADO], true)
@@ -383,6 +406,7 @@ class VentaService
                 'estado' => PedidoVenta::ESTADO_ANULADO,
                 'anulado_at' => now(),
             ])->save();
+            $this->reservas->liberarPendientesPedido($empresaBloqueada, $usuario, (int) $pedido->getKey(), 'Pedido anulado; se liberó la reserva pendiente.');
 
             return $this->cargarPedido($empresaBloqueada, (int) $pedido->getKey());
         });

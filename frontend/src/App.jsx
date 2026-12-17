@@ -19,6 +19,7 @@ const DocumentoFinancieroVentaPage = lazy(() => import('./DocumentoFinancieroVen
 const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
 const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
+const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -99,6 +100,7 @@ const MODULES = [
   { id: 'existencias', label: 'Existencias', icon: '▧', permission: 'inventario.ver', endpoint: '/inventario/existencias', key: 'existencias', columns: [
     ['almacen.nombre', 'Almacén'], ['producto.codigo', 'Código'], ['producto.nombre', 'Producto'], ['cantidad', 'Saldo'], ['costo_promedio', 'Costo promedio'],
   ] },
+  { id: 'ajustes_inventario', label: 'Conteos y ajustes', icon: '✓', permission: 'inventario.ver' },
   { id: 'niveles_stock', label: 'Niveles de stock', icon: '⇅', permission: 'inventario.ver' },
   { id: 'kardex', label: 'Kardex', icon: '↗', permission: 'inventario.ver' },
   { id: 'trazabilidad_inventario', label: 'Trazabilidad', icon: '▣', permission: 'inventario.ver' },
@@ -186,7 +188,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
@@ -814,6 +816,8 @@ function App() {
               ? <KardexPage key={`${company.id}-kardex`} token={token} company={company} permissions={permisosVisibles} />
             : activeModule?.id === 'niveles_stock'
               ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'ajustes_inventario'
+              ? <InventarioAjustesPage key={`${company.id}-ajustes-inventario`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'trazabilidad_inventario'
               ? <InventarioTrazabilidadPage key={`${company.id}-trazabilidad`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
@@ -2894,6 +2898,7 @@ function PedidoVentaDetailModal({ order, token, company, permissions, canViewRet
       <DetalleVentaSnapshot detalles={detail.detalles ?? []} />
       <TotalesVentaSnapshot documento={detail} />
       <ProgramacionPagoSnapshot documento={detail} />
+      {permissions?.includes('inventario.ver') && <ReservasPedidoVentaPanel key={`${detail.id}-${company?.id}-${permissions.filter((permission) => permission.startsWith('inventario.reservas.')).join('|')}`} pedido={detail} token={token} permissions={permissions} />}
       {(canViewReturns || canRegisterReturns || canRevertReturns) && <section className="return-origins-section print-screen-only"><header className="return-section-heading"><div><strong>Despachos y devoluciones de clientes</strong><small>Solo se ofrecen productos despachados; los servicios tienen un flujo distinto.</small></div></header>
         {(detail.despachos ?? []).length ? (detail.despachos ?? []).map((dispatch) => <ReturnOriginPanel key={dispatch.id} type="venta" documentId={detail.id} origin={dispatch} sourceLines={salesDispatchLines(dispatch, detail)} canView={canViewReturns} canRegister={canRegisterReturns} canRevert={canRevertReturns} canIssueCredit={canIssueCredit} canReverseCredit={canReverseCredit} canSelectLots={permissions?.includes('inventario.lotes.seleccion_manual')} token={token} company={company} onNotice={onNotice} />)
           : <p className="muted return-empty">El pedido aún no tiene despachos de productos.</p>}
@@ -2904,6 +2909,268 @@ function PedidoVentaDetailModal({ order, token, company, permissions, canViewRet
       <div className="form-actions print-screen-only"><button type="button" className="secondary-button" onClick={() => window.print()}>Imprimir pedido</button><button className="secondary-button" onClick={onClose}>Cerrar</button></div>
     </>}
   </section></div>;
+}
+
+function ReservasPedidoVentaPanel({ pedido, token, permissions }) {
+  const puedeCrear = permissions.includes('inventario.reservas.crear');
+  const puedeLiberar = permissions.includes('inventario.reservas.liberar');
+  const permiteGestionar = ['aprobado', 'despacho_parcial'].includes(pedido.estado);
+  const [reservas, setReservas] = useState([]);
+  const [disponibilidades, setDisponibilidades] = useState([]);
+  const [almacenes, setAlmacenes] = useState([]);
+  const [pagina, setPagina] = useState(1);
+  const [paginacion, setPaginacion] = useState(null);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
+  const [errorAlmacenes, setErrorAlmacenes] = useState('');
+  const [errorOperacion, setErrorOperacion] = useState('');
+  const [reintento, setReintento] = useState(null);
+  const [cargandoAlmacenes, setCargandoAlmacenes] = useState(puedeCrear);
+  const [ocupado, setOcupado] = useState('');
+  const [cantidades, setCantidades] = useState({});
+  const [almacenesElegidos, setAlmacenesElegidos] = useState({});
+  const [motivos, setMotivos] = useState({});
+  const clavesReserva = useRef({});
+  const clavesLiberacion = useRef({});
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let vigente = true;
+    apiRequest(`/ventas/${pedido.id}/reservas?page=${pagina}`, { token })
+      .then((result) => {
+        if (!vigente) return;
+        setReservas(collectionFrom(result, 'reservas'));
+        setDisponibilidades(collectionFrom(result, 'disponibilidades'));
+        setPaginacion(paginationFrom(result, 'reservas'));
+      })
+      .catch((requestError) => { if (vigente) setErrorCarga(requestError.message); })
+      .finally(() => { if (vigente) setCargando(false); });
+    return () => { vigente = false; };
+  }, [pedido.id, pagina, revision, token]);
+
+  useEffect(() => {
+    if (!puedeCrear) return undefined;
+    let vigente = true;
+    apiRequest('/almacenes?activo=1&por_pagina=100', { token })
+      .then((result) => { if (vigente) setAlmacenes(collectionFrom(result, 'almacenes')); })
+      .catch((requestError) => { if (vigente) setErrorAlmacenes(requestError.message); })
+      .finally(() => { if (vigente) setCargandoAlmacenes(false); });
+    return () => { vigente = false; };
+  }, [pedido.id, puedeCrear, revision, token]);
+
+  const lineasProducto = (pedido.detalles ?? []).filter((detalle) => detalle.tipo_producto === 'producto' && detalle.producto?.controla_existencias !== false);
+  const almacenPorId = new Map(almacenes.map((almacen) => [String(almacen.id), almacen]));
+  const reservasPorDetalle = new Map();
+  for (const reserva of reservas) {
+    const detalleId = String(reserva.pedido_venta_detalle_id ?? reserva.detalle_id ?? '');
+    if (!reservasPorDetalle.has(detalleId)) reservasPorDetalle.set(detalleId, []);
+    reservasPorDetalle.get(detalleId).push(reserva);
+  }
+
+  function cargarReservas(resolverReintento = false) {
+    if (reintento && !resolverReintento) return;
+    setPagina(1);
+    setCargando(true);
+    setErrorCarga('');
+    setErrorOperacion('');
+    setReintento(null);
+    setRevision((current) => current + 1);
+  }
+
+  function disponibilidadPara(detalleId, almacenId) {
+    return disponibilidades.find((item) => String(item.detalle_id ?? item.pedido_venta_detalle_id) === String(detalleId)
+      && String(item.almacen_id) === String(almacenId))?.cantidad_disponible;
+  }
+
+  function restablecerClaveReserva(detalleId) {
+    delete clavesReserva.current[detalleId];
+  }
+
+  function restablecerClaveLiberacion(reservaId) {
+    delete clavesLiberacion.current[reservaId];
+  }
+
+  async function enviarReserva(detalle, body) {
+    const detalleId = String(detalle.id);
+    setOcupado(`crear:${detalleId}`);
+    try {
+      await apiRequest(`/ventas/${pedido.id}/detalles/${detalle.id}/reservas`, {
+        token,
+        method: 'POST',
+        body,
+      });
+      delete clavesReserva.current[detalleId];
+      setCantidades((current) => ({ ...current, [detalleId]: '' }));
+      setErrorOperacion('');
+      setReintento(null);
+      cargarReservas(true);
+    } catch (requestError) {
+      if (Number(requestError?.status) >= 400 && Number(requestError?.status) < 500) {
+        delete clavesReserva.current[detalleId];
+        setReintento(null);
+      } else {
+        setReintento({ tipo: 'crear', detalle, body });
+      }
+      setErrorOperacion(requestError.message);
+    } finally { setOcupado(''); }
+  }
+
+  async function crearReserva(event, detalle) {
+    event?.preventDefault?.();
+    setErrorOperacion('');
+    const detalleId = String(detalle.id);
+    const almacenId = String(almacenesElegidos[detalleId] ?? '');
+    const cantidad = String(cantidades[detalleId] ?? '').trim();
+    const disponible = disponibilidadPara(detalle.id, almacenId);
+    if (!permiteGestionar || !puedeCrear || !almacenId || !almacenes.some((almacen) => String(almacen.id) === almacenId)) {
+      setErrorOperacion('Selecciona un almacén activo y vuelve a cargar la disponibilidad antes de reservar.');
+      return;
+    }
+    if (!validPositiveQuantity(cantidad)) {
+      setErrorOperacion('La cantidad debe ser positiva y tener como máximo seis decimales.');
+      return;
+    }
+    if (disponible === undefined || !validPositiveQuantity(String(disponible))) {
+      setErrorOperacion('La API no devolvió una disponibilidad válida para esta línea y almacén. Vuelve a cargar las reservas.');
+      return;
+    }
+    if (quantityUnits(cantidad) > quantityUnits(disponible)) {
+      setErrorOperacion(`La cantidad supera la disponibilidad informada por la API (${formatQuantityUnits(quantityUnits(disponible))}).`);
+      return;
+    }
+    let clave = clavesReserva.current[detalleId];
+    if (!clave) {
+      try { clave = globalThis.crypto.randomUUID(); }
+      catch { setErrorOperacion('No se pudo generar una clave segura para la operación.'); return; }
+      clavesReserva.current[detalleId] = clave;
+    }
+    await enviarReserva(detalle, { almacen_id: Number(almacenId), cantidad, clave_idempotencia: clave });
+  }
+
+  async function enviarLiberacion(reserva, body) {
+    const reservaId = String(reserva.id);
+    setOcupado(`liberar:${reservaId}`);
+    try {
+      await apiRequest(`/ventas/${pedido.id}/reservas/${reserva.id}/liberar`, {
+        token,
+        method: 'POST',
+        body,
+      });
+      delete clavesLiberacion.current[reservaId];
+      setCantidades((current) => ({ ...current, [`liberar:${reservaId}`]: '' }));
+      setMotivos((current) => ({ ...current, [reservaId]: '' }));
+      setErrorOperacion('');
+      setReintento(null);
+      cargarReservas(true);
+    } catch (requestError) {
+      if (Number(requestError?.status) >= 400 && Number(requestError?.status) < 500) {
+        delete clavesLiberacion.current[reservaId];
+        setReintento(null);
+      } else {
+        setReintento({ tipo: 'liberar', reserva, body });
+      }
+      setErrorOperacion(requestError.message);
+    } finally { setOcupado(''); }
+  }
+
+  async function liberarReserva(event, reserva) {
+    event?.preventDefault?.();
+    setErrorOperacion('');
+    const reservaId = String(reserva.id);
+    const cantidad = String(cantidades[`liberar:${reservaId}`] ?? '').trim();
+    const motivo = String(motivos[reservaId] ?? '').trim();
+    const pendiente = quantityUnits(reserva.cantidad_reservada ?? 0)
+      - quantityUnits(reserva.cantidad_consumida ?? 0)
+      - quantityUnits(reserva.cantidad_liberada ?? 0);
+    if (!permiteGestionar || !puedeLiberar) {
+      setErrorOperacion('No tienes permiso para liberar reservas en este pedido.');
+      return;
+    }
+    if (!validPositiveQuantity(cantidad) || quantityUnits(cantidad) > pendiente) {
+      setErrorOperacion(`Indica una cantidad positiva que no supere el saldo reservado (${formatQuantityUnits(pendiente > 0n ? pendiente : 0n)}).`);
+      return;
+    }
+    if (motivo.length < 3 || motivo.length > 500) {
+      setErrorOperacion('El motivo es obligatorio y debe tener entre 3 y 500 caracteres.');
+      return;
+    }
+    let clave = clavesLiberacion.current[reservaId];
+    if (!clave) {
+      try { clave = globalThis.crypto.randomUUID(); }
+      catch { setErrorOperacion('No se pudo generar una clave segura para la operación.'); return; }
+      clavesLiberacion.current[reservaId] = clave;
+    }
+    await enviarLiberacion(reserva, { cantidad, motivo, clave_idempotencia: clave });
+  }
+
+  function reintentarOperacion() {
+    if (!reintento || ocupado !== '') return;
+    if (reintento.tipo === 'crear') return enviarReserva(reintento.detalle, reintento.body);
+
+    return enviarLiberacion(reintento.reserva, reintento.body);
+  }
+
+  return <section className="return-origins-section print-screen-only" aria-labelledby="reservas-pedido-title">
+    <header className="return-section-heading"><div><strong id="reservas-pedido-title">Reservas de inventario del pedido</strong><small>La aprobación del pedido no reserva existencias. Las reservas se registran explícitamente y el servidor vuelve a validar el saldo al guardar.</small></div><button type="button" className="text-button" onClick={cargarReservas} disabled={cargando || Boolean(reintento)}>Actualizar reservas</button></header>
+    {errorCarga && <div className="notice error" role="alert" aria-live="assertive"><span aria-hidden="true">!</span><p>No se pudieron consultar las reservas. {errorCarga}</p><button type="button" className="text-button" onClick={cargarReservas} disabled={cargando}>Reintentar</button></div>}
+    {errorOperacion && <div className="notice error" role="alert" aria-live="assertive"><span aria-hidden="true">!</span><p>{errorOperacion}</p>{reintento && ocupado === '' && <button type="button" className="text-button" onClick={reintentarOperacion}>Reintentar operación</button>}</div>}
+    {!errorCarga && cargando && <div className="return-loading"><span className="spinner" /> Consultando reservas…</div>}
+    {!errorCarga && !cargando && <>
+      {lineasProducto.map((detalle) => {
+        const historial = reservasPorDetalle.get(String(detalle.id)) ?? [];
+        const disponibilidadLinea = disponibilidades.filter((item) => String(item.detalle_id ?? item.pedido_venta_detalle_id) === String(detalle.id));
+        const almacenElegido = almacenesElegidos[String(detalle.id)] ?? '';
+        const disponible = disponibilidadPara(detalle.id, almacenElegido);
+        const producto = detalle.producto ?? {};
+        const requiereTrazabilidad = producto.controla_lotes || producto.controla_series || producto.controla_vencimientos;
+        return <article className="return-origin-card" key={detalle.id}>
+          <header className="return-origin-heading"><div><strong>{detalle.codigo_producto ? `${detalle.codigo_producto} — ` : ''}{detalle.nombre_producto}</strong><small>Línea {detalle.id} · Pendiente de despacho: {formatQuantityUnits(quantityUnits(detalle.cantidad ?? 0) > quantityUnits(detalle.cantidad_despachada ?? 0) ? quantityUnits(detalle.cantidad ?? 0) - quantityUnits(detalle.cantidad_despachada ?? 0) : 0n)}</small></div></header>
+          {disponibilidadLinea.length > 0 ? <div className="return-history"><strong>Disponibilidad informada por almacén</strong><div className="table-scroll"><table className="return-source-table"><caption className="sr-only">Disponibilidad de {detalle.nombre_producto} por almacén, informada por la API</caption><thead><tr><th>Almacén</th><th>Disponible para reservar</th></tr></thead><tbody>{disponibilidadLinea.map((item) => {
+            const almacen = item.almacen?.nombre ?? almacenPorId.get(String(item.almacen_id))?.nombre ?? `Almacén ${item.almacen_id}`;
+            const cantidadDisponible = String(item.cantidad_disponible ?? '');
+            return <tr key={`${detalle.id}-${item.almacen_id}`}><td>{almacen}</td><td>{quantityPattern.test(cantidadDisponible) ? formatQuantityUnits(quantityUnits(cantidadDisponible)) : 'No disponible'}</td></tr>;
+          })}</tbody></table></div></div> : <p className="return-empty">La API no devolvió disponibilidad por almacén para esta línea; no se usará el stock físico como sustituto.</p>}
+          {historial.length ? <div className="return-history">
+            <div className="table-scroll"><table className="return-source-table"><caption className="sr-only">Reservas de inventario de {detalle.nombre_producto} por almacén</caption><thead><tr><th>Almacén</th><th>Reservado</th><th>Consumido</th><th>Liberado</th><th>Disponible para liberar</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
+              {historial.map((reserva) => {
+                const reservado = quantityUnits(reserva.cantidad_reservada ?? 0);
+                const consumido = quantityUnits(reserva.cantidad_consumida ?? 0);
+                const liberado = quantityUnits(reserva.cantidad_liberada ?? 0);
+                const restante = reservado > consumido + liberado ? reservado - consumido - liberado : 0n;
+                const almacen = reserva.almacen?.nombre ?? almacenPorId.get(String(reserva.almacen_id))?.nombre ?? `Almacén ${reserva.almacen_id}`;
+                return <tr key={reserva.id}>
+                  <td>{almacen}</td><td>{formatQuantityUnits(reservado)}</td><td>{formatQuantityUnits(consumido)}</td><td>{formatQuantityUnits(liberado)}</td><td>{formatQuantityUnits(restante)}</td><td>{reserva.estado || '—'}</td>
+                  <td>{restante > 0n && puedeLiberar && permiteGestionar ? <form className="reservation-release-form" onSubmit={(event) => liberarReserva(event, reserva)}>
+                    <label className="sr-only" htmlFor={`reserva-cantidad-${reserva.id}`}>Cantidad a liberar de la reserva {reserva.id}</label><input id={`reserva-cantidad-${reserva.id}`} aria-label={`Cantidad a liberar de la reserva ${reserva.id}`} inputMode="decimal" value={cantidades[`liberar:${reserva.id}`] ?? ''} onChange={(event) => { restablecerClaveLiberacion(String(reserva.id)); setErrorOperacion(''); setCantidades((current) => ({ ...current, [`liberar:${reserva.id}`]: event.target.value })); }} placeholder="Cantidad" disabled={ocupado !== '' || Boolean(reintento)} />
+                    <label className="sr-only" htmlFor={`reserva-motivo-${reserva.id}`}>Motivo de liberación de la reserva {reserva.id}</label><input id={`reserva-motivo-${reserva.id}`} aria-label={`Motivo de liberación de la reserva ${reserva.id}`} value={motivos[reserva.id] ?? ''} onChange={(event) => { restablecerClaveLiberacion(String(reserva.id)); setErrorOperacion(''); setMotivos((current) => ({ ...current, [reserva.id]: event.target.value })); }} maxLength="500" placeholder="Motivo" disabled={ocupado !== '' || Boolean(reintento)} />
+                    <button type="submit" className="secondary-button" disabled={ocupado !== '' || Boolean(reintento)}>{ocupado === `liberar:${reserva.id}` ? 'Liberando…' : 'Liberar'}</button>
+                  </form> : '—'}</td>
+                </tr>;
+              })}
+            </tbody></table></div>
+          </div> : <p className="return-empty">No hay reservas registradas para esta línea.</p>}
+          {puedeCrear && permiteGestionar && !requiereTrazabilidad && <form className="return-form reservation-create-form" onSubmit={(event) => crearReserva(event, detalle)}>
+            <div className="form-row">
+              <Field label={`Almacén para reservar ${detalle.nombre_producto}`} required><select aria-label={`Almacén para reservar ${detalle.nombre_producto}`} value={almacenElegido} onChange={(event) => { restablecerClaveReserva(String(detalle.id)); setErrorOperacion(''); setAlmacenesElegidos((current) => ({ ...current, [String(detalle.id)]: event.target.value })); }} disabled={cargandoAlmacenes || Boolean(errorAlmacenes) || ocupado !== '' || Boolean(reintento)} required>
+                <option value="">Seleccionar almacén</option>{almacenes.map((almacen) => <option key={almacen.id} value={almacen.id}>{almacen.codigo ? `${almacen.codigo} — ` : ''}{almacen.nombre}</option>)}
+              </select></Field>
+              <Field label={`Cantidad a reservar de ${detalle.nombre_producto}`} required><input aria-label={`Cantidad a reservar de ${detalle.nombre_producto}`} inputMode="decimal" value={cantidades[String(detalle.id)] ?? ''} onChange={(event) => { restablecerClaveReserva(String(detalle.id)); setErrorOperacion(''); setCantidades((current) => ({ ...current, [String(detalle.id)]: event.target.value })); }} placeholder="0" disabled={ocupado !== '' || Boolean(reintento)} required /></Field>
+              <div className="reservation-availability" aria-live="polite"><small>Disponibilidad reportada por API</small><strong>{disponible === undefined || !quantityPattern.test(String(disponible)) ? 'No disponible' : formatQuantityUnits(quantityUnits(disponible))}</strong></div>
+            </div>
+            {errorAlmacenes && <div className="notice error" role="alert"><p>No se pudieron consultar los almacenes. {errorAlmacenes}</p><button type="button" className="text-button" onClick={() => { setErrorAlmacenes(''); setCargandoAlmacenes(true); setRevision((current) => current + 1); }} disabled={cargandoAlmacenes}>Reintentar almacenes</button></div>}
+            {cargandoAlmacenes && <p className="muted">Consultando almacenes…</p>}
+            {!cargandoAlmacenes && !errorAlmacenes && !almacenes.length && <p className="muted">La API no devolvió almacenes activos para esta empresa.</p>}
+            {almacenElegido && disponible === undefined && !errorCarga && <p className="permission-footnote">La API no entregó disponibilidad para esta línea y almacén; no se permite reservar con cantidades físicas no verificadas.</p>}
+            <div className="form-actions"><button type="submit" className="primary-button" disabled={!permiteGestionar || cargandoAlmacenes || Boolean(errorAlmacenes) || ocupado !== '' || !almacenElegido || disponible === undefined}>{ocupado === `crear:${detalle.id}` ? 'Reservando…' : 'Registrar reserva'}</button></div>
+          </form>}
+          {puedeCrear && permiteGestionar && requiereTrazabilidad && <p className="permission-footnote">Esta línea requiere trazabilidad de lotes, series o vencimientos. La reserva debe enlazarse con esa trazabilidad antes de habilitarse desde esta pantalla.</p>}
+          {!permiteGestionar && <p className="permission-footnote">El estado actual del pedido no admite nuevas reservas ni liberaciones manuales.</p>}
+        </article>;
+      })}
+      {!lineasProducto.length && <p className="return-empty">El pedido no tiene líneas de productos con control de existencias.</p>}
+      {paginacion && Number(paginacion.last_page ?? 1) > 1 && <div className="return-history-heading"><small>Página {paginacion.current_page ?? pagina} de {paginacion.last_page} · {paginacion.total ?? reservas.length} reservas</small><div className="form-actions"><button type="button" className="secondary-button" onClick={() => { setCargando(true); setErrorCarga(''); setPagina((current) => Math.max(1, current - 1)); }} disabled={pagina <= 1 || cargando}>Anterior</button><button type="button" className="secondary-button" onClick={() => { setCargando(true); setErrorCarga(''); setPagina((current) => Math.min(Number(paginacion.last_page), current + 1)); }} disabled={pagina >= Number(paginacion.last_page) || cargando}>Siguiente</button></div></div>}
+    </>}
+  </section>;
 }
 
 function DetalleVentaSnapshot({ detalles }) {

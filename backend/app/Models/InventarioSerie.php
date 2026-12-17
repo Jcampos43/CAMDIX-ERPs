@@ -18,6 +18,8 @@ class InventarioSerie extends Model
 
     public const ESTADO_BAJA = 'baja';
 
+    public const ESTADO_FALTANTE = 'faltante';
+
     protected $table = 'inventario_series';
 
     protected $fillable = [
