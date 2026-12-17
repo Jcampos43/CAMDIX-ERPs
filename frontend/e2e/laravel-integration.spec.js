@@ -3,7 +3,7 @@ import { mostrarEnlaceNavegacion, navegarA } from './navegacion-erp.js';
 import process from 'node:process';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
-const apiBase = 'http://127.0.0.1:8000/api';
+const apiBase = process.env.CAMDIX_E2E_API_URL || 'http://127.0.0.1:8000/api';
 
 test('integración real Laravel recorre onboarding, compras, ventas, obligaciones, tesorería y conciliación', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere el servidor Laravel conectado al esquema MariaDB aislado autorizado.');
@@ -163,7 +163,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const numeroOrden = `OC${sufijoCodigo}`;
   await navegarA(page, /Compras/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
-  await expect(page.getByRole('heading', { name: 'Crear en compras' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crear en órdenes y recepciones' })).toBeVisible();
   await page.getByLabel('Número de orden').fill(numeroOrden);
   await page.getByLabel('Proveedor', { exact: true }).selectOption(String(proveedor.tercero.id));
   await page.getByLabel('Fecha').fill(fecha);
@@ -182,6 +182,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.getByLabel(`Cantidad Producto E2E ${sufijoCodigo}`).fill('3');
   await page.getByLabel(`Costo Producto E2E ${sufijoCodigo}`).fill('4.00');
   await page.getByRole('button', { name: 'Registrar recepción', exact: true }).click();
+  const confirmacionRecepcion = page.getByRole('dialog');
+  await expect(confirmacionRecepcion.getByRole('heading', { name: 'Recepción confirmada' })).toBeVisible();
+  await confirmacionRecepcion.locator('.movement-trace-results').getByRole('button', { name: 'Cerrar' }).click();
   await expect(page.getByRole('heading', { name: 'Órdenes de compra' })).toBeVisible();
   filaCompra = page.getByRole('row').filter({ hasText: numeroOrden });
   await expect(filaCompra.getByText('recibida')).toBeVisible();
@@ -216,7 +219,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.getByLabel('Número del comprobante').fill(`E2E-${sufijoCodigo}`);
   await page.getByLabel('Fecha del documento').fill(fecha);
   await page.getByLabel('Condición de pago').selectOption('credito');
-  await page.getByLabel('Vencimiento').fill(fechaVencimientoTexto);
+  await page.getByRole('textbox', { name: 'Vencimiento *' }).fill(fechaVencimientoTexto);
   await page.getByLabel('Cantidad a facturar').fill('3.000000');
   await page.getByLabel('Importe de línea').fill('12.00');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
@@ -257,9 +260,71 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(contenidoCsvCxP).toContain(fechaVencimientoTexto);
   expect(contenidoCsvCxP).toContain('12.00');
 
+  const ordenesConsolidadas = [];
+  for (const numero of [1, 2]) {
+    const numeroOrdenConsolidada = `OCC${sufijoCodigo}-${numero}`;
+    const ordenCreada = await enviarJson('/compras', {
+      numero: numeroOrdenConsolidada,
+      tercero_id: proveedor.tercero.id,
+      fecha,
+      detalles: [{ producto_id: producto.producto.id, cantidad: '1', precio_unitario: '4.00' }],
+    });
+    const idOrdenConsolidada = ordenCreada.compra.id;
+    const aprobacion = await request.post(`${apiBase}/compras/${idOrdenConsolidada}/aprobar`, { headers: authorization });
+    expect(aprobacion.status(), 'aprobar orden consolidada').toBe(200);
+    const ordenCompleta = (await consultarJson(`/compras/${idOrdenConsolidada}`)).compra;
+    const recepcion = await request.post(`${apiBase}/compras/${idOrdenConsolidada}/recepciones`, {
+      headers: authorization,
+      data: {
+        numero: `RECC${sufijoCodigo}-${numero}`,
+        almacen_id: almacen.almacen.id,
+        fecha,
+        detalles: [{ detalle_id: ordenCompleta.detalles[0].id, cantidad: '1', costo_unitario: '4.00' }],
+      },
+    });
+    expect(recepcion.status(), 'recibir orden consolidada').toBe(201);
+    ordenesConsolidadas.push({ id: idOrdenConsolidada, numero: numeroOrdenConsolidada });
+  }
+
+  await navegarA(page, /Facturas de proveedor/);
+  await page.getByRole('button', { name: '＋ Nueva factura' }).click();
+  await page.getByLabel('Orden de compra recibida').selectOption(String(ordenesConsolidadas[0].id));
+  const etiquetaOrdenAdicional = `${ordenesConsolidadas[1].numero} · Proveedor E2E ${sufijoCodigo}`;
+  const opcionOrdenAdicional = page.getByRole('checkbox', { name: etiquetaOrdenAdicional });
+  await expect(opcionOrdenAdicional).toBeVisible();
+  await opcionOrdenAdicional.check();
+  const cantidadesConsolidadas = page.getByLabel(`Cantidad a facturar Producto E2E ${sufijoCodigo}`);
+  const importesConsolidados = page.getByLabel(`Importe de línea Producto E2E ${sufijoCodigo}`);
+  await expect(cantidadesConsolidadas).toHaveCount(2);
+  await cantidadesConsolidadas.nth(0).fill('1.000000');
+  await cantidadesConsolidadas.nth(1).fill('1.000000');
+  await importesConsolidados.nth(0).fill('4.00');
+  await importesConsolidados.nth(1).fill('4.00');
+  const numeroFacturaConsolidada = `CNS-${sufijoCodigo}`;
+  await page.getByLabel('Número del comprobante').fill(numeroFacturaConsolidada);
+  await page.getByLabel('Fecha del documento').fill(fecha);
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  const filaFacturaConsolidada = page.getByRole('row').filter({ hasText: numeroFacturaConsolidada });
+  await expect(filaFacturaConsolidada).toBeVisible({ timeout: 15_000 });
+  await filaFacturaConsolidada.getByRole('button', { name: /^Confirmar factura / }).click();
+  await expect(filaFacturaConsolidada.getByText('confirmada')).toBeVisible({ timeout: 15_000 });
+
+  const facturasConsolidadas = await consultarJson('/facturas-proveedor?por_pagina=100');
+  const facturaConsolidada = facturasConsolidadas.facturas_proveedor.data.find((factura) => factura.documento_numero === numeroFacturaConsolidada);
+  expect(facturaConsolidada?.total).toBe('8.00');
+  expect(facturaConsolidada?.detalles.map((detalle) => Number(detalle.recepcion.orden_compra_id)).sort()).toEqual(
+    ordenesConsolidadas.map((orden) => orden.id).sort(),
+  );
+  const cuentasConsolidadas = await consultarJson('/cuentas-por-pagar?por_pagina=100');
+  const cuentasDeFacturaConsolidada = cuentasConsolidadas.cuentas_por_pagar.data.filter(
+    (cuenta) => cuenta.factura_proveedor?.documento_numero === numeroFacturaConsolidada,
+  );
+  expect(cuentasDeFacturaConsolidada).toHaveLength(1);
+  expect(cuentasDeFacturaConsolidada[0].total).toBe('8.00');
+
   await navegarA(page, /Ventas/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
-  await expect(page.getByRole('heading', { name: 'Crear en ventas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Crear en pedidos' })).toBeVisible();
   await page.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
   await page.getByLabel('Fecha').fill(fecha);
   await page.getByLabel('Producto de la línea 1', { exact: true }).selectOption(String(producto.producto.id));
@@ -283,6 +348,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const respuestaDespacho = await despachoCreadoPromise;
   expect(respuestaDespacho.status()).toBe(201);
   const { despacho: despachoE2E } = await respuestaDespacho.json();
+  const confirmacionDespacho = page.getByRole('dialog');
+  await expect(confirmacionDespacho.getByRole('heading', { name: 'Despacho confirmado' })).toBeVisible();
+  await confirmacionDespacho.locator('.movement-trace-results').getByRole('button', { name: 'Cerrar' }).click();
   await expect(page.getByRole('heading', { name: 'Pedidos de venta' })).toBeVisible();
   filaPedido = page.getByRole('row').filter({ hasText: cliente.tercero.razon_social }).first();
   await expect(filaPedido.getByText('despachado')).toBeVisible();
@@ -293,8 +361,21 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' })).toBeVisible();
   await despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' }).click();
   await despachoParaDevolver.getByLabel(`Cantidad a devolver de Producto E2E ${sufijoCodigo}`).fill('1');
+  const devolucionCreadaPromise = page.waitForResponse((response) => response.url().endsWith(`/api/ventas/${pedidoId}/despachos/${despachoE2E.id}/devoluciones`) && response.request().method() === 'POST');
+  const historialDevolucionesActualizadoPromise = page.waitForResponse(async (response) => {
+    if (!new URL(response.url()).pathname.endsWith(`/api/ventas/${pedidoId}/despachos/${despachoE2E.id}/devoluciones`) || response.request().method() !== 'GET' || response.status() !== 200) return false;
+    const historial = await response.json();
+    return historial.devoluciones?.data?.length === 1;
+  });
   await despachoParaDevolver.getByRole('button', { name: 'Confirmar devolución' }).click();
-  await expect(despachoParaDevolver.locator('.return-source-table tbody tr td').nth(3)).toHaveText('1');
+  const respuestaDevolucionInicial = await devolucionCreadaPromise;
+  expect(respuestaDevolucionInicial.status()).toBe(201);
+  const respuestaHistorialDevoluciones = await historialDevolucionesActualizadoPromise;
+  expect(respuestaHistorialDevoluciones.status()).toBe(200);
+  const devolucionesConfirmadas = await respuestaHistorialDevoluciones.json();
+  expect(devolucionesConfirmadas.devoluciones.data).toHaveLength(1);
+  expect(Number(devolucionesConfirmadas.devoluciones.data[0].detalles[0].despacho_venta_detalle_id)).toBe(Number(despachoE2E.detalles[0].id));
+  await expect(despachoParaDevolver.locator('.return-source-scroll .return-source-table tbody tr td').nth(3)).toHaveText('1', { timeout: 10_000 });
 
   await detalleVenta.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
   await navegarA(page, /Documentos de venta/);
@@ -315,7 +396,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   page.once('dialog', (dialog) => dialog.accept());
   await devolucionActiva.getByRole('button', { name: 'Revertir devolución' }).click();
   await expect(devolucionActiva.getByText('Revertida')).toBeVisible();
-  await expect(devolucionActiva.locator('.return-source-table tbody tr td').nth(3)).toHaveText('2');
+  await expect(devolucionActiva.locator('.return-source-scroll .return-source-table tbody tr td').nth(3)).toHaveText('2');
 
   await detalleVentaParaReversion.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
   await navegarA(page, /Documentos de venta/);
@@ -526,9 +607,8 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(extractos.some((extracto) => Number(extracto.cuenta_bancaria_id) === Number(cuentaId) && extracto.cerrado_at !== null)).toBe(true);
 
   await page.reload();
-  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
   await navegarA(page, /Inicio/);
-  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
   const tarjetaVencimientosProximos = page.locator('.upcoming-due-summary');
   await expect(tarjetaVencimientosProximos.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
   await expect(tarjetaVencimientosProximos.getByText('Por cobrar', { exact: true })).toBeVisible();
@@ -536,8 +616,8 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(tarjetaVencimientosProximos).not.toContainText('No se pudieron consultar');
   const tarjetaFacturasProveedor = page.locator('.supplier-invoice-summary');
   await expect(tarjetaFacturasProveedor.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
-  await expect(tarjetaFacturasProveedor.getByText('PEN 12.00', { exact: true })).toBeVisible();
-  await expect(tarjetaFacturasProveedor.getByText('1 factura', { exact: false })).toBeVisible();
+  await expect(tarjetaFacturasProveedor.getByText('PEN 20.00', { exact: true })).toBeVisible();
+  await expect(tarjetaFacturasProveedor.getByText('2 facturas', { exact: false })).toBeVisible();
   await expect(tarjetaFacturasProveedor).not.toContainText('No se pudo consultar el resumen');
   for (const etiqueta of ['Pedidos de venta', 'Órdenes de compra', 'Cuentas por cobrar', 'Cuentas por pagar']) {
     await expect(page.getByRole('button', { name: new RegExp(etiqueta) }).locator('strong')).toHaveText(/^[1-9]\d*$/, { timeout: 30_000 });

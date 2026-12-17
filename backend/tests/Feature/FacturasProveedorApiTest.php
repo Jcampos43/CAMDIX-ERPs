@@ -108,6 +108,75 @@ class FacturasProveedorApiTest extends TestCase
         $this->assertDatabaseCount('cuentas_por_pagar', 1);
     }
 
+    public function test_factura_consolida_recepciones_de_ordenes_del_mismo_proveedor_y_crea_una_cuenta(): void
+    {
+        [$empresa, $token, $proveedor, $ordenUno, $recepcionUno, $detalleUno, $usuario] = $this->prepararCompra('CONSOLIDADA');
+        $productoId = (int) $detalleUno->detalleCompra->producto_id;
+        [$ordenDos, $recepcionDos, $detalleDos] = $this->crearOrdenYRecepcion(
+            $empresa,
+            $usuario,
+            $proveedor,
+            $productoId,
+            (int) $recepcionUno->almacen_id,
+            'OC-CONSOLIDADA-2',
+        );
+
+        $datos = $this->datosFactura($proveedor, $ordenUno, $recepcionUno, $detalleUno, '5', '100.00');
+        $datos['ordenes_compra_ids'] = [$ordenUno->getKey(), $ordenDos->getKey()];
+        $datos['total'] = '200.00';
+        $datos['detalles'][] = [
+            'recepcion_compra_id' => $recepcionDos->getKey(),
+            'compra_detalle_id' => $detalleDos->compra_detalle_id,
+            'cantidad' => '5',
+            'importe' => '100.00',
+        ];
+
+        $creada = $this->solicitudConToken($token)->postJson('/api/facturas-proveedor', $datos)
+            ->assertCreated()
+            ->assertJsonPath('factura.orden_compra_id', $ordenUno->getKey())
+            ->assertJsonCount(2, 'factura.detalles')
+            ->assertJsonPath('factura.detalles.1.recepcion.orden_compra_id', $ordenDos->getKey());
+
+        $facturaId = $creada->json('factura.id');
+        $detalle = $this->solicitudConToken($token)->getJson('/api/facturas-proveedor/'.$facturaId)
+            ->assertOk()
+            ->assertJsonPath('factura_proveedor.detalles.1.recepcion.orden_compra.id', $ordenDos->getKey());
+
+        $this->solicitudConToken($token)->postJson('/api/facturas-proveedor/'.$facturaId.'/confirmar')
+            ->assertCreated()
+            ->assertJsonPath('cuenta_por_pagar.total', '200.00');
+
+        $this->assertDatabaseCount('cuentas_por_pagar', 1);
+        $this->assertDatabaseCount('factura_proveedor_detalles', 2);
+    }
+
+    public function test_factura_consolidada_rechaza_orden_de_otro_proveedor(): void
+    {
+        [$empresa, $token, $proveedor, $orden, $recepcion, $detalle, $usuario] = $this->prepararCompra('CONSOLIDADA-PROV');
+        $otroProveedor = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC',
+            'numero_documento' => 'PROV-OTRO-'.$this->documento++,
+            'razon_social' => 'Proveedor distinto',
+            'es_proveedor' => true,
+            'activo' => true,
+        ]);
+        [$ordenAjena] = $this->crearOrdenYRecepcion(
+            $empresa,
+            $usuario,
+            $otroProveedor,
+            (int) $detalle->detalleCompra->producto_id,
+            (int) $recepcion->almacen_id,
+            'OC-OTRO-PROVEEDOR',
+        );
+
+        $datos = $this->datosFactura($proveedor, $orden, $recepcion, $detalle, '1', '20.00');
+        $datos['ordenes_compra_ids'] = [$orden->getKey(), $ordenAjena->getKey()];
+
+        $this->solicitudConToken($token)->postJson('/api/facturas-proveedor', $datos)->assertNotFound();
+        $this->assertDatabaseCount('facturas_proveedor', 0);
+        $this->assertDatabaseCount('factura_proveedor_detalles', 0);
+    }
+
     public function test_http_no_acepta_una_orden_de_compra_de_otra_empresa_en_una_factura(): void
     {
         [, $tokenA, $proveedorA] = $this->prepararCompra('AISLAMIENTO-A');
@@ -241,7 +310,32 @@ class FacturasProveedorApiTest extends TestCase
         $token = $usuario->createToken('admin-api-'.$prefijo);
         $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
 
-        return [$empresa, $token->plainTextToken, $proveedor, $orden, $recepcion, $recepcion->detalles()->firstOrFail()];
+        return [$empresa, $token->plainTextToken, $proveedor, $orden, $recepcion, $recepcion->detalles()->firstOrFail(), $usuario];
+    }
+
+    private function crearOrdenYRecepcion(Empresa $empresa, User $usuario, Tercero $proveedor, int $productoId, int $almacenId, string $numero): array
+    {
+        $compras = app(CompraService::class);
+        $orden = $compras->crear($empresa, $usuario, [
+            'tercero_id' => $proveedor->getKey(),
+            'numero' => $numero,
+            'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $productoId, 'cantidad' => '5', 'precio_unitario' => '20.00']],
+        ]);
+        $compras->aprobar($empresa, $usuario, (int) $orden->getKey());
+        $detalleOrden = $orden->detalles()->firstOrFail();
+        $recepcion = $compras->registrarRecepcion($empresa, $usuario, (int) $orden->getKey(), [
+            'numero' => 'REC-'.$numero,
+            'almacen_id' => $almacenId,
+            'fecha' => '2026-12-07',
+            'detalles' => [[
+                'detalle_id' => $detalleOrden->getKey(),
+                'cantidad' => '5',
+                'costo_unitario' => '20.00',
+            ]],
+        ]);
+
+        return [$orden, $recepcion, $recepcion->detalles()->firstOrFail()];
     }
 
     /** @return array{Empresa, string} */

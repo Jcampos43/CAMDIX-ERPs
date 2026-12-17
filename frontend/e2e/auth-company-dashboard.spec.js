@@ -110,6 +110,9 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
   const controlReporteFinanciero = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlFacturasProveedor = { empresaAPendiente: false, liberarEmpresaA: null };
   const controlSaldosFavor = { empresaAPendiente: false, liberarEmpresaA: null };
+  let liberarSaldosFavorEmpresaA;
+  const esperaSaldosFavorEmpresaA = new Promise((resolve) => { liberarSaldosFavorEmpresaA = resolve; });
+  controlSaldosFavor.liberarEmpresaA = liberarSaldosFavorEmpresaA;
   const controlResumenOperativo = { empresaAPendiente: false, liberarEmpresaA: null };
   let liberarResumenOperativoEmpresaA;
   const esperaResumenOperativoEmpresaA = new Promise((resolve) => { liberarResumenOperativoEmpresaA = resolve; });
@@ -407,9 +410,9 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
         return responder(503, { message: 'Las órdenes recibidas no están disponibles.' });
       }
       const ordenes = estado === 'recibida'
-        ? [{ id: 501, numero: 'OC-00501', estado: 'recibida', tercero_id: 82, proveedor: { razon_social: 'Proveedor demo' } }]
+        ? [{ id: 501, numero: 'OC-00501', estado: 'recibida', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }]
         : estado === 'recepcion_parcial'
-          ? [{ id: 502, numero: 'OC-00502', estado: 'recepcion_parcial', tercero_id: 82, proveedor: { razon_social: 'Proveedor demo' } }]
+          ? [{ id: 502, numero: 'OC-00502', estado: 'recepcion_parcial', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }]
           : [];
       return responder(200, { compras: { data: ordenes, current_page: 1, total: ordenes.length } });
     }
@@ -421,7 +424,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
         return responder(503, { message: 'El detalle de la orden no está disponible.' });
       }
       return responder(200, { compra: {
-        id: 501, numero: 'OC-00501', estado: 'recibida', tercero_id: 82, proveedor: { razon_social: 'Proveedor demo' },
+        id: 501, numero: 'OC-00501', estado: 'recibida', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' },
         detalles: [
           { id: 900, producto: { nombre: 'Insumo inicial', codigo: 'INS-01' } },
           { id: 901, producto: { nombre: 'Insumo secundario', codigo: 'INS-02' } },
@@ -435,10 +438,12 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
 
     if (path === '/api/compras/502' && metodo === 'GET') {
       return responder(200, { compra: {
-        id: 502, numero: 'OC-00502', fecha: '2026-12-09', estado: 'recepcion_parcial',
+        id: 502, numero: 'OC-00502', fecha: '2026-12-09', estado: 'recepcion_parcial', tercero_id: 82, moneda: 'PEN',
         proveedor: { razon_social: 'Proveedor demo' },
         detalles: [{ id: 902, producto: { codigo: 'INS-03', nombre: 'Insumo parcial' }, cantidad: '5.000000', cantidad_recibida: '2.000000', precio_unitario: '12.50' }],
-        recepciones: [],
+        recepciones: [{ id: 702, numero: 'REC-00702', detalles: [
+          { id: 802, compra_detalle_id: 902, cantidad: '2.000000', detalle_compra: { producto: { nombre: 'Insumo parcial', codigo: 'INS-03' } } },
+        ] }],
       } });
     }
 
@@ -1181,10 +1186,9 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     if (path === '/api/reportes/saldos-favor') {
       const pagina = Number(url.searchParams.get('pagina') || 1);
       const esSegundaEmpresa = empresaActiva?.id === segundaEmpresa.id;
-      if (demorarSaldosFavorEmpresaA && !esSegundaEmpresa && !controlSaldosFavor.empresaAPendiente) {
+      if (demorarSaldosFavorEmpresaA && !esSegundaEmpresa) {
         controlSaldosFavor.empresaAPendiente = true;
-        await new Promise((resolve) => { controlSaldosFavor.liberarEmpresaA = resolve; });
-        controlSaldosFavor.liberarEmpresaA = null;
+        await esperaSaldosFavorEmpresaA;
       }
       const aplicadoCobro = tesoreria.aplicacionesCobros.reduce((total, solicitud) => total + solicitud.aplicaciones.reduce((suma, linea) => suma + aCentimos(linea.importe_operacion), 0n), 0n);
       const aplicadoPago = tesoreria.aplicacionesPagos.reduce((total, solicitud) => total + solicitud.aplicaciones.reduce((suma, linea) => suma + aCentimos(linea.importe_operacion), 0n), 0n);
@@ -5202,6 +5206,30 @@ test('asocia errores 422 de facturas de proveedor al producto correcto después 
   await expect(page.locator(`#${idMensaje}`)).toHaveText('La cantidad supera lo recibido.');
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/facturas-proveedor' && metodo === 'POST')).toBe(true);
   expect(api.documentosProveedor.body.detalles).toHaveLength(1);
+});
+
+test('consolida en el formulario recepciones de órdenes del mismo proveedor', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'compras.ver', 'compras.facturas.ver', 'compras.facturas.registrar', 'test.factura.proveedor.validation',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Facturas de proveedor');
+  await page.getByRole('button', { name: /Nueva factura/ }).click();
+  const formulario = page.locator('.invoice-form-card');
+  await formulario.getByLabel('Orden de compra recibida').selectOption('501');
+  await formulario.getByLabel('Orden de compra recibida').focus();
+  await formulario.getByRole('checkbox', { name: 'OC-00502 · Proveedor demo' }).check();
+  await formulario.getByLabel('Cantidad a facturar Insumo inicial').fill('1');
+  await formulario.getByLabel('Importe de línea Insumo inicial').fill('20.00');
+  await formulario.getByLabel('Cantidad a facturar Insumo parcial').fill('1');
+  await formulario.getByLabel('Importe de línea Insumo parcial').fill('12.50');
+  await formulario.getByLabel('Número del comprobante').fill('FV-CONSOLIDADA');
+  await formulario.getByRole('button', { name: 'Guardar borrador' }).click();
+
+  await expect(page.getByRole('alert')).toContainText('La cantidad supera lo recibido.');
+  expect(api.documentosProveedor.body.ordenes_compra_ids).toEqual([501, 502]);
+  expect(api.documentosProveedor.body.detalles).toHaveLength(2);
+  expect(api.documentosProveedor.body.detalles.map((linea) => linea.recepcion_compra_id)).toEqual([701, 702]);
 });
 
 test('no conserva una orden anterior ni permite guardar una factura si falla la carga inicial', async ({ page }) => {

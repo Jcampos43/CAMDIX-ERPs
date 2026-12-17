@@ -30,7 +30,7 @@ class FacturaProveedorController extends Controller
 
         $consulta = FacturaProveedor::query()
             ->where('empresa_id', $empresa->getKey())
-            ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion', 'cuotas', 'cuentaPorPagar.cuotas'])
+            ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'cuotas', 'cuentaPorPagar.cuotas'])
             ->orderByDesc('fecha_documento')
             ->orderByDesc('id');
 
@@ -68,7 +68,7 @@ class FacturaProveedorController extends Controller
         return response()->json([
             'factura_proveedor' => FacturaProveedor::query()
                 ->where('empresa_id', $this->empresaDelContexto($request)->getKey())
-                ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion', 'detalles.detalleCompra', 'cuotas', 'cuentaPorPagar.cuotas'])
+                ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'detalles.detalleCompra', 'cuotas', 'cuentaPorPagar.cuotas'])
                 ->whereKey($factura)
                 ->firstOrFail(),
         ]);

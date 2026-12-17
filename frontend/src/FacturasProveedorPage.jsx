@@ -94,6 +94,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
   const [ordenes, setOrdenes] = useState([]);
   const [ordenId, setOrdenId] = useState('');
   const [ordenSeleccionada, setOrdenSeleccionada] = useState(null);
+  const [ordenesAdicionalesIds, setOrdenesAdicionalesIds] = useState([]);
   const [lineas, setLineas] = useState([]);
   const [cargandoLineas, setCargandoLineas] = useState(false);
   const [values, setValues] = useState({
@@ -190,16 +191,19 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     setLineas((actuales) => actuales.map((linea, actual) => actual === indice ? { ...linea, [campo]: valor } : linea));
   }
 
-  function lineasDeOrden(orden, detallesFactura = []) {
-    const productosCompra = new Map((orden?.detalles ?? []).map((detalle) => [Number(detalle.id), detalle.producto]));
+  function lineasDeOrden(ordenesActuales, detallesFactura = []) {
+    const listaOrdenes = Array.isArray(ordenesActuales) ? ordenesActuales : (ordenesActuales ? [ordenesActuales] : []);
+    const productosCompra = new Map(listaOrdenes.flatMap((orden) => (orden?.detalles ?? []).map((detalle) => [Number(detalle.id), detalle.producto])));
     const detallePorRecepcionYCompra = new Map(detallesFactura.map((detalle) => [`${detalle.recepcion_compra_id}:${detalle.compra_detalle_id}`, detalle]));
 
-    return (orden?.recepciones ?? []).flatMap((recepcion) => (recepcion.detalles ?? []).map((detalle) => {
+    return listaOrdenes.flatMap((orden) => (orden?.recepciones ?? []).flatMap((recepcion) => (recepcion.detalles ?? []).map((detalle) => {
       const anterior = detallePorRecepcionYCompra.get(`${recepcion.id}:${detalle.compra_detalle_id}`);
       const producto = detalle.detalle_compra?.producto ?? productosCompra.get(Number(detalle.compra_detalle_id));
 
       return {
         key: `${recepcion.id}-${detalle.id}`,
+        orden_compra_id: Number(orden.id),
+        orden_numero: orden.numero,
         recepcion_compra_id: recepcion.id,
         compra_detalle_id: detalle.compra_detalle_id,
         recepcion_numero: recepcion.numero,
@@ -209,7 +213,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
         cantidad: anterior?.cantidad ?? '',
         importe: anterior?.importe ?? '',
       };
-    }));
+    })));
   }
 
   async function abrirFormulario(facturaParaEditar = null) {
@@ -221,6 +225,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     setOrdenes([]);
     setOrdenId('');
     setOrdenSeleccionada(null);
+    setOrdenesAdicionalesIds([]);
     setLineas([]);
     setDetalleFactura(null);
     setCargandoOrdenes(true);
@@ -254,16 +259,24 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
           fecha_vencimiento: String(cuota.fecha_vencimiento).slice(0, 10),
           porcentaje: String(cuota.porcentaje),
         })));
-        setOrdenId(String(factura.orden_compra_id));
+        const idsOrdenesFactura = [...new Set((factura.detalles ?? []).map((detalle) => Number(detalle.recepcion?.orden_compra_id)).filter(Boolean))];
+        const idsOrdenesCargar = idsOrdenesFactura.length ? idsOrdenesFactura : [Number(factura.orden_compra_id)];
+        const ordenesCargadas = await Promise.all(idsOrdenesCargar.map(async (id) => {
+          const ordenRespuesta = await apiRequest(`/compras/${id}`, { token });
+          return ordenRespuesta?.compra;
+        }));
+        const ordenPrincipal = ordenesCargadas.find((orden) => Number(orden?.id) === Number(factura.orden_compra_id)) ?? ordenesCargadas[0];
+        if (!ordenPrincipal) throw new Error('No se pudieron cargar las órdenes vinculadas a la factura.');
+        setOrdenId(String(ordenPrincipal.id));
+        setOrdenSeleccionada(ordenPrincipal);
+        setOrdenesAdicionalesIds(idsOrdenesCargar.filter((id) => Number(id) !== Number(ordenPrincipal.id)).map(String));
         setCargandoLineas(true);
-        const ordenRespuesta = await apiRequest(`/compras/${factura.orden_compra_id}`, { token });
-        const orden = ordenRespuesta?.compra;
-        setOrdenSeleccionada(orden ?? null);
-        setLineas(lineasDeOrden(orden, factura.detalles ?? []));
+        setLineas(lineasDeOrden(ordenesCargadas, factura.detalles ?? []));
       } else {
         setFacturaEnEdicion(null);
         setOrdenId('');
         setOrdenSeleccionada(null);
+        setOrdenesAdicionalesIds([]);
         setLineas([]);
         setValues({
           documento_tipo: '01',
@@ -282,6 +295,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
       setOrdenes([]);
       setOrdenId('');
       setOrdenSeleccionada(null);
+      setOrdenesAdicionalesIds([]);
       setLineas([]);
     } finally {
       setCargandoLineas(false);
@@ -302,6 +316,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     limpiarErroresCampos('orden_compra_id', 'proveedor_id', 'detalles');
     setOrdenId(id);
     setOrdenSeleccionada(null);
+    setOrdenesAdicionalesIds([]);
     setLineas([]);
     if (!id) return;
 
@@ -315,6 +330,37 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
       setLineas(recibos);
       if (!recibos.length) setError('La orden seleccionada no tiene líneas recibidas disponibles para facturar.');
     } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setCargandoLineas(false);
+    }
+  }
+
+  async function seleccionarOrdenesAdicionales(ids) {
+    limpiarErroresCampos('ordenes_compra_ids', 'detalles');
+    setOrdenesAdicionalesIds(ids);
+    if (!ordenSeleccionada) return;
+
+    setCargandoLineas(true);
+    setError('');
+    try {
+      const adicionales = await Promise.all(ids.map(async (id) => {
+        const respuesta = await apiRequest(`/compras/${id}`, { token });
+        return respuesta?.compra;
+      }));
+      const todas = [ordenSeleccionada, ...adicionales].filter(Boolean);
+      if (todas.some((orden) => Number(orden.tercero_id) !== Number(ordenSeleccionada.tercero_id))) {
+        throw new Error('Solo puedes consolidar órdenes del mismo proveedor.');
+      }
+      if (todas.some((orden) => orden.moneda !== ordenSeleccionada.moneda)) {
+        throw new Error('Solo puedes consolidar órdenes que tengan la misma moneda.');
+      }
+      const recibos = lineasDeOrden(todas);
+      setLineas(recibos);
+      if (!recibos.length) setError('Las órdenes seleccionadas no tienen líneas recibidas disponibles para facturar.');
+    } catch (requestError) {
+      setOrdenesAdicionalesIds([]);
+      setLineas(lineasDeOrden(ordenSeleccionada));
       setError(requestError.message);
     } finally {
       setCargandoLineas(false);
@@ -384,13 +430,15 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
 
     setSaving(true);
     const indicesLineasEnviadas = detalles.map(({ indice }) => indice);
+    const ordenesConLineas = [...new Set(detalles.map(({ linea }) => Number(linea.orden_compra_id)))];
     try {
       await apiRequest(facturaEnEdicion ? `/facturas-proveedor/${facturaEnEdicion}` : '/facturas-proveedor', {
         token,
         method: facturaEnEdicion ? 'PATCH' : 'POST',
         body: {
           proveedor_id: ordenSeleccionada.tercero_id,
-          orden_compra_id: ordenSeleccionada.id,
+          orden_compra_id: ordenesConLineas[0],
+          ordenes_compra_ids: ordenesConLineas,
           documento_tipo: values.documento_tipo,
           documento_serie: values.documento_serie,
           documento_numero: values.documento_numero.trim(),
@@ -449,9 +497,26 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
         {cargandoOrdenes ? <div className="table-loading" role="status"><span className="spinner" /> Cargando órdenes y recepciones…</div> : <div className="form-actions"><button type="button" className="secondary-button" onClick={cerrarFormulario} disabled={saving}>Cancelar</button><button type="button" className="primary-button" onClick={() => abrirFormulario(facturaEnEdicion ? { id: facturaEnEdicion } : null)} disabled={saving}>Reintentar carga</button></div>}
       </div> : <form className="profile-form" onSubmit={guardarBorrador}>
         <header><span className="eyebrow">{facturaEnEdicion ? 'EDITAR BORRADOR' : 'NUEVO DOCUMENTO DEL PROVEEDOR'}</span><h2>{facturaEnEdicion ? 'Editar borrador' : 'Registrar borrador'}</h2><p>La obligación se reconocerá después de revisar y confirmar este documento.</p></header>
-        <Campo label="Orden de compra recibida" required error={buscarErrorCampo('orden_compra_id', 'proveedor_id')}><select value={ordenId} onChange={(event) => seleccionarOrden(event.target.value)} required disabled={cargandoOrdenes || saving}><option value="">Selecciona una orden con recepciones</option>{ordenes.map((orden) => <option key={orden.id} value={orden.id}>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}</option>)}</select></Campo>
+        <Campo label="Orden de compra recibida" required error={buscarErrorCampo('orden_compra_id', 'proveedor_id')}><select value={ordenId} onChange={(event) => seleccionarOrden(event.target.value)} required disabled={cargandoOrdenes || saving || cargandoLineas}><option value="">Selecciona una orden con recepciones</option>{ordenes.map((orden) => <option key={orden.id} value={orden.id}>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}</option>)}</select></Campo>
         {formularioListo && ordenId && !ordenSeleccionada && !cargandoLineas && <div className="form-actions"><button type="button" className="secondary-button" onClick={() => seleccionarOrden(ordenId)}>Reintentar carga de la orden</button></div>}
         {ordenSeleccionada && <div className="inline-info"><span>↙</span> Proveedor: {ordenSeleccionada.proveedor?.razon_social}. La API validará que las cantidades e importes no superen lo recibido ni estén duplicados.</div>}
+        {ordenSeleccionada && <fieldset className="invoice-extra-orders" disabled={cargandoLineas || saving}>
+          <legend>Consolidar otras órdenes</legend>
+          <p>Solo se permiten órdenes del mismo proveedor y moneda. Cada línea conserva su recepción y orden de origen.</p>
+          {ordenes.filter((orden) => Number(orden.id) !== Number(ordenSeleccionada.id)).map((orden) => {
+            const compatible = Number(orden.tercero_id) === Number(ordenSeleccionada.tercero_id) && orden.moneda === ordenSeleccionada.moneda;
+            const checked = ordenesAdicionalesIds.includes(String(orden.id));
+            return <label className="invoice-extra-order" key={orden.id}>
+              <input type="checkbox" checked={checked} disabled={!compatible} onChange={(event) => seleccionarOrdenesAdicionales(
+                event.target.checked
+                  ? [...ordenesAdicionalesIds, String(orden.id)]
+                  : ordenesAdicionalesIds.filter((id) => id !== String(orden.id)),
+              )} />
+              <span>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}{!compatible && <small>Proveedor o moneda diferente</small>}</span>
+            </label>;
+          })}
+          {renderErrorCampo('ordenes_compra_ids')}
+        </fieldset>}
         <div className="form-row invoice-form-grid">
           <Campo label="Tipo de documento" required error={buscarErrorCampo('documento_tipo')}><select value={values.documento_tipo} onChange={(event) => cambiarValor('documento_tipo', event.target.value)}><option value="01">Factura</option><option value="03">Boleta</option><option value="00">Otro documento</option></select></Campo>
           <Campo label="Serie" required error={buscarErrorCampo('documento_serie')}><input value={values.documento_serie} onChange={(event) => cambiarValor('documento_serie', event.target.value.toUpperCase())} maxLength="20" required /></Campo>
@@ -464,8 +529,8 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
 
         {cargandoLineas ? <div className="table-loading"><span className="spinner" /> Cargando recepciones…</div> : lineas.length > 0 && <fieldset className="line-items-fieldset">
           <legend>Líneas recibidas que se facturarán</legend>
-          <div className="table-scroll"><table className="invoice-lines-table"><caption className="sr-only">Líneas de recepción disponibles para facturar</caption><thead><tr><th>Recepción</th><th>Producto</th><th>Cantidad recibida</th><th>Cantidad a facturar</th><th>Importe de línea</th></tr></thead><tbody>{lineas.map((linea, indice) => <tr key={linea.key}>
-            <td>{linea.recepcion_numero}</td><td>{linea.codigo_producto ? `${linea.codigo_producto} · ` : ''}{linea.producto}</td><td>{linea.cantidad_recibida}</td>
+          <div className="table-scroll"><table className="invoice-lines-table"><caption className="sr-only">Líneas de recepción disponibles para facturar</caption><thead><tr><th>Orden</th><th>Recepción</th><th>Producto</th><th>Cantidad recibida</th><th>Cantidad a facturar</th><th>Importe de línea</th></tr></thead><tbody>{lineas.map((linea, indice) => <tr key={linea.key}>
+            <td>{linea.orden_numero}</td><td>{linea.recepcion_numero}</td><td>{linea.codigo_producto ? `${linea.codigo_producto} · ` : ''}{linea.producto}</td><td>{linea.cantidad_recibida}</td>
             <td><input aria-label={`Cantidad a facturar ${linea.producto}`} inputMode="decimal" value={linea.cantidad} onChange={(event) => cambiarLinea(indice, 'cantidad', event.target.value)} placeholder="0.000000" {...atributosErrorCampo(`detalles.${indice}.cantidad`)} />{renderErrorCampo(`detalles.${indice}.cantidad`)}</td>
             <td><input aria-label={`Importe de línea ${linea.producto}`} inputMode="decimal" value={linea.importe} onChange={(event) => cambiarLinea(indice, 'importe', event.target.value)} placeholder="0.00" {...atributosErrorCampo(`detalles.${indice}.importe`)} />{renderErrorCampo(`detalles.${indice}.importe`)}</td>
           </tr>)}</tbody></table></div>
@@ -486,15 +551,15 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     <div className="table-card invoice-table-card">
       <div className="table-toolbar"><div><strong>{busqueda.trim() ? `${facturasVisibles.length} coincidencias en esta página` : `${paginacion?.total ?? facturas.length} facturas`}</strong><small>{loading ? 'Actualizando…' : 'Datos de la empresa activa'}</small></div><div className="toolbar-controls"><label className="quote-filter"><span>Estado</span><select aria-label="Filtrar facturas por estado" value={estadoFiltro} onChange={(event) => { setEstadoFiltro(event.target.value); setPagina(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="confirmada">Confirmada</option></select></label><label className="quote-filter"><span>Desde</span><input type="date" aria-label="Fecha desde" value={rangoFechas.desde} max={rangoFechas.hasta || undefined} onChange={(event) => { const desde = event.target.value; setRangoFechas((actual) => ({ desde, hasta: actual.hasta && actual.hasta < desde ? '' : actual.hasta })); setPagina(1); }} /></label><label className="quote-filter"><span>Hasta</span><input type="date" aria-label="Fecha hasta" value={rangoFechas.hasta} min={rangoFechas.desde || undefined} onChange={(event) => { setRangoFechas((actual) => ({ ...actual, hasta: event.target.value })); setPagina(1); }} /></label><label className="search-box"><span className="sr-only">Buscar facturas de esta página</span><span aria-hidden="true">⌕</span><input value={busqueda} onChange={(event) => setBusqueda(event.target.value)} placeholder="Buscar en la página…" /></label><button className="icon-button refresh-button" aria-label="Actualizar facturas" onClick={() => cargarFacturas(pagina)} disabled={loading}>↻</button></div></div>
       {loading ? <div className="table-loading"><span className="spinner" /> Cargando facturas…</div> : facturasVisibles.length === 0 ? <div className="empty-state"><span>▤</span><strong>No hay facturas de proveedor</strong><p>Registra un borrador para una compra que tenga recepciones.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Facturas de proveedor registradas</caption><thead><tr><th>Comprobante</th><th>Fecha</th><th>Proveedor</th><th>Orden</th><th>Pago</th><th>Moneda</th><th>Total</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{facturasVisibles.map((factura) => <tr key={factura.id}>
-        <td>{factura.documento_tipo}-{factura.documento_serie}-{factura.documento_numero}</td><td>{factura.fecha_documento}</td><td>{factura.proveedor?.razon_social ?? '—'}</td><td>{factura.orden_compra?.numero ?? '—'}</td><td>{factura.condicion_pago}</td><td>{factura.moneda}</td><td>{factura.total}</td><td><span className={`badge ${factura.estado === 'confirmada' ? 'badge-positive' : 'badge-neutral'}`}>{factura.estado}</span></td><td><div className="row-actions"><button className="action-link" aria-label={`Ver detalle de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => setDetalleFactura(factura)}>Detalle</button>{factura.estado === 'borrador' && puedeRegistrar && <button className="action-link" aria-label={`Editar borrador de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => abrirFormulario(factura)}>Editar</button>}{factura.estado === 'borrador' && puedeConfirmar && <button className="action-link" aria-label={`${confirmingId === factura.id ? 'Confirmando' : 'Confirmar'} factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => confirmar(factura)} disabled={confirmingId === factura.id}>{confirmingId === factura.id ? 'Confirmando…' : 'Confirmar'}</button>}</div></td>
+        <td>{factura.documento_tipo}-{factura.documento_serie}-{factura.documento_numero}</td><td>{factura.fecha_documento}</td><td>{factura.proveedor?.razon_social ?? '—'}</td><td>{[...new Set((factura.detalles ?? []).map((linea) => linea.recepcion?.orden_compra?.numero).filter(Boolean))].join(', ') || factura.orden_compra?.numero || '—'}</td><td>{factura.condicion_pago}</td><td>{factura.moneda}</td><td>{factura.total}</td><td><span className={`badge ${factura.estado === 'confirmada' ? 'badge-positive' : 'badge-neutral'}`}>{factura.estado}</span></td><td><div className="row-actions"><button className="action-link" aria-label={`Ver detalle de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => setDetalleFactura(factura)}>Detalle</button>{factura.estado === 'borrador' && puedeRegistrar && <button className="action-link" aria-label={`Editar borrador de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => abrirFormulario(factura)}>Editar</button>}{factura.estado === 'borrador' && puedeConfirmar && <button className="action-link" aria-label={`${confirmingId === factura.id ? 'Confirmando' : 'Confirmar'} factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => confirmar(factura)} disabled={confirmingId === factura.id}>{confirmingId === factura.id ? 'Confirmando…' : 'Confirmar'}</button>}</div></td>
       </tr>)}</tbody></table></div>}
       {paginacion?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de facturas"><button className="secondary-button" disabled={loading || pagina <= 1} onClick={() => cargarFacturas(pagina - 1)}>Anterior</button><span aria-live="polite">Página {paginacion.current_page} de {paginacion.last_page} · {paginacion.total} facturas</span><button className="secondary-button" disabled={loading || pagina >= paginacion.last_page} onClick={() => cargarFacturas(pagina + 1)}>Siguiente</button></div>}
     </div>
     {detalleFactura && <div className="modal-backdrop print-document-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetalleFactura(null); }}><section className="modal-card treasury-modal print-document" role="dialog" aria-modal="true" aria-labelledby="supplier-invoice-detail-title">
       <header className="modal-head"><div><span className="eyebrow">COMPRAS · DOCUMENTO INMUTABLE AL CONFIRMAR</span><h2 id="supplier-invoice-detail-title">Factura {detalleFactura.documento_serie}-{detalleFactura.documento_numero}</h2></div><button className="icon-button print-screen-only" aria-label="Cerrar detalle de factura" onClick={() => setDetalleFactura(null)}>×</button></header>
-      <div className="print-only document-print-banner"><span>REGISTRO INTERNO DE FACTURA DE PROVEEDOR</span><strong>No es una factura emitida por CAMDIX ERP.</strong></div><div className="treasury-detail-grid"><div><small>Proveedor</small><strong>{detalleFactura.proveedor?.razon_social ?? '—'}</strong></div><div><small>Orden de compra</small><strong>{detalleFactura.orden_compra?.numero ?? '—'}</strong></div><div><small>Fecha</small><strong>{detalleFactura.fecha_documento}</strong></div><div><small>Condición</small><strong>{detalleFactura.condicion_pago}</strong></div><div><small>Estado</small><strong>{detalleFactura.estado}</strong></div><div><small>Total</small><strong>{detalleFactura.moneda} {detalleFactura.total}</strong></div>{detalleFactura.cuenta_por_pagar && <div><small>Cuenta por pagar</small><strong>#{detalleFactura.cuenta_por_pagar.id}</strong></div>}</div>
+      <div className="print-only document-print-banner"><span>REGISTRO INTERNO DE FACTURA DE PROVEEDOR</span><strong>No es una factura emitida por CAMDIX ERP.</strong></div><div className="treasury-detail-grid"><div><small>Proveedor</small><strong>{detalleFactura.proveedor?.razon_social ?? '—'}</strong></div><div><small>Órdenes de compra</small><strong>{[...new Set((detalleFactura.detalles ?? []).map((linea) => linea.recepcion?.orden_compra?.numero).filter(Boolean))].join(', ') || detalleFactura.orden_compra?.numero || '—'}</strong></div><div><small>Fecha</small><strong>{detalleFactura.fecha_documento}</strong></div><div><small>Condición</small><strong>{detalleFactura.condicion_pago}</strong></div><div><small>Estado</small><strong>{detalleFactura.estado}</strong></div><div><small>Total</small><strong>{detalleFactura.moneda} {detalleFactura.total}</strong></div>{detalleFactura.cuenta_por_pagar && <div><small>Cuenta por pagar</small><strong>#{detalleFactura.cuenta_por_pagar.id}</strong></div>}</div>
       <h3 className="treasury-section-title">Recepciones facturadas</h3>
-      <div className="table-scroll"><table><caption className="sr-only">Recepciones incluidas en la factura del proveedor</caption><thead><tr><th>Recepción</th><th>Detalle de compra</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>{(detalleFactura.detalles ?? []).map((detalle) => <tr key={detalle.id}><td>{detalle.recepcion?.numero ?? `#${detalle.recepcion_compra_id}`}</td><td>#{detalle.compra_detalle_id}</td><td>{detalle.cantidad}</td><td>{detalleFactura.moneda} {detalle.importe}</td></tr>)}</tbody></table></div>
+       <div className="table-scroll"><table><caption className="sr-only">Recepciones incluidas en la factura del proveedor</caption><thead><tr><th>Orden</th><th>Recepción</th><th>Detalle de compra</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>{(detalleFactura.detalles ?? []).map((detalle) => <tr key={detalle.id}><td>{detalle.recepcion?.orden_compra?.numero ?? `#${detalle.recepcion?.orden_compra_id ?? detalleFactura.orden_compra_id}`}</td><td>{detalle.recepcion?.numero ?? `#${detalle.recepcion_compra_id}`}</td><td>#{detalle.compra_detalle_id}</td><td>{detalle.cantidad}</td><td>{detalleFactura.moneda} {detalle.importe}</td></tr>)}</tbody></table></div>
       {(detalleFactura.cuotas ?? []).length > 0 && <><h3 className="treasury-section-title">Vencimientos</h3><div className="table-scroll"><table><caption className="sr-only">Cronograma de vencimientos de la factura del proveedor</caption><thead><tr><th>Cuota</th><th>Vence</th><th>Porcentaje</th><th>Importe</th></tr></thead><tbody>{detalleFactura.cuotas.map((cuota) => <tr key={cuota.id}><td>{cuota.numero}</td><td>{String(cuota.fecha_vencimiento).slice(0, 10)}</td><td>{cuota.porcentaje}%</td><td>{detalleFactura.moneda} {cuota.importe}</td></tr>)}</tbody></table></div></>}
       <div className="form-actions print-screen-only"><button className="secondary-button" onClick={() => window.print()}>Imprimir registro</button><button className="secondary-button" onClick={() => setDetalleFactura(null)}>Cerrar</button>{detalleFactura.estado === 'borrador' && puedeRegistrar && <button className="primary-button" onClick={() => { setDetalleFactura(null); abrirFormulario(detalleFactura); }}>Editar borrador</button>}</div>
     </section></div>}

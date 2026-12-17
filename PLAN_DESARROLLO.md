@@ -2004,9 +2004,14 @@ Este ajuste no cambia el estado de las bases: la migración `2026_12_17_110000_c
 
 Fuentes consultadas: [SUNAT, Guías y Manuales CPE](https://cpe.sunat.gob.pe/guias-y-manuales) y [SUNAT, Guía de elaboración UBL 2.1 para factura](https://cpe.sunat.gob.pe/sites/default/files/inline-files/guia%2Bxml%2Bfactura%2Bversion%202-1%2B1%2B0%20%282%29_0%20%282%29.pdf).
 
-## Brechas de compras e importaciones — 2026-12-17
+## Compras: facturas consolidadas de varias órdenes — 2026-12-17
 
-- La auditoría encontró API y UI de órdenes/recepciones, devoluciones, facturas de proveedor y CxP. La factura existente valida cantidades/importes pendientes por recepción y evita comprobantes repetidos del proveedor.
-- Limitación funcional: una cabecera de factura guarda un único `orden_compra_id`; sus líneas se vinculan a recepciones/detalles de esa orden. Como decisión técnica propuesta, permitir facturas consolidadas solo cuando todas las órdenes sean de la misma empresa, proveedor y moneda, manteniendo cada línea enlazada a su recepción/detalle. Requiere migración aditiva de relación invoice-order y adaptación de UI/reportes antes de implementarse.
-- No hay módulo de importación aduanera. Mantener su alcance bloqueado hasta validar documentación, Incoterms, clasificación, impuestos y política de costos de internación con especialistas. No capitalizar costos en existencias ni crear asientos sin criterio aprobado.
-- Siguiente paso: continuar módulos independientes del respaldo/migración pendiente y de la validación especializada; registrar por separado la implementación de consolidación cuando pueda probarse con el esquema actualizado.
+- [x] Permitir una factura que agrupe órdenes de la misma empresa/proveedor/moneda y validar cada línea contra recepciones pendientes dentro de una transacción.
+- [x] Conservar trazabilidad por línea hasta recepción, detalle y orden de compra; cada orden seleccionada debe estar representada en al menos una línea.
+- [x] Crear una única CxP y vencimientos para la factura consolidada; impedir duplicar comprobante o cantidades/importes recibidos.
+- [x] Exponer todos los orígenes en API y React, sin cambiar el esquema existente ni dejar de cumplir el `orden_compra_id` principal de la cabecera.
+- [x] Agregar pruebas Feature de consolidación y rechazo de órdenes de otro proveedor; Playwright mockeado del formulario; PHPUnit completo **438/438, 5.408 aserciones**, frontend **26/26**, ESLint, Vite build y Pint aprobados.
+- [x] Ejecutar E2E React/Laravel/MariaDB del flujo consolidado en el esquema aislado existente: **1/1 aprobada**, sin usar `camdix_erp` y conservando fixtures.
+- [ ] No existe aún módulo de importación aduanera. Obtener definición de documentación, Incoterms, clasificación y tributos y validar con especialistas la capitalización de costos antes de implementar obligaciones o aumentar el costo del inventario.
+
+El cambio de factura consolidada no requiere migración. `facturas_proveedor.orden_compra_id` permanece como vínculo principal de compatibilidad; los orígenes adicionales se determinan mediante las líneas asociadas a recepciones y sus órdenes. La migración aditiva de asignaciones físicas de reservas continúa pendiente de respaldo/restauración autorizados y es independiente de esta etapa.

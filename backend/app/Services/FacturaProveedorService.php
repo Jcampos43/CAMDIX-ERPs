@@ -32,8 +32,9 @@ class FacturaProveedorService
     {
         return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): FacturaProveedor {
             $datos = $this->validarDatos($datos, $empresaBloqueada);
-            $orden = $this->buscarOrden($empresaBloqueada, (int) $datos['orden_compra_id']);
-            $this->validarProveedorOrden($orden, (int) $datos['proveedor_id']);
+            $ordenes = $this->buscarOrdenes($empresaBloqueada, $datos);
+            $orden = $ordenes->firstWhere('id', (int) $datos['orden_compra_id']);
+            $this->validarProveedorOrdenes($ordenes, (int) $datos['proveedor_id']);
             $this->validarTipoCambio($empresaBloqueada, $orden->moneda, $datos);
             $this->validarComprobanteUnico($empresaBloqueada, $datos);
 
@@ -44,7 +45,7 @@ class FacturaProveedorService
             $factura->total_moneda_base = '0.00';
             $factura->save();
 
-            $totales = $this->sincronizarDetalles($empresaBloqueada, $orden, $factura, $datos);
+            $totales = $this->sincronizarDetalles($empresaBloqueada, $ordenes->modelKeys(), $factura, $datos);
             $this->validarTotalExacto($datos['total'], $totales['total']);
             $factura->forceFill([
                 'total' => $totales['total'],
@@ -52,7 +53,7 @@ class FacturaProveedorService
             ])->save();
             $this->sincronizarCuotasBorrador($factura, $datos, $totales);
 
-            return $factura->load(['proveedor', 'ordenCompra', 'detalles', 'cuotas']);
+            return $factura->load(['proveedor', 'ordenCompra', 'detalles.recepcion.ordenCompra', 'cuotas']);
         });
     }
 
@@ -69,8 +70,9 @@ class FacturaProveedorService
             abort_unless($factura->estado === FacturaProveedor::ESTADO_BORRADOR, 409, 'Solo se pueden modificar facturas en borrador.');
 
             $datos = $this->validarDatos($datos, $empresaBloqueada);
-            $orden = $this->buscarOrden($empresaBloqueada, (int) $datos['orden_compra_id']);
-            $this->validarProveedorOrden($orden, (int) $datos['proveedor_id']);
+            $ordenes = $this->buscarOrdenes($empresaBloqueada, $datos);
+            $orden = $ordenes->firstWhere('id', (int) $datos['orden_compra_id']);
+            $this->validarProveedorOrdenes($ordenes, (int) $datos['proveedor_id']);
             $this->validarTipoCambio($empresaBloqueada, $orden->moneda, $datos);
             $this->validarComprobanteUnico($empresaBloqueada, $datos, $facturaId);
 
@@ -81,7 +83,7 @@ class FacturaProveedorService
             $factura->detalles()->delete();
             $factura->cuotas()->delete();
 
-            $totales = $this->sincronizarDetalles($empresaBloqueada, $orden, $factura, $datos);
+            $totales = $this->sincronizarDetalles($empresaBloqueada, $ordenes->modelKeys(), $factura, $datos);
             $this->validarTotalExacto($datos['total'], $totales['total']);
             $factura->forceFill([
                 'total' => $totales['total'],
@@ -89,7 +91,7 @@ class FacturaProveedorService
             ])->save();
             $this->sincronizarCuotasBorrador($factura, $datos, $totales);
 
-            return $factura->load(['proveedor', 'ordenCompra', 'detalles', 'cuotas']);
+            return $factura->load(['proveedor', 'ordenCompra', 'detalles.recepcion.ordenCompra', 'cuotas']);
         });
     }
 
@@ -111,9 +113,29 @@ class FacturaProveedorService
                 abort_unless($factura->estado === FacturaProveedor::ESTADO_BORRADOR, 409, 'La factura no se encuentra en un estado confirmable.');
             }
 
-            $orden = $this->buscarOrden($empresaBloqueada, (int) $factura->orden_compra_id);
             $lineas = $factura->detalles()->orderBy('id')->get();
             abort_if($lineas->isEmpty(), 409, 'La factura requiere al menos una línea vinculada a una recepción.');
+
+            $idsOrdenesDeLineas = DB::table('recepciones_compra')
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->whereIn('id', $lineas->pluck('recepcion_compra_id')->unique())
+                ->orderBy('orden_compra_id')
+                ->pluck('orden_compra_id')
+                ->map(fn ($id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+            $datosOrdenes = [
+                'orden_compra_id' => (int) $factura->orden_compra_id,
+                'ordenes_compra_ids' => $idsOrdenesDeLineas,
+            ];
+            $ordenes = $this->buscarOrdenes($empresaBloqueada, $datosOrdenes);
+            $this->validarProveedorOrdenes($ordenes, (int) $factura->proveedor_id);
+            $datosTipoCambio = [
+                'moneda' => $factura->moneda,
+                'tipo_cambio' => (string) $factura->tipo_cambio,
+            ];
+            $this->validarTipoCambio($empresaBloqueada, $ordenes->first()->moneda, $datosTipoCambio);
 
             $datosLineas = $lineas->map(fn ($linea): array => [
                 'recepcion_compra_id' => (int) $linea->recepcion_compra_id,
@@ -126,7 +148,9 @@ class FacturaProveedorService
                 'tipo_cambio' => (string) $factura->tipo_cambio,
                 'detalles' => $datosLineas,
             ];
-            $totales = $this->validarCapacidadDeRecepciones($empresaBloqueada, $orden, $datos, (int) $factura->getKey());
+            $datos['orden_compra_id'] = (int) $factura->orden_compra_id;
+            $datos['ordenes_compra_ids'] = $idsOrdenesDeLineas;
+            $totales = $this->validarCapacidadDeRecepciones($empresaBloqueada, $ordenes->modelKeys(), $datos, (int) $factura->getKey());
             $this->validarTotalExacto((string) $factura->total, $totales['total']);
             $cuotasFactura = $factura->cuotas()->orderBy('numero')->get();
             $this->validarCronogramaPersistido($factura, $cuotasFactura, $totales);
@@ -201,6 +225,8 @@ class FacturaProveedorService
             'usuario_confirma_id' => ['prohibited'],
             'proveedor_id' => ['required', 'integer', 'min:1'],
             'orden_compra_id' => ['required', 'integer', 'min:1'],
+            'ordenes_compra_ids' => ['sometimes', 'array', 'min:1', 'max:50'],
+            'ordenes_compra_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
             'documento_tipo' => ['required', 'string', 'min:1', 'max:2', 'regex:/^[A-Z0-9]{1,2}$/'],
             'documento_serie' => ['required', 'string', 'min:1', 'max:20', 'regex:/^[A-Z0-9-]{1,20}$/'],
             'documento_numero' => ['required', 'string', 'min:1', 'max:30', 'regex:/^[A-Z0-9-]{1,30}$/'],
@@ -224,6 +250,10 @@ class FacturaProveedorService
             ? (string) BigDecimal::of($validado['tipo_cambio'])->toScale(8, RoundingMode::HalfUp)
             : '1.00000000';
         $validado['total'] = (string) BigDecimal::of($validado['total'])->toScale(2, RoundingMode::Unnecessary);
+        $validado['ordenes_compra_ids'] = array_values(array_unique(array_map(
+            'intval',
+            [...($validado['ordenes_compra_ids'] ?? []), (int) $validado['orden_compra_id']],
+        )));
 
         return $validado;
     }
@@ -248,32 +278,54 @@ class FacturaProveedorService
         ];
     }
 
-    private function buscarOrden(Empresa $empresa, int $ordenId): OrdenCompra
+    /** @param array<string, mixed> $datos
+     * @return Collection<int, OrdenCompra>
+     */
+    private function buscarOrdenes(Empresa $empresa, array $datos): Collection
     {
-        $orden = $empresa->ordenesCompra()
+        $ids = array_values(array_unique(array_map(
+            'intval',
+            [...($datos['ordenes_compra_ids'] ?? []), (int) $datos['orden_compra_id']],
+        )));
+        sort($ids, SORT_NUMERIC);
+        $ordenes = $empresa->ordenesCompra()
             ->with('proveedor')
-            ->whereKey($ordenId)
+            ->whereIn('id', $ids)
+            ->orderBy('id')
             ->lockForUpdate()
-            ->firstOrFail();
+            ->get();
 
-        abort_unless(
-            in_array($orden->estado, [OrdenCompra::ESTADO_RECEPCION_PARCIAL, OrdenCompra::ESTADO_RECIBIDA], true),
-            409,
-            'La factura del proveedor requiere una orden con recepciones registradas.'
-        );
+        abort_unless($ordenes->count() === count($ids), 404, 'Una o más órdenes no están disponibles en la empresa activa.');
+        foreach ($ordenes as $orden) {
+            abort_unless(
+                in_array($orden->estado, [OrdenCompra::ESTADO_RECEPCION_PARCIAL, OrdenCompra::ESTADO_RECIBIDA], true),
+                409,
+                'Cada orden facturada debe tener recepciones registradas.'
+            );
+        }
 
-        return $orden;
+        return $ordenes;
     }
 
-    private function validarProveedorOrden(OrdenCompra $orden, int $proveedorId): void
+    /** @param Collection<int, OrdenCompra> $ordenes */
+    private function validarProveedorOrdenes(Collection $ordenes, int $proveedorId): void
     {
-        abort_unless(
-            (int) $orden->tercero_id === $proveedorId
-                && $orden->proveedor !== null
-                && $orden->proveedor->es_proveedor,
-            404,
-            'Proveedor u orden no disponible en la empresa activa.'
-        );
+        $moneda = null;
+        foreach ($ordenes as $orden) {
+            abort_unless(
+                (int) $orden->tercero_id === $proveedorId
+                    && $orden->proveedor !== null
+                    && $orden->proveedor->es_proveedor,
+                404,
+                'Proveedor u orden no disponible en la empresa activa.'
+            );
+            if ($moneda !== null && $orden->moneda !== $moneda) {
+                throw ValidationException::withMessages([
+                    'ordenes_compra_ids' => 'Una factura consolidada solo puede incluir órdenes con la misma moneda.',
+                ]);
+            }
+            $moneda = $orden->moneda;
+        }
     }
 
     /** @param array<string, mixed> $datos */
@@ -315,9 +367,16 @@ class FacturaProveedorService
     /** @param array<string, mixed> $datos
      * @return array{total: string, total_moneda_base: string}
      */
-    private function sincronizarDetalles(Empresa $empresa, OrdenCompra $orden, FacturaProveedor $factura, array $datos): array
+    private function sincronizarDetalles(Empresa $empresa, array $ordenIds, FacturaProveedor $factura, array $datos): array
     {
-        $lineas = $this->validarCapacidadDeRecepciones($empresa, $orden, $datos);
+        $lineas = $this->validarCapacidadDeRecepciones($empresa, $ordenIds, $datos);
+        $ordenesConLineas = collect($lineas['lineas'])->pluck('orden_compra_id')->unique()->sort()->values()->all();
+        $ordenesSolicitadas = collect($ordenIds)->unique()->sort()->values()->all();
+        if ($ordenesConLineas !== $ordenesSolicitadas) {
+            throw ValidationException::withMessages([
+                'ordenes_compra_ids' => 'Cada orden seleccionada debe tener al menos una línea recibida incluida en la factura.',
+            ]);
+        }
         foreach ($lineas['lineas'] as $linea) {
             $detalle = new FacturaProveedorDetalle;
             $detalle->forceFill([
@@ -335,9 +394,9 @@ class FacturaProveedorService
     }
 
     /** @param array<string, mixed> $datos
-     * @return array{lineas: list<array{recepcion_compra_id: int, compra_detalle_id: int, cantidad: string, importe: string, importe_moneda_base: string}>, total: string, total_moneda_base: string}
+     * @return array{lineas: list<array{orden_compra_id: int, recepcion_compra_id: int, compra_detalle_id: int, cantidad: string, importe: string, importe_moneda_base: string}>, total: string, total_moneda_base: string}
      */
-    private function validarCapacidadDeRecepciones(Empresa $empresa, OrdenCompra $orden, array $datos, ?int $excluirFacturaId = null): array
+    private function validarCapacidadDeRecepciones(Empresa $empresa, array $ordenIds, array $datos, ?int $excluirFacturaId = null): array
     {
         $lineas = [];
         $total = BigDecimal::zero()->toScale(2);
@@ -355,12 +414,13 @@ class FacturaProveedorService
             $duplicados[$llave] = true;
 
             $recepcion = $empresa->recepcionesCompra()
-                ->where('orden_compra_id', $orden->getKey())
+                ->whereIn('orden_compra_id', $ordenIds)
                 ->whereKey($recepcionId)
+                ->with('ordenCompra')
                 ->lockForUpdate()
                 ->first();
             if ($recepcion === null) {
-                throw ValidationException::withMessages(["detalles.{$indice}.recepcion_compra_id" => 'La recepción no pertenece a la orden y empresa activas.']);
+                throw ValidationException::withMessages(["detalles.{$indice}.recepcion_compra_id" => 'La recepción no pertenece a una de las órdenes y empresas activas.']);
             }
 
             $origen = RecepcionCompraDetalle::query()
@@ -418,6 +478,7 @@ class FacturaProveedorService
             }
 
             $lineas[] = [
+                'orden_compra_id' => (int) $recepcion->orden_compra_id,
                 'recepcion_compra_id' => $recepcion->getKey(),
                 'compra_detalle_id' => $compraDetalleId,
                 'cantidad' => (string) $cantidad,

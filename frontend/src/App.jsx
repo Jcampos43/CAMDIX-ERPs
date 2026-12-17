@@ -928,7 +928,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
   const [reintentoSaldosTesoreria, setReintentoSaldosTesoreria] = useState(0);
   const [antiguedad, setAntiguedad] = useState({ data: {}, errors: {}, loading: false });
   const [reintentoAntiguedad, setReintentoAntiguedad] = useState(0);
-  const [vencimientosProximos, setVencimientosProximos] = useState({ data: {}, errors: {}, loading: false });
+  const [vencimientosProximos, setVencimientosProximos] = useState({ data: {}, errors: {}, loading: true });
   const [reintentoVencimientos, setReintentoVencimientos] = useState(0);
   const [ventasFinancieras, setVentasFinancieras] = useState({ data: null, loading: false, error: '' });
   const [reintentoVentasFinancieras, setReintentoVentasFinancieras] = useState(0);
@@ -2510,6 +2510,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
   const [creditErrors, setCreditErrors] = useState({});
   const [creditBusyId, setCreditBusyId] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const historyRequestId = useRef(0);
   const idempotencyKey = useRef(null);
   const reversalKeys = useRef(new Map());
   const creditKeys = useRef(new Map());
@@ -2517,20 +2518,22 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
 
   const loadHistory = useCallback(async () => {
     if (!canView) return;
+    const requestId = ++historyRequestId.current;
     setLoading(true);
     setError('');
     try {
-      setReturns(await loadAllReturns(endpoint, token));
+      const history = await loadAllReturns(endpoint, token);
+      if (requestId === historyRequestId.current) setReturns(history);
     } catch (requestError) {
-      setError(requestError.message);
+      if (requestId === historyRequestId.current) setError(requestError.message);
     } finally {
-      setLoading(false);
+      if (requestId === historyRequestId.current) setLoading(false);
     }
   }, [canView, endpoint, token]);
 
   useEffect(() => {
-    // loadHistory performs asynchronous requests; state updates occur after their responses.
     loadHistory();
+    return () => { historyRequestId.current += 1; };
   }, [loadHistory, reloadKey]);
 
   const sourceById = new Map(sourceLines.map((line) => [String(line.id), line]));
@@ -2682,6 +2685,12 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
           detalles,
         },
       });
+      if (response?.devolucion?.id) {
+        setReturns((current) => [
+          response.devolucion,
+          ...current.filter((entry) => Number(entry.id) !== Number(response.devolucion.id)),
+        ]);
+      }
       onNotice({ type: 'success', text: response?.message || `Devolución ${response?.devolucion?.numero || ''} registrada.` });
       setFormOpen(false);
       setQuantities({});
