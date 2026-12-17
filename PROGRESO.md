@@ -2921,3 +2921,10 @@ Avance estimado: **ERP 74% / MVP navegable 98%**, cobertura técnica aproximada,
 - `git diff --check` pasó. La inspección de cambios confirmó que no hay `.env`, dumps/respaldos, dependencias, artefactos generados ni archivos de prueba temporales en el conjunto de cambios; el escaneo de alta confianza no detectó claves privadas, tokens conocidos ni URI con credenciales. `backend/.env` está ignorado y `backend/.env.example` está permitido. Se conserva intacta la etiqueta `v0.1.0-rc.1`.
 
 Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migración pendiente; después verificar reservas físicas contra MariaDB y sus carreras. En paralelo, continuar la revisión de módulos pendientes que no requieran criterio contable especializado. La contabilidad general, la capitalización de trabajo en proceso y el reconocimiento de costos de fabricación permanecen bloqueados hasta validación contable; la emisión fiscal real permanece deshabilitada hasta validar los artefactos oficiales de SUNAT.
+
+## Actualización de dependencias de seguridad — 2026-12-17
+
+- Composer audit detectó el advisory alto GHSA-jxpx-53gf-mvvw en guzzlehttp/guzzle 8.7.0. GitHub identifica como parche 8.8.1 para la rama 8.x; el escenario vulnerable requiere un servidor CLI que copie cabeceras HTTP a $_SERVER y un cliente Guzzle creado durante la solicitud.
+- Se ejecutó Composer mediante PHP 8.3.37 y se actualizó únicamente Guzzle a 8.8.1 y guzzlehttp/psr7 a 3.7.0, versión mínima compatible requerida por esa revisión. El dry-run confirmó dos actualizaciones y cero instalaciones/eliminaciones.
+- Composer audit posterior: sin avisos. npm audit del backend y frontend: cero vulnerabilidades cada uno. PHPUnit completo después del cambio: **433/433, 5.376 aserciones**. No hubo cambios en composer.json ni en código de aplicación.
+- Referencia primaria: [GHSA-jxpx-53gf-mvvw de Guzzle](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw). El cambio queda separado del bloque de inventario y sin migraciones.
