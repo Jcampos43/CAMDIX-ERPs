@@ -3270,8 +3270,31 @@ test('asocia errores 422 de líneas comerciales al renglón enviado por la API',
 test('registra una devolución parcial y emite el crédito comercial desde el detalle de venta', async ({ page }) => {
   const api = await interceptarApi(page, [
     'ventas.ver', 'ventas.devoluciones.ver', 'ventas.devoluciones.registrar', 'ventas.devoluciones.revertir',
-    'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes',
+    'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes', 'inventario.lotes.seleccion_manual',
   ]);
+  await page.route('**/api/ventas/321', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const pedido = {
+      id: 321, numero: 'PV-000321', estado: 'despachado', moneda: 'PEN', total: '118.00', cliente: { razon_social: 'Cliente de prueba' },
+      detalles: [
+        { id: 431, codigo_producto: 'P-00', nombre_producto: 'Producto secundario', tipo_producto: 'producto', simbolo_unidad: 'und', cantidad: '1.000000', cantidad_despachada: '1.000000' },
+        { id: 432, producto_id: 702, codigo_producto: 'P-01', nombre_producto: 'Producto demo', producto: { id: 702, tipo: 'producto', controla_lotes: true, controla_series: false }, tipo_producto: 'producto', simbolo_unidad: 'und', cantidad: '1.000000', cantidad_despachada: '1.000000' },
+      ],
+      despachos: [{ id: 801, numero: 'DES-000801', fecha: '2026-12-08', almacen: { nombre: 'Almacen principal' }, detalles: [
+        { id: 990, pedido_venta_detalle_id: 431, cantidad: '1.000000', operacion_inventario: { movimientos: [{ id: 880, producto_id: 701 }] } },
+        { id: 991, pedido_venta_detalle_id: 432, cantidad: '1.000000', operacion_inventario: { movimientos: [{ id: 9901, producto_id: 702 }] } },
+      ] }], devoluciones: [],
+    };
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pedido }) });
+  });
+  await page.route('**/api/inventario/movimientos/9901/trazabilidad', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ movimiento: { id: 9901 }, lotes: [
+      { id: 1, sentido: 'salida', lote_id: 41, cantidad: '0.600000', lote: { id: 41, codigo_lote: 'LOTE-A' } },
+      { id: 2, sentido: 'salida', lote_id: 42, cantidad: '0.400000', lote: { id: 42, codigo_lote: 'LOTE-B' } },
+    ], series: [] }),
+  }));
   page.on('dialog', (dialog) => dialog.accept('Reversión autorizada con sustento'));
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, /^Ventas$/);
@@ -3281,7 +3304,11 @@ test('registra una devolución parcial y emite el crédito comercial desde el de
 
   const panel = page.locator('.return-origin-card');
   await panel.getByRole('button', { name: 'Registrar devolución' }).click();
+  await expect(panel.getByLabel('Cantidad a devolver del lote LOTE-A de Producto demo')).toBeVisible();
   await panel.getByLabel('Cantidad a devolver de Producto demo').fill('0.500000');
+  await panel.getByLabel('Cantidad a devolver del lote LOTE-A de Producto demo').fill('0.250000');
+  await panel.getByLabel('Cantidad a devolver del lote LOTE-B de Producto demo').fill('0.250000');
+  await panel.getByLabel('Motivo de selección manual').fill('Trazabilidad de la devolución parcial');
   await panel.getByLabel('Observación (opcional)').fill('Producto recibido con defecto');
   await panel.getByRole('button', { name: 'Confirmar devolución' }).click();
   await expect(panel.getByText('DEV-000901')).toBeVisible();
@@ -3289,7 +3316,7 @@ test('registra una devolución parcial y emite el crédito comercial desde el de
   const solicitudDevolucion = api.devolucionesVenta.registradas[0].solicitud;
   expect(solicitudDevolucion).toMatchObject({
     observacion: 'Producto recibido con defecto',
-    detalles: [{ detalle_origen_id: 991, cantidad: '0.500000' }],
+    detalles: [{ detalle_origen_id: 991, cantidad: '0.500000', lotes: [{ lote_id: 41, cantidad: '0.250000' }, { lote_id: 42, cantidad: '0.250000' }], motivo_seleccion_lote: 'Trazabilidad de la devolución parcial' }],
   });
   expect(solicitudDevolucion.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   expect('empresa_id' in solicitudDevolucion).toBe(false);
@@ -5819,6 +5846,10 @@ test('bloquea y permite reintentar una recepción si falla la carga de almacenes
   await line.getByRole('textbox').nth(1).fill('12.50');
   await dialog.getByLabel('Almacén de destino').selectOption('1');
   await dialog.getByRole('button', { name: 'Registrar recepción' }).click();
+  await expect(dialog.getByRole('heading', { name: /confirmada/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Registrar recepci/ })).toHaveCount(0);
+  expect(recepciones).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Cerrar', exact: true }).last().click();
   await expect(dialog).toBeHidden();
   expect(intentosAlmacenes).toBeGreaterThan(1);
   expect(recepciones).toHaveLength(1);

@@ -12,6 +12,7 @@ const ITEMS = [
   { label: 'Facturas de proveedores', route: 'compras/facturas-de-proveedores', group: 'Compras', aliases: ['Facturas de proveedor', 'Facturas de proveedores'] },
   { label: 'Existencias', route: 'almacenes/existencias', group: 'Almacenes', aliases: ['Existencias'] },
   { label: 'Niveles de stock', route: 'almacenes/niveles-de-stock', group: 'Almacenes', aliases: ['Niveles de stock'] },
+  { label: 'Trazabilidad de inventario', route: 'almacenes/trazabilidad', group: 'Almacenes', aliases: ['Lotes, series y vencimientos', 'Trazabilidad de inventario'] },
   { label: 'Kardex', route: 'almacenes/kardex', group: 'Almacenes', aliases: ['Kardex'] },
   { label: 'Cuentas por cobrar', route: 'tesoreria/cuentas-por-cobrar', group: 'Tesorería', aliases: ['Cuentas por cobrar'] },
   { label: 'Cuentas por pagar', route: 'tesoreria/cuentas-por-pagar', group: 'Tesorería', aliases: ['Cuentas por pagar'] },

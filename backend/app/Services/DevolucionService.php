@@ -79,11 +79,31 @@ class DevolucionService
 
                 $this->validarCantidadDisponible($linea['cantidad'], $cantidadDisponible);
 
+                $movimientoOrigen = $detalleRecepcion->operacionInventario
+                    ->movimientos()
+                    ->where('almacen_id', $recepcion->almacen_id)
+                    ->where('producto_id', $detalleCompra->producto_id)
+                    ->firstOrFail();
+                $producto = $detalleCompra->producto()->firstOrFail();
+                $asignaciones = $this->inventario->prepararAsignacionesDevolucion(
+                    $bloqueada,
+                    $producto,
+                    $movimientoOrigen,
+                    $linea['cantidad'],
+                    $linea['lotes'],
+                    $linea['series'],
+                    $linea['motivo_seleccion_lote'],
+                    $usuario,
+                    false,
+                );
+
                 $operacion = $this->inventario->registrarSalidaDevolucionCompra($bloqueada, $usuario, [
                     'almacen_id' => (int) $recepcion->almacen_id,
                     'producto_id' => (int) $detalleCompra->producto_id,
                     'cantidad' => $linea['cantidad'],
                     'referencia' => $reserva['numero'],
+                    'asignaciones_lotes' => $asignaciones['asignaciones_lotes'],
+                    'asignaciones_series' => $asignaciones['asignaciones_series'],
                     'observacion' => 'Devolución al proveedor de recepción '.$recepcion->numero,
                 ]);
 
@@ -168,6 +188,18 @@ class DevolucionService
 
                 $this->validarCantidadDisponible($linea['cantidad'], $cantidadDisponible);
                 $costoOriginal = (string) $movimientoOriginal->costo_unitario;
+                $producto = $detallePedido->producto()->firstOrFail();
+                $asignaciones = $this->inventario->prepararAsignacionesDevolucion(
+                    $bloqueada,
+                    $producto,
+                    $movimientoOriginal,
+                    $linea['cantidad'],
+                    $linea['lotes'],
+                    $linea['series'],
+                    $linea['motivo_seleccion_lote'],
+                    $usuario,
+                    true,
+                );
 
                 $operacion = $this->inventario->registrarEntradaDevolucionVenta($bloqueada, $usuario, [
                     'almacen_id' => (int) $despacho->almacen_id,
@@ -175,6 +207,8 @@ class DevolucionService
                     'cantidad' => $linea['cantidad'],
                     'costo_unitario' => $costoOriginal,
                     'referencia' => $reserva['numero'],
+                    'asignaciones_lotes' => $asignaciones['asignaciones_lotes'],
+                    'series' => $asignaciones['asignaciones_series'],
                     'observacion' => 'Devolución de cliente del despacho '.$despacho->numero,
                 ]);
 
@@ -277,6 +311,12 @@ class DevolucionService
             $resultado[] = [
                 'detalle_origen_id' => (int) $linea['detalle_origen_id'],
                 'cantidad' => (string) $cantidad,
+                'lotes' => collect($linea['lotes'] ?? [])->map(fn (array $fila): array => [
+                    'lote_id' => (int) $fila['lote_id'],
+                    'cantidad' => (string) $this->cantidad((string) $fila['cantidad']),
+                ])->sortBy('lote_id')->values()->all(),
+                'series' => collect($linea['series'] ?? [])->map(fn ($id): int => (int) $id)->sort()->values()->all(),
+                'motivo_seleccion_lote' => $linea['motivo_seleccion_lote'] ?? null,
             ];
         }
 

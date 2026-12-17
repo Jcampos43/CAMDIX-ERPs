@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 class MovimientoInventario extends Model
@@ -64,5 +65,15 @@ class MovimientoInventario extends Model
     public function producto(): BelongsTo
     {
         return $this->belongsTo(Producto::class, 'producto_id')->withTrashed();
+    }
+
+    public function asignacionesLotes(): HasMany
+    {
+        return $this->hasMany(MovimientoInventarioLote::class, 'movimiento_id');
+    }
+
+    public function asignacionesSeries(): HasMany
+    {
+        return $this->hasMany(MovimientoInventarioSerie::class, 'movimiento_id');
     }
 }

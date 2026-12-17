@@ -91,12 +91,15 @@ class ReversionDevolucionService
                     ->first(fn ($movimiento): bool => $movimiento->tipo === 'devolucion_compra_salida');
                 abort_unless($movimientoOriginal !== null, 409, 'No se encontró el movimiento original de la devolución.');
 
+                $asignaciones = $this->inventario->asignacionesParaReversion($movimientoOriginal);
                 $operacion = $this->inventario->registrarEntradaReversionDevolucionCompra($bloqueada, $usuario, [
                     'almacen_id' => (int) $recepcionCompra->almacen_id,
                     'producto_id' => (int) $lineaCompra->producto_id,
                     'cantidad' => (string) $detalle->cantidad,
                     'costo_unitario' => (string) $movimientoOriginal->costo_unitario,
                     'referencia' => $reserva['numero'],
+                    'asignaciones_lotes' => $asignaciones['asignaciones_lotes'],
+                    'series' => $asignaciones['series'],
                     'observacion' => 'Reversión de devolución de compra '.$devolucion->numero,
                 ]);
 
@@ -190,11 +193,17 @@ class ReversionDevolucionService
                 $despacho = $detalleDespacho->despacho;
                 abort_unless($despacho !== null, 409, 'No se encontró el despacho original de la devolución.');
 
+                $movimientoDevolucion = $detalle->operacionInventario?->movimientos
+                    ->first(fn ($movimiento): bool => $movimiento->tipo === 'devolucion_venta_entrada');
+                abort_unless($movimientoDevolucion !== null, 409, 'No se encontro el movimiento de entrada de la devolucion.');
+                $asignaciones = $this->inventario->asignacionesParaReversion($movimientoDevolucion, true);
                 $operacion = $this->inventario->registrarSalidaReversionDevolucionVenta($bloqueada, $usuario, [
                     'almacen_id' => (int) $despacho->almacen_id,
                     'producto_id' => (int) $lineaPedido->producto_id,
                     'cantidad' => (string) $detalle->cantidad,
                     'referencia' => $reserva['numero'],
+                    'asignaciones_lotes' => $asignaciones['asignaciones_lotes'],
+                    'asignaciones_series' => $asignaciones['asignaciones_series'],
                     'observacion' => 'Reversión de devolución de venta '.$devolucion->numero,
                 ]);
                 $costoSalida = $operacion->movimientos->first(fn ($movimiento): bool => $movimiento->tipo === 'reversion_devolucion_venta_salida')?->costo_unitario;

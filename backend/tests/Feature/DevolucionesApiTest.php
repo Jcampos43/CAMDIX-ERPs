@@ -4,11 +4,16 @@ namespace Tests\Feature;
 
 use App\Models\DespachoVenta;
 use App\Models\Empresa;
+use App\Models\ExistenciaAlmacen;
+use App\Models\InventarioLote;
+use App\Models\InventarioLoteSaldo;
+use App\Models\InventarioSerie;
 use App\Models\OrdenCompra;
 use App\Models\PedidoVenta;
 use App\Models\RecepcionCompra;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Permission\Models\Role;
@@ -136,6 +141,148 @@ class DevolucionesApiTest extends TestCase
             'id' => $detalleRecepcion->id,
             'cantidad' => '5.0000',
         ]);
+    }
+
+    public function test_devolucion_y_reversion_de_venta_conservan_el_mismo_lote_y_numero_de_serie(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$tercero, $producto, $almacen] = $this->prepararTerceroProductoAlmacen($empresa, 'TRAZA-VENTA');
+        $producto->forceFill([
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+            'controla_series' => true,
+        ])->save();
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '3.50',
+            'lotes' => [[
+                'codigo_lote' => 'TRAZA-ORIGEN',
+                'cantidad' => '1',
+                'fecha_vencimiento' => '2099-01-01',
+                'series' => ['SERIE-TRAZA-001'],
+            ]],
+        ])->assertCreated();
+        $lote = InventarioLote::query()->where('empresa_id', $empresa->id)->where('codigo_lote', 'TRAZA-ORIGEN')->firstOrFail();
+        $serie = InventarioSerie::query()->where('empresa_id', $empresa->id)->where('numero_serie', 'SERIE-TRAZA-001')->firstOrFail();
+        [$pedido, $despacho, $detalleDespacho] = $this->crearDespachoVenta($token, $tercero->id, $producto->id, $almacen->id, '1');
+        $movimientoOrigen = $detalleDespacho->operacionInventario->movimientos()->firstOrFail();
+
+        $url = '/api/ventas/'.$pedido->id.'/despachos/'.$despacho->id.'/devoluciones';
+        $respuesta = $this->solicitudConToken($token)->postJson($url, [
+            'clave_idempotencia' => '19a5a934-c342-40d5-a1a0-38e88004abc8',
+            'fecha' => '2026-12-16',
+            'detalles' => [[
+                'detalle_origen_id' => $detalleDespacho->id,
+                'cantidad' => '1',
+                'series' => [$serie->id],
+            ]],
+        ])->assertCreated();
+        $devolucion = $respuesta->json('devolucion');
+        $movimientoDevolucion = $respuesta->json('devolucion.detalles.0.operacion_inventario.movimientos.0');
+
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id,
+            'movimiento_id' => $movimientoDevolucion['id'],
+            'movimiento_origen_id' => $movimientoOrigen->id,
+            'lote_id' => $lote->id,
+            'sentido' => 'entrada',
+            'cantidad' => '1',
+        ]);
+        $this->assertDatabaseHas('movimiento_inventario_series', [
+            'empresa_id' => $empresa->id,
+            'movimiento_id' => $movimientoDevolucion['id'],
+            'serie_id' => $serie->id,
+            'sentido' => 'entrada',
+        ]);
+
+        $this->solicitudConToken($token)->postJson($url.'/'.$devolucion['id'].'/revertir', [
+            'clave_idempotencia' => 'b5087cac-2c2e-49cd-aee1-e81267aa0b5d',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id,
+            'movimiento_origen_id' => $movimientoDevolucion['id'],
+            'lote_id' => $lote->id,
+            'sentido' => 'salida',
+            'cantidad' => '1',
+        ]);
+        $this->assertDatabaseHas('movimiento_inventario_series', [
+            'empresa_id' => $empresa->id,
+            'movimiento_origen_id' => $movimientoDevolucion['id'],
+            'serie_id' => $serie->id,
+            'sentido' => 'salida',
+        ]);
+        $this->assertSame('0.000000', (string) BigDecimal::of((string) ExistenciaAlmacen::query()->where('empresa_id', $empresa->id)
+            ->where('almacen_id', $almacen->id)->where('producto_id', $producto->id)->value('cantidad'))->toScale(6));
+        $this->assertSame('0.000000', (string) BigDecimal::of((string) InventarioLoteSaldo::query()->where('empresa_id', $empresa->id)->where('lote_id', $lote->id)->value('cantidad'))->toScale(6));
+        $this->assertSame(InventarioSerie::ESTADO_DESPACHADA, $serie->fresh()->estado);
+    }
+
+    public function test_devolucion_y_reversion_de_compra_conservan_el_lote_y_la_serie_originales(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$tercero, $producto, $almacen] = $this->prepararTerceroProductoAlmacen($empresa, 'TRAZA-COMPRA');
+        $producto->forceFill([
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+            'controla_series' => true,
+        ])->save();
+        [$orden, $recepcion, $detalleRecepcion] = $this->crearRecepcionCompra(
+            $token,
+            $tercero->id,
+            $producto->id,
+            $almacen->id,
+            '2',
+            '4.25',
+            ['lotes' => [[
+                'codigo_lote' => 'TRAZA-COMPRA-ORIGEN',
+                'cantidad' => '2',
+                'fecha_vencimiento' => '2099-01-01',
+                'series' => ['SERIE-COMPRA-001', 'SERIE-COMPRA-002'],
+            ]]],
+        );
+        $lote = InventarioLote::query()->where('empresa_id', $empresa->id)->where('codigo_lote', 'TRAZA-COMPRA-ORIGEN')->firstOrFail();
+        $serie = InventarioSerie::query()->where('empresa_id', $empresa->id)->where('numero_serie', 'SERIE-COMPRA-001')->firstOrFail();
+        $url = '/api/compras/'.$orden->id.'/recepciones/'.$recepcion->id.'/devoluciones';
+        $respuesta = $this->solicitudConToken($token)->postJson($url, [
+            'clave_idempotencia' => '601c2897-3ee7-45f7-a405-30b99ed4ba54',
+            'fecha' => '2026-12-16',
+            'detalles' => [[
+                'detalle_origen_id' => $detalleRecepcion->id,
+                'cantidad' => '1',
+                'lotes' => [['lote_id' => $lote->id, 'cantidad' => '1']],
+                'series' => [$serie->id],
+                'motivo_seleccion_lote' => 'Devolución física identificada en proveedor',
+            ]],
+        ])->assertCreated();
+        $devolucion = $respuesta->json('devolucion');
+        $movimientoDevolucion = $respuesta->json('devolucion.detalles.0.operacion_inventario.movimientos.0');
+
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id,
+            'movimiento_id' => $movimientoDevolucion['id'],
+            'lote_id' => $lote->id,
+            'movimiento_origen_id' => $detalleRecepcion->operacionInventario->movimientos()->firstOrFail()->id,
+            'sentido' => 'salida',
+            'cantidad' => '1',
+        ]);
+        $this->assertSame(InventarioSerie::ESTADO_DEVUELTA_PROVEEDOR, $serie->fresh()->estado);
+
+        $this->solicitudConToken($token)->postJson($url.'/'.$devolucion['id'].'/revertir', [
+            'clave_idempotencia' => 'ce280beb-70a5-430f-98d4-7ab4cc1df6ef',
+        ])->assertCreated();
+
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id,
+            'movimiento_origen_id' => $movimientoDevolucion['id'],
+            'lote_id' => $lote->id,
+            'sentido' => 'entrada',
+            'cantidad' => '1',
+        ]);
+        $this->assertSame(InventarioSerie::ESTADO_DISPONIBLE, $serie->fresh()->estado);
+        $this->assertSame((int) $almacen->id, (int) $serie->fresh()->almacen_id);
     }
 
     public function test_fallo_en_una_linea_revierte_toda_la_devolucion_y_la_reserva_de_serie(): void
@@ -427,7 +574,7 @@ class DevolucionesApiTest extends TestCase
         return [$tercero, $producto, $almacen];
     }
 
-    private function crearRecepcionCompra(string $token, int $terceroId, int $productoId, int $almacenId, string $cantidad, string $costo): array
+    private function crearRecepcionCompra(string $token, int $terceroId, int $productoId, int $almacenId, string $cantidad, string $costo, array $detallesAdicionales = []): array
     {
         $creacion = $this->solicitudConToken($token)->postJson('/api/compras', [
             'numero' => 'OC-DEV-'.$this->documento,
@@ -443,7 +590,7 @@ class DevolucionesApiTest extends TestCase
             'numero' => 'REC-DEV-'.$this->documento++,
             'almacen_id' => $almacenId,
             'fecha' => '2026-12-07',
-            'detalles' => [['detalle_id' => $detalleOrden->id, 'cantidad' => $cantidad, 'costo_unitario' => $costo]],
+            'detalles' => [array_merge(['detalle_id' => $detalleOrden->id, 'cantidad' => $cantidad, 'costo_unitario' => $costo], $detallesAdicionales)],
         ])->assertCreated();
         $recepcion = RecepcionCompra::query()->findOrFail($creacionRecepcion->json('recepcion.id'));
 

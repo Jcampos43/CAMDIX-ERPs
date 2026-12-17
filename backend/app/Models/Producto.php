@@ -26,6 +26,9 @@ class Producto extends Model
         'precio_compra_referencial',
         'tipo_afectacion_tributaria',
         'controla_existencias',
+        'controla_lotes',
+        'controla_vencimientos',
+        'controla_series',
         'activo',
     ];
 
@@ -38,6 +41,9 @@ class Producto extends Model
             'precio_venta' => 'decimal:2',
             'precio_compra_referencial' => 'decimal:2',
             'controla_existencias' => 'boolean',
+            'controla_lotes' => 'boolean',
+            'controla_vencimientos' => 'boolean',
+            'controla_series' => 'boolean',
             'activo' => 'boolean',
         ];
     }
@@ -65,6 +71,16 @@ class Producto extends Model
     public function movimientosInventario(): HasMany
     {
         return $this->hasMany(MovimientoInventario::class, 'producto_id');
+    }
+
+    public function lotesInventario(): HasMany
+    {
+        return $this->hasMany(InventarioLote::class, 'producto_id');
+    }
+
+    public function seriesInventario(): HasMany
+    {
+        return $this->hasMany(InventarioSerie::class, 'producto_id');
     }
 
     public function ajustesInventario(): HasMany

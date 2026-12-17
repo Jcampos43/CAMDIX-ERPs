@@ -19,6 +19,7 @@ use App\Http\Controllers\Api\EmpresaActivaController;
 use App\Http\Controllers\Api\EmpresaController;
 use App\Http\Controllers\Api\FacturaProveedorController;
 use App\Http\Controllers\Api\InventarioController;
+use App\Http\Controllers\Api\InventarioTrazabilidadController;
 use App\Http\Controllers\Api\ListaPrecioController;
 use App\Http\Controllers\Api\MedioPagoController;
 use App\Http\Controllers\Api\MovimientoTesoreriaController;
@@ -243,6 +244,15 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::delete('/almacenes/{almacen}', [AlmacenController::class, 'destroy']);
 
     Route::get('/inventario/existencias', [InventarioController::class, 'existencias']);
+    Route::get('/inventario/lotes', [InventarioTrazabilidadController::class, 'lotes']);
+    Route::get('/inventario/lotes/{lote}', [InventarioTrazabilidadController::class, 'verLote'])->whereNumber('lote');
+    Route::get('/inventario/series', [InventarioTrazabilidadController::class, 'series']);
+    Route::get('/inventario/vencimientos', [InventarioTrazabilidadController::class, 'vencimientos']);
+    Route::get('/inventario/movimientos/{movimiento}/trazabilidad', [InventarioTrazabilidadController::class, 'trazabilidadMovimiento'])->whereNumber('movimiento');
+    Route::put('/inventario/vencimientos/alertas', [InventarioTrazabilidadController::class, 'actualizarAlertas']);
+    Route::patch('/inventario/lotes/{lote}/estado', [InventarioTrazabilidadController::class, 'cambiarEstado'])->whereNumber('lote');
+    Route::post('/inventario/lotes/{lote}/bajas', [InventarioTrazabilidadController::class, 'darBaja'])->whereNumber('lote');
+    Route::post('/inventario/trazabilidad/transiciones', [InventarioTrazabilidadController::class, 'transicionar']);
     Route::get('/inventario/niveles', [InventarioController::class, 'nivelesStock']);
     Route::put('/inventario/niveles/{almacen}/{producto}', [InventarioController::class, 'guardarNivelStock'])
         ->whereNumber(['almacen', 'producto']);

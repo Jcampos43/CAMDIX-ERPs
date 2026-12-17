@@ -324,7 +324,7 @@ class InventarioController extends Controller
     {
         $this->authorize('inventario.movimientos.registrar');
         $empresa = $this->empresaDelContexto($request);
-        $datos = $request->validate($this->reglasMovimiento($empresa, false));
+        $datos = $request->validate($this->reglasMovimiento($empresa, false, true));
         $operacion = $this->inventario->registrarSalida($empresa, $this->usuario($request), $datos);
 
         return $this->respuestaOperacion($operacion, 'Salida de inventario registrada correctamente.');
@@ -459,10 +459,15 @@ class InventarioController extends Controller
     }
 
     /** @return array<string, array<int, mixed>> */
-    private function reglasMovimiento(Empresa $empresa, bool $requiereCosto): array
+    private function reglasMovimiento(Empresa $empresa, bool $requiereCosto, bool $esSalida = false): array
     {
-        return [
+        $reglas = [
             'empresa_id' => ['prohibited'],
+            'tipo_movimiento' => ['prohibited'],
+            'movimiento_origen_id' => ['prohibited'],
+            'asignaciones_lotes' => ['prohibited'],
+            'asignaciones_series' => ['prohibited'],
+            'lotes' => ['sometimes', 'array', 'max:100'],
             'almacen_id' => ['required', 'integer', 'min:1', $this->almacenActivoEn($empresa)],
             'producto_id' => ['required', 'integer', 'min:1', $this->productoActivoEn($empresa)],
             'cantidad' => ['required', 'numeric', 'decimal:0,6', 'gt:0', 'max:9999999999999999.999999'],
@@ -470,6 +475,34 @@ class InventarioController extends Controller
             'referencia' => ['sometimes', 'nullable', 'string', 'max:100'],
             'observacion' => ['sometimes', 'nullable', 'string', 'max:5000'],
         ];
+
+        if ($esSalida) {
+            $reglas['lotes.*'] = ['required', 'array:lote_id,cantidad'];
+            $reglas['lotes.*.lote_id'] = [
+                'required', 'integer', 'min:1',
+                Rule::exists('inventario_lotes', 'id')->where('empresa_id', $empresa->getKey()),
+            ];
+            $reglas['lotes.*.cantidad'] = ['required', 'string', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'];
+            $reglas['motivo_seleccion_lote'] = ['required_with:lotes', 'nullable', 'string', 'max:500'];
+            $reglas['lotes.*.codigo_lote'] = ['prohibited'];
+            $reglas['lotes.*.fecha_vencimiento'] = ['prohibited'];
+            $reglas['lotes.*.series'] = ['prohibited'];
+            $reglas['series'] = ['prohibited'];
+        } else {
+            $reglas['lotes.*'] = ['required', 'array:codigo_lote,cantidad,fecha_vencimiento,series'];
+            $reglas['lotes.*.codigo_lote'] = ['required', 'string', 'max:100'];
+            $reglas['lotes.*.cantidad'] = ['required', 'string', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'];
+            $reglas['lotes.*.fecha_vencimiento'] = ['sometimes', 'nullable', 'date_format:Y-m-d'];
+            $reglas['lotes.*.lote_id'] = ['prohibited'];
+            $reglas['lotes.*.movimiento_origen_id'] = ['prohibited'];
+            $reglas['lotes.*.series'] = ['sometimes', 'array', 'max:1000'];
+            $reglas['lotes.*.series.*'] = ['required', 'string', 'max:120', 'distinct'];
+            $reglas['series'] = ['sometimes', 'array', 'max:1000'];
+            $reglas['series.*'] = ['required', 'string', 'max:120', 'distinct'];
+            $reglas['motivo_seleccion_lote'] = ['prohibited'];
+        }
+
+        return $reglas;
     }
 
     private function almacenActivoEn(Empresa $empresa): mixed

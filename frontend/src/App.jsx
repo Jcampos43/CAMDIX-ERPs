@@ -18,6 +18,7 @@ const FacturasProveedorPage = lazy(() => import('./FacturasProveedorPage.jsx').t
 const DocumentoFinancieroVentaPage = lazy(() => import('./DocumentoFinancieroVentaPage.jsx').then((module) => ({ default: module.DocumentoFinancieroVentaPage })));
 const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
 const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
+const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -82,8 +83,11 @@ const MODULES = [
     { name: 'precio_compra_referencial', label: 'Costo referencial', type: 'number', step: '0.01' },
     { name: 'codigo_barras', label: 'Código de barras' }, { name: 'tipo_afectacion_tributaria', label: 'Afectación tributaria', type: 'select', optional: true, taxOptions: true, optionsEndpoint: '/configuracion/afectaciones-tributarias', optionsKey: 'afectaciones' },
     { name: 'controla_existencias', label: 'Controla existencias', type: 'checkbox' },
+    { name: 'controla_lotes', label: 'Controla lotes', type: 'checkbox' },
+    { name: 'controla_vencimientos', label: 'Controla vencimientos', type: 'checkbox' },
+    { name: 'controla_series', label: 'Controla números de serie', type: 'checkbox' },
     { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
-  ], columns: [['codigo', 'Código'], ['nombre', 'Producto'], ['tipo', 'Tipo'], ['unidad_medida.descripcion', 'Unidad'], ['precio_venta', 'Precio'], ['controla_existencias', 'Controla stock'], ['activo', 'Activo']], },
+  ], columns: [['codigo', 'Código'], ['nombre', 'Producto'], ['tipo', 'Tipo'], ['unidad_medida.descripcion', 'Unidad'], ['precio_venta', 'Precio'], ['controla_existencias', 'Controla stock'], ['controla_lotes', 'Lotes'], ['controla_vencimientos', 'Vencimientos'], ['controla_series', 'Series'], ['activo', 'Activo']], },
   { id: 'listas_precios', label: 'Listas de precios', icon: '＄', permission: 'productos.ver', endpoint: '/listas-precios', key: 'listas_precios', recordKey: 'lista_precio', createPermission: 'productos.gestionar_precios', editPermission: 'productos.gestionar_precios', deletePermission: 'productos.gestionar_precios', fields: [
     { name: 'codigo', label: 'Código', required: true }, { name: 'nombre', label: 'Nombre de la lista', required: true },
     { name: 'moneda', label: 'Moneda', type: 'select', required: true, options: [['PEN', 'PEN — Sol'], ['USD', 'USD — Dólar']] },
@@ -97,6 +101,7 @@ const MODULES = [
   ] },
   { id: 'niveles_stock', label: 'Niveles de stock', icon: '⇅', permission: 'inventario.ver' },
   { id: 'kardex', label: 'Kardex', icon: '↗', permission: 'inventario.ver' },
+  { id: 'trazabilidad_inventario', label: 'Trazabilidad', icon: '▣', permission: 'inventario.ver' },
   { id: 'compras', label: 'Compras', icon: '⇩', permission: 'compras.ver', endpoint: '/compras', key: 'compras', createPermission: 'compras.crear', fields: [
     { name: 'numero', label: 'Número de orden', required: true }, { name: 'tercero_id', label: 'Proveedor', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/terceros?tipo=proveedor', optionsKey: 'terceros', optionLabel: 'razon_social', optionValue: 'id', selectedLabelPath: 'proveedor.razon_social' },
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
@@ -181,7 +186,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', niveles_stock: 'inventario', kardex: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
@@ -809,6 +814,8 @@ function App() {
               ? <KardexPage key={`${company.id}-kardex`} token={token} company={company} permissions={permisosVisibles} />
             : activeModule?.id === 'niveles_stock'
               ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'trazabilidad_inventario'
+              ? <InventarioTrazabilidadPage key={`${company.id}-trazabilidad`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
               ? <ReportsPage key={`${company.id}-reportes`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'antiguedad_saldos'
@@ -2087,11 +2094,11 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
       ? <ServiceFulfillmentModal workflow={workflow} token={token} company={company} canRegister={may('ventas.servicios.registrar')} onClose={() => { setWorkflow(null); load(); }} onNotice={onNotice} />
       : workflow?.kind === 'convertir_cotizacion'
       ? <ConversionCotizacionModal quote={workflow.row} token={token} onClose={() => setWorkflow(null)} onNotice={onNotice} onComplete={() => { setWorkflow(null); load(); }} />
-      : workflow && <DocumentMovementModal key={`${workflow.kind}-${workflow.row.id}`} workflow={workflow} token={token} company={company} onClose={() => setWorkflow(null)} onNotice={onNotice} onComplete={() => { setWorkflow(null); load(); }} />}
+      : workflow && <DocumentMovementModal key={`${workflow.kind}-${workflow.row.id}`} workflow={workflow} token={token} company={company} permissions={permissions} onClose={() => { setWorkflow(null); load(); }} onNotice={onNotice} onComplete={load} />}
     {selected && module.id === 'roles' && <RolePermissions role={selected} token={token} canEdit={may('roles.permisos.gestionar')} canUpdate={may('roles.editar')} onClose={() => setSelected(null)} onNotice={onNotice} />}
     {selected && module.id === 'usuarios' && <MemberRoles row={selected} token={token} canManage={may('usuarios.roles.gestionar')} onClose={() => setSelected(null)} onNotice={onNotice} />}
-     {selected && module.id === 'compras' && <CompraDetailModal order={selected} token={token} company={company} canViewReturns={may('compras.devoluciones.ver')} canRegisterReturns={may('compras.devoluciones.registrar')} canRevertReturns={may('compras.devoluciones.revertir')} onClose={() => setSelected(null)} onNotice={onNotice} />}
-     {selected && module.id === 'ventas' && <PedidoVentaDetailModal order={selected} token={token} company={company} canViewReturns={may('ventas.devoluciones.ver')} canRegisterReturns={may('ventas.devoluciones.registrar')} canRevertReturns={may('ventas.devoluciones.revertir')} canIssueCredit={may('cuentas_por_cobrar.registrar_ajustes')} canReverseCredit={may('cuentas_por_cobrar.anular_ajustes')} onClose={() => setSelected(null)} onNotice={onNotice} />}
+     {selected && module.id === 'compras' && <CompraDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('compras.devoluciones.ver')} canRegisterReturns={may('compras.devoluciones.registrar')} canRevertReturns={may('compras.devoluciones.revertir')} onClose={() => setSelected(null)} onNotice={onNotice} />}
+     {selected && module.id === 'ventas' && <PedidoVentaDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('ventas.devoluciones.ver')} canRegisterReturns={may('ventas.devoluciones.registrar')} canRevertReturns={may('ventas.devoluciones.revertir')} canIssueCredit={may('cuentas_por_cobrar.registrar_ajustes')} canReverseCredit={may('cuentas_por_cobrar.anular_ajustes')} onClose={() => setSelected(null)} onNotice={onNotice} />}
     {selected && module.id === 'notas_venta' && <NotaVentaDetailModal note={selected} token={token} onClose={() => setSelected(null)} />}
      {selected && module.id === 'cotizaciones' && <CotizacionDetailModal quote={selected} token={token} zonaHoraria={company.zona_horaria} onClose={() => setSelected(null)} onConvert={may('ventas.cotizaciones.convertir') && selected.estado === 'aceptada' && cotizacionVigente(selected, company.zona_horaria) ? () => { setSelected(null); setWorkflow({ kind: 'convertir_cotizacion', row: selected }); } : null} />}
   </section>;
@@ -2380,7 +2387,7 @@ function NotaVentaDetailModal({ note, token, onClose }) {
   </section></div>;
 }
 
-function CompraDetailModal({ order, token, company, canViewReturns, canRegisterReturns, canRevertReturns, onClose, onNotice }) {
+function CompraDetailModal({ order, token, company, permissions, canViewReturns, canRegisterReturns, canRevertReturns, onClose, onNotice }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -2406,7 +2413,7 @@ function CompraDetailModal({ order, token, company, canViewReturns, canRegisterR
         {(detail.detalles ?? []).length === 0 && <tr><td colSpan="5">Sin productos registrados.</td></tr>}
       </tbody></table></div></div>
       {(canViewReturns || canRegisterReturns || canRevertReturns) && <section className="return-origins-section print-screen-only"><header className="return-section-heading"><div><strong>Recepciones y devoluciones a proveedor</strong><small>Las devoluciones descuentan existencias y se registran como movimientos inmutables.</small></div></header>
-        {(detail.recepciones ?? []).length ? (detail.recepciones ?? []).map((receipt) => <ReturnOriginPanel key={receipt.id} type="compra" documentId={detail.id} origin={receipt} sourceLines={purchaseReceiptLines(receipt, detail)} canView={canViewReturns} canRegister={canRegisterReturns} canRevert={canRevertReturns} token={token} company={company} onNotice={onNotice} />)
+        {(detail.recepciones ?? []).length ? (detail.recepciones ?? []).map((receipt) => <ReturnOriginPanel key={receipt.id} type="compra" documentId={detail.id} origin={receipt} sourceLines={purchaseReceiptLines(receipt, detail)} canView={canViewReturns} canRegister={canRegisterReturns} canRevert={canRevertReturns} canSelectLots={permissions?.includes('inventario.lotes.seleccion_manual')} token={token} company={company} onNotice={onNotice} />)
           : <p className="muted return-empty">La orden todavía no tiene recepciones; no hay cantidades que se puedan devolver.</p>}
         {!canViewReturns && canRegisterReturns && <p className="permission-footnote">Para calcular el saldo disponible también se requiere compras.devoluciones.ver. Solicita ese permiso para registrar devoluciones desde esta pantalla.</p>}
         {!canViewReturns && canRevertReturns && <p className="permission-footnote">Para consultar las devoluciones que pueden revertirse se requiere compras.devoluciones.ver.</p>}
@@ -2423,11 +2430,17 @@ function purchaseReceiptLines(receipt, purchase) {
     const orderLine = orderLines.get(Number(received.compra_detalle_id));
     const productType = orderLine?.producto?.tipo ?? orderLine?.tipo_producto;
     if (productType && productType !== 'producto') return [];
+    const productoId = Number(orderLine?.producto_id ?? orderLine?.producto?.id);
+    const movimiento = (received.operacion_inventario?.movimientos ?? []).find((row) => Number(row.producto_id) === productoId);
     return [{
       id: received.id,
       cantidad: received.cantidad,
       nombre: orderLine?.producto?.nombre || orderLine?.nombre_producto || 'Producto',
       codigo: orderLine?.producto?.codigo || orderLine?.codigo_producto || '',
+      producto_id: productoId,
+      movimiento_id: movimiento?.id,
+      controla_lotes: Boolean(orderLine?.producto?.controla_lotes),
+      controla_series: Boolean(orderLine?.producto?.controla_series),
     }];
   });
 }
@@ -2437,11 +2450,17 @@ function salesDispatchLines(dispatch, sale) {
   return (dispatch.detalles ?? []).flatMap((shipped) => {
     const orderLine = orderLines.get(Number(shipped.pedido_venta_detalle_id));
     if (orderLine?.tipo_producto !== 'producto') return [];
+    const productoId = Number(orderLine?.producto_id ?? orderLine?.producto?.id);
+    const movimiento = (shipped.operacion_inventario?.movimientos ?? []).find((row) => Number(row.producto_id) === productoId);
     return [{
       id: shipped.id,
       cantidad: shipped.cantidad,
       nombre: orderLine.nombre_producto || orderLine.producto?.nombre || 'Producto',
       codigo: orderLine.codigo_producto || orderLine.producto?.codigo || '',
+      producto_id: productoId,
+      movimiento_id: movimiento?.id,
+      controla_lotes: Boolean(orderLine.producto?.controla_lotes),
+      controla_series: Boolean(orderLine.producto?.controla_series),
     }];
   });
 }
@@ -2458,7 +2477,7 @@ async function loadAllReturns(endpoint, token) {
   return [...firstRows, ...pages.flatMap((page) => collectionFrom(page, 'devoluciones'))];
 }
 
-function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, canRegister, canRevert, canIssueCredit = false, canReverseCredit = false, token, company, onNotice }) {
+function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, canRegister, canRevert, canIssueCredit = false, canReverseCredit = false, canSelectLots = false, token, company, onNotice }) {
   const isPurchase = type === 'compra';
   const endpoint = isPurchase
     ? `/compras/${documentId}/recepciones/${origin.id}/devoluciones`
@@ -2471,6 +2490,12 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
   const [date, setDate] = useState(() => fechaISOEnZona(new Date(), company.zona_horaria));
   const [observation, setObservation] = useState('');
   const [quantities, setQuantities] = useState({});
+  const [trazabilidadOrigen, setTrazabilidadOrigen] = useState({});
+  const [cargandoTrazabilidadOrigen, setCargandoTrazabilidadOrigen] = useState(false);
+  const [errorTrazabilidadOrigen, setErrorTrazabilidadOrigen] = useState('');
+  const [lotesDevolver, setLotesDevolver] = useState({});
+  const [seriesDevolver, setSeriesDevolver] = useState({});
+  const [motivosLote, setMotivosLote] = useState({});
   const [busy, setBusy] = useState(false);
   const [reversingId, setReversingId] = useState(null);
   const [reversalErrors, setReversalErrors] = useState({});
@@ -2522,6 +2547,34 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
     if (idempotencyKey.current) idempotencyKey.current = null;
   }
 
+  async function cargarTrazabilidadDeOrigen() {
+    const lineasTrazables = sourceLines.filter((line) => line.controla_lotes || line.controla_series);
+    if (!lineasTrazables.length) return;
+    if (lineasTrazables.some((line) => !line.movimiento_id)) {
+      setErrorTrazabilidadOrigen('El historial del documento no contiene el movimiento original necesario para identificar lotes o series.');
+      return;
+    }
+    setCargandoTrazabilidadOrigen(true);
+    setErrorTrazabilidadOrigen('');
+    try {
+      const registros = await Promise.all(lineasTrazables.map((line) => apiRequest(`/inventario/movimientos/${line.movimiento_id}/trazabilidad`, { token })));
+      setTrazabilidadOrigen(Object.fromEntries(lineasTrazables.map((line, index) => [line.id, registros[index]])));
+    } catch (requestError) {
+      setErrorTrazabilidadOrigen(requestError.message);
+    } finally {
+      setCargandoTrazabilidadOrigen(false);
+    }
+  }
+
+  function cambiarEstadoFormularioDevolucion() {
+    if (formOpen) {
+      setFormOpen(false);
+      return;
+    }
+    setFormOpen(true);
+    cargarTrazabilidadDeOrigen();
+  }
+
   async function submit(event) {
     event.preventDefault();
     setError('');
@@ -2540,6 +2593,62 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
         setError(`La cantidad de ${line.nombre} supera el saldo disponible de ${formatQuantityUnits(line.available)}.`);
         return;
       }
+    }
+
+    const detalles = [];
+    for (const line of selected) {
+      const detalle = { detalle_origen_id: Number(line.id), cantidad: String(quantities[line.id]).trim() };
+      const traza = trazabilidadOrigen[line.id];
+      const sentidoOrigen = isPurchase ? 'entrada' : 'salida';
+      const lotesOrigen = (traza?.lotes ?? []).filter((fila) => fila.sentido === sentidoOrigen);
+      if (line.controla_lotes || line.controla_series) {
+        if (cargandoTrazabilidadOrigen || !traza) {
+          setError('Espera a que se consulte la trazabilidad original antes de registrar la devolución.');
+          return;
+        }
+      }
+      if (line.controla_lotes && lotesOrigen.length === 0) {
+        setError(`No existe asignación original de lotes para ${line.nombre}; la devolución queda bloqueada para conservar la trazabilidad.`);
+        return;
+      }
+      const lotesElegidos = Object.entries(lotesDevolver[line.id] ?? {})
+        .filter(([, cantidad]) => cantidad !== undefined && String(cantidad).trim() !== '')
+        .map(([loteId, cantidad]) => ({ lote_id: Number(loteId), cantidad: String(cantidad).trim() }));
+      if (lotesElegidos.length) {
+        if (!canSelectLots) {
+          setError('Se requiere inventario.lotes.seleccion_manual para identificar manualmente los lotes de esta devolución.');
+          return;
+        }
+        if (lotesElegidos.some((fila) => !validPositiveQuantity(fila.cantidad))) {
+          setError(`Indica cantidades positivas para los lotes de ${line.nombre}.`);
+          return;
+        }
+        const sumaLotes = lotesElegidos.reduce((total, fila) => total + quantityUnits(fila.cantidad), 0n);
+        if (sumaLotes !== quantityUnits(detalle.cantidad)) {
+          setError(`La suma asignada a los lotes de ${line.nombre} debe ser igual a la cantidad que se devuelve.`);
+          return;
+        }
+        if (!String(motivosLote[line.id] ?? '').trim()) {
+          setError(`Indica el motivo de la selección manual de lotes para ${line.nombre}.`);
+          return;
+        }
+        detalle.lotes = lotesElegidos;
+        detalle.motivo_seleccion_lote = String(motivosLote[line.id]).trim();
+      } else if (line.controla_lotes && lotesOrigen.length > 1) {
+        setError(`${line.nombre} procede de varios lotes. Un usuario con inventario.lotes.seleccion_manual debe distribuir la cantidad entre los lotes de origen.`);
+        return;
+      }
+
+      if (line.controla_series) {
+        const series = (seriesDevolver[line.id] ?? []).map(Number);
+        const unidades = quantityUnits(detalle.cantidad);
+        if (unidades % 1000000n !== 0n || BigInt(series.length) !== unidades / 1000000n) {
+          setError(`Selecciona una serie de origen por cada unidad entera que se devuelve de ${line.nombre}.`);
+          return;
+        }
+        detalle.series = series;
+      }
+      detalles.push(detalle);
     }
 
     let key = idempotencyKey.current;
@@ -2562,12 +2671,15 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
           clave_idempotencia: key,
           fecha: date,
           ...(observation.trim() ? { observacion: observation.trim() } : {}),
-          detalles: selected.map((line) => ({ detalle_origen_id: Number(line.id), cantidad: String(quantities[line.id]).trim() })),
+          detalles,
         },
       });
       onNotice({ type: 'success', text: response?.message || `Devolución ${response?.devolucion?.numero || ''} registrada.` });
       setFormOpen(false);
       setQuantities({});
+      setLotesDevolver({});
+      setSeriesDevolver({});
+      setMotivosLote({});
       setObservation('');
       idempotencyKey.current = null;
       setLoading(true);
@@ -2676,7 +2788,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
 
   return <article className="return-origin-card">
     <header className="return-origin-heading"><div><strong>{isPurchase ? 'Recepción' : 'Despacho'} {origin.numero}</strong><small>{origin.fecha} · Almacén: {origin.almacen?.nombre || '—'}</small></div>
-      {canRegister && canView && !loading && !error && hasAvailable && <button type="button" className="secondary-button return-start-button" onClick={() => setFormOpen((current) => !current)}>{formOpen ? 'Cerrar formulario' : 'Registrar devolución'}</button>}
+      {canRegister && canView && !loading && !error && hasAvailable && <button type="button" className="secondary-button return-start-button" onClick={cambiarEstadoFormularioDevolucion}>{formOpen ? 'Cerrar formulario' : 'Registrar devolución'}</button>}
     </header>
     {error && <div className="notice error return-error" role="alert" aria-live="assertive" aria-atomic="true"><span>!</span><p>{error}</p><button type="button" className="text-button" onClick={() => setReloadKey((current) => current + 1)}>Reintentar historial</button></div>}
     {canView && <>
@@ -2690,8 +2802,34 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
         <div className="return-entry-list"><div className="return-entry-row return-entry-head"><span>Producto</span><span>Disponible</span><span>Cantidad a devolver</span></div>
           {balances.filter((line) => line.available > 0n).map((line) => <div className="return-entry-row" key={line.id}><span>{line.codigo ? `${line.codigo} — ` : ''}{line.nombre}</span><span>{formatQuantityUnits(line.available)}</span><input aria-label={`Cantidad a devolver de ${line.nombre}`} inputMode="decimal" value={quantities[line.id] ?? ''} onChange={(event) => { resetIdempotencyKeyAfterEdit(); setQuantities((current) => ({ ...current, [line.id]: event.target.value })); }} placeholder="0" disabled={busy} /></div>)}
         </div>
-        <small className="decimal-note">Puedes devolver una parte o todo el saldo disponible. Las cantidades se envían como texto y el servidor vuelve a validar el saldo al registrar.</small>
-        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setFormOpen(false)} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || !hasAvailable}>{busy ? 'Registrando…' : 'Confirmar devolución'}</button></div>
+        {cargandoTrazabilidadOrigen && <p className="table-loading" role="status">Consultando lotes y series del movimiento original…</p>}
+{errorTrazabilidadOrigen && <div className="notice error" role="alert"><p>{errorTrazabilidadOrigen}</p><button type="button" className="text-button" onClick={cargarTrazabilidadDeOrigen} disabled={cargandoTrazabilidadOrigen}>Reintentar consulta de trazabilidad</button></div>}
+{balances.filter((line) => line.available > 0n && (line.controla_lotes || line.controla_series)).map((line) => {
+  const traza = trazabilidadOrigen[line.id];
+  const sentidoOrigen = isPurchase ? 'entrada' : 'salida';
+  const lotesOrigen = (traza?.lotes ?? []).filter((fila) => fila.sentido === sentidoOrigen);
+  const seriesOrigen = (traza?.series ?? []).filter((fila) => fila.sentido === sentidoOrigen);
+  return <fieldset className="return-trace-fields" key={`traza-${line.id}`} disabled={busy || cargandoTrazabilidadOrigen}>
+    <legend>Trazabilidad original · {line.nombre}</legend>
+    {line.controla_lotes && <>
+      <p>La devolución conserva el lote físico del movimiento original.</p>
+      {canSelectLots ? lotesOrigen.map((fila) => <label key={fila.lote_id}>Cantidad del lote {fila.lote?.codigo_lote || fila.lote_id} (origen: {fila.cantidad})<input aria-label={`Cantidad a devolver del lote ${fila.lote?.codigo_lote || fila.lote_id} de ${line.nombre}`} inputMode="decimal" value={lotesDevolver[line.id]?.[String(fila.lote_id)] ?? ''} onChange={(event) => {
+        resetIdempotencyKeyAfterEdit();
+        setLotesDevolver((actual) => ({ ...actual, [line.id]: { ...(actual[line.id] ?? {}), [String(fila.lote_id)]: event.target.value } }));
+      }} /></label>) : lotesOrigen.length > 1 ? <p className="permission-footnote">El origen contiene varios lotes. Se requiere inventario.lotes.seleccion_manual para distribuir la devolución.</p> : <p className="muted">El único lote de origen se identificará automáticamente.</p>}
+      {canSelectLots && lotesOrigen.length > 0 && <label>Motivo de selección manual<textarea rows="2" value={motivosLote[line.id] ?? ''} onChange={(event) => {
+        resetIdempotencyKeyAfterEdit();
+        setMotivosLote((actual) => ({ ...actual, [line.id]: event.target.value }));
+      }} maxLength="500" /></label>}
+    </>}
+    {line.controla_series && <label>Series que se devuelven, selecciona una por unidad<select multiple aria-label={`Series a devolver de ${line.nombre}`} value={seriesDevolver[line.id] ?? []} onChange={(event) => {
+      resetIdempotencyKeyAfterEdit();
+      setSeriesDevolver((actual) => ({ ...actual, [line.id]: Array.from(event.target.selectedOptions, (option) => option.value) }));
+    }}>{seriesOrigen.map((fila) => <option key={fila.serie_id} value={fila.serie_id}>{fila.serie?.numero_serie || `Serie ${fila.serie_id}`} · {fila.serie?.lote?.codigo_lote || 'sin lote'}</option>)}</select></label>}
+  </fieldset>;
+})}
+<small className="decimal-note">Puedes devolver una parte o todo el saldo disponible. Las cantidades se envían como texto y el servidor vuelve a validar el saldo al registrar.</small>
+        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setFormOpen(false)} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || !hasAvailable || cargandoTrazabilidadOrigen || Boolean(errorTrazabilidadOrigen)}>{busy ? 'Registrando…' : 'Confirmar devolución'}</button></div>
       </form>}
       {!loading && !error && <section className="return-history"><div className="return-history-heading"><strong>Historial</strong><small>{returns.length} devoluciones</small></div>
         {returns.length ? returns.map((entry) => {
@@ -2730,7 +2868,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
   </article>;
 }
 
-function PedidoVentaDetailModal({ order, token, company, canViewReturns, canRegisterReturns, canRevertReturns, canIssueCredit, canReverseCredit, onClose, onNotice }) {
+function PedidoVentaDetailModal({ order, token, company, permissions, canViewReturns, canRegisterReturns, canRevertReturns, canIssueCredit, canReverseCredit, onClose, onNotice }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -2757,7 +2895,7 @@ function PedidoVentaDetailModal({ order, token, company, canViewReturns, canRegi
       <TotalesVentaSnapshot documento={detail} />
       <ProgramacionPagoSnapshot documento={detail} />
       {(canViewReturns || canRegisterReturns || canRevertReturns) && <section className="return-origins-section print-screen-only"><header className="return-section-heading"><div><strong>Despachos y devoluciones de clientes</strong><small>Solo se ofrecen productos despachados; los servicios tienen un flujo distinto.</small></div></header>
-        {(detail.despachos ?? []).length ? (detail.despachos ?? []).map((dispatch) => <ReturnOriginPanel key={dispatch.id} type="venta" documentId={detail.id} origin={dispatch} sourceLines={salesDispatchLines(dispatch, detail)} canView={canViewReturns} canRegister={canRegisterReturns} canRevert={canRevertReturns} canIssueCredit={canIssueCredit} canReverseCredit={canReverseCredit} token={token} company={company} onNotice={onNotice} />)
+        {(detail.despachos ?? []).length ? (detail.despachos ?? []).map((dispatch) => <ReturnOriginPanel key={dispatch.id} type="venta" documentId={detail.id} origin={dispatch} sourceLines={salesDispatchLines(dispatch, detail)} canView={canViewReturns} canRegister={canRegisterReturns} canRevert={canRevertReturns} canIssueCredit={canIssueCredit} canReverseCredit={canReverseCredit} canSelectLots={permissions?.includes('inventario.lotes.seleccion_manual')} token={token} company={company} onNotice={onNotice} />)
           : <p className="muted return-empty">El pedido aún no tiene despachos de productos.</p>}
         {!canViewReturns && canRegisterReturns && <p className="permission-footnote">Para calcular el saldo disponible también se requiere ventas.devoluciones.ver. Solicita ese permiso para registrar devoluciones desde esta pantalla.</p>}
         {!canViewReturns && canRevertReturns && <p className="permission-footnote">Para consultar las devoluciones que pueden revertirse se requiere ventas.devoluciones.ver.</p>}
@@ -2953,7 +3091,7 @@ function ServiceFulfillmentModal({ workflow, token, company, canRegister, onClos
   </section></div>;
 }
 
-function DocumentMovementModal({ workflow, token, company, onClose, onNotice, onComplete }) {
+function DocumentMovementModal({ workflow, token, company, permissions, onClose, onNotice, onComplete }) {
   const isReceipt = workflow.kind === 'recepcion';
   const basePath = isReceipt ? '/compras' : '/ventas';
   const recordKey = isReceipt ? 'compra' : 'pedido';
@@ -2964,6 +3102,12 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
   const [date, setDate] = useState(() => fechaISOEnZona(new Date(), company.zona_horaria));
   const [quantities, setQuantities] = useState({});
   const [costs, setCosts] = useState({});
+  const [traceInputs, setTraceInputs] = useState({});
+  const [trazabilidadRegistrada, setTrazabilidadRegistrada] = useState([]);
+  const [traceMovementIds, setTraceMovementIds] = useState([]);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceLoadError, setTraceLoadError] = useState('');
+  const [registroCompletado, setRegistroCompletado] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -2985,6 +3129,13 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
       const items = (current?.detalles ?? []).filter((item) => isReceipt || item.tipo_producto === 'producto');
       setQuantities(Object.fromEntries(items.map((item) => [item.id, ''])));
       setCosts(Object.fromEntries(items.map((item) => [item.id, String(item.precio_unitario ?? '')])));
+      setTraceInputs(Object.fromEntries(items.map((item) => [item.id, {
+        lotes: [],
+        series: [],
+        seriesTexto: '',
+        seleccionManual: false,
+        motivo: '',
+      }])));
       setNumber(`${isReceipt ? 'REC' : 'DES'}-${current?.numero ?? workflow.row.id}-${Date.now().toString().slice(-6)}`.slice(0, 40));
     }).catch((requestError) => { if (live) setLoadError(requestError.message); })
       .finally(() => { if (live) setLoading(false); });
@@ -2994,6 +3145,20 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
   const details = (document?.detalles ?? []).filter((item) => isReceipt || item.tipo_producto === 'producto');
   const movementEndpoint = isReceipt ? `/compras/${workflow.row.id}/recepciones` : `/ventas/${workflow.row.id}/despachos`;
 
+  async function cargarTrazabilidad(ids) {
+    if (!ids.length) return;
+    setTraceLoading(true);
+    setTraceLoadError('');
+    try {
+      const movimientos = await Promise.all(ids.map((id) => apiRequest(`/inventario/movimientos/${id}/trazabilidad`, { token })));
+      setTrazabilidadRegistrada(movimientos);
+    } catch (requestError) {
+      setTraceLoadError(requestError.message);
+    } finally {
+      setTraceLoading(false);
+    }
+  }
+
   function retryLoad() {
     setLoading(true);
     setLoadError('');
@@ -3001,6 +3166,7 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
     setWarehouses([]);
     setQuantities({});
     setCosts({});
+    setTraceInputs({});
     setReloadKey((key) => key + 1);
   }
 
@@ -3021,15 +3187,45 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
       setBusy(false);
       return;
     }
-    const detailRows = selected.map((item) => ({
-      detalle_id: Number(item.id),
-      cantidad: String(quantities[item.id]),
-      ...(isReceipt ? { costo_unitario: String(costs[item.id] ?? '') } : {}),
-    }));
+    const detailRows = selected.map((item) => {
+      const product = item.producto ?? {};
+      const trace = traceInputs[item.id] ?? {};
+      const row = {
+        detalle_id: Number(item.id),
+        cantidad: String(quantities[item.id]),
+        ...(isReceipt ? { costo_unitario: String(costs[item.id] ?? '') } : {}),
+      };
+      if (isReceipt && product.controla_lotes) {
+        row.lotes = (trace.lotes ?? []).map((lote) => ({
+          codigo_lote: String(lote.codigo_lote ?? '').trim(),
+          cantidad: String(lote.cantidad ?? ''),
+          ...(product.controla_vencimientos ? { fecha_vencimiento: lote.fecha_vencimiento } : {}),
+          ...(product.controla_series ? { series: lote.series ?? [] } : {}),
+        }));
+      } else if (isReceipt && product.controla_series) {
+        row.series = trace.series ?? [];
+      } else if (!isReceipt && product.controla_lotes && trace.seleccionManual) {
+        row.lotes = trace.lotes ?? [];
+        row.motivo_seleccion_lote = trace.motivo ?? '';
+      }
+
+      return row;
+    });
     try {
       const result = await apiRequest(movementEndpoint, { token, method: 'POST', body: { numero: number, almacen_id: Number(warehouseId), fecha: date, detalles: detailRows } });
       onNotice({ type: 'success', text: result?.message || (isReceipt ? 'Recepción registrada.' : 'Despacho registrado.') });
+      const resultadoMovimiento = result?.[isReceipt ? 'recepcion' : 'despacho'];
+      const idsMovimiento = [...new Set((resultadoMovimiento?.detalles ?? [])
+        .flatMap((detalle) => detalle?.operacion_inventario?.movimientos ?? [])
+        .map((movimiento) => Number(movimiento.id))
+        .filter((id) => Number.isSafeInteger(id) && id > 0))];
+      setTraceMovementIds(idsMovimiento);
+      setRegistroCompletado(true);
       onComplete();
+      if (idsMovimiento.length) await cargarTrazabilidad(idsMovimiento);
+      else if (selected.some((item) => item.producto?.controla_lotes || item.producto?.controla_series)) {
+        setTraceLoadError('La operación quedó registrada, pero la respuesta no incluyó los movimientos para consultar la trazabilidad. No vuelvas a enviar el movimiento; cierra y consulta el historial del documento.');
+      }
     } catch (requestError) { setError(requestError.message); }
     finally { setBusy(false); }
   }
@@ -3037,21 +3233,143 @@ function DocumentMovementModal({ workflow, token, company, onClose, onNotice, on
   return <div className="modal-backdrop"><section className="modal-card movement-modal" role="dialog" aria-modal="true" aria-labelledby="movement-title"><header className="modal-head"><div><span className="eyebrow">{isReceipt ? 'ENTRADA DE MERCADERÍA' : 'SALIDA DE MERCADERÍA'}</span><h2 id="movement-title">{isReceipt ? 'Registrar recepción' : 'Registrar despacho'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {loadError && !document && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>No se pudo cargar el documento y sus almacenes. {loadError}</p><button type="button" className="text-button" onClick={retryLoad} disabled={loading}>Reintentar carga</button></div>}
-    {loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Cargando documento y almacenes…</div> : !document ? <p className="permission-footnote" role="status">El formulario permanece bloqueado hasta cargar los datos necesarios.</p> : <form className="stack-form" onSubmit={submit}>
+    {registroCompletado ? <section className="movement-trace-results" aria-labelledby="movement-trace-results-title">
+      <h3 id="movement-trace-results-title">{isReceipt ? 'Recepción confirmada' : 'Despacho confirmado'}</h3>
+      <p className="muted">El servidor registró la operación. Esta trazabilidad se volvió a consultar desde la API; no se deriva de los datos del formulario.</p>
+      {traceLoading && <p role="status" className="table-loading"><span className="spinner" /> Consultando lotes y series…</p>}
+      {traceLoadError && <div className="notice error" role="alert"><p>{traceLoadError}</p>{traceMovementIds.length > 0 && <button type="button" className="text-button" disabled={traceLoading} onClick={() => cargarTrazabilidad(traceMovementIds)}>Reintentar consulta de trazabilidad</button>}</div>}
+      {trazabilidadRegistrada.map((registro) => <article className="movement-trace-result" key={registro.movimiento?.id}>
+        <strong>{registro.movimiento?.producto?.codigo} · {registro.movimiento?.producto?.nombre} — {registro.movimiento?.tipo}</strong>
+        {registro.lotes?.length ? <ul>{registro.lotes.map((asignacion) => <li key={asignacion.id}>{asignacion.lote?.codigo_lote ?? 'Lote'}: {asignacion.cantidad} {asignacion.lote?.fecha_vencimiento ? `· vence ${asignacion.lote.fecha_vencimiento}` : ''}</li>)}</ul> : <p className="muted">Sin asignaciones de lote en este movimiento.</p>}
+        {registro.series?.length ? <ul>{registro.series.map((asignacion) => <li key={asignacion.id}>Serie {asignacion.serie?.numero_serie ?? 'registrada'} · {asignacion.tipo}</li>)}</ul> : <p className="muted">Sin asignaciones de serie en este movimiento.</p>}
+      </article>)}
+      <div className="form-actions"><button type="button" className="primary-button" onClick={onClose}>Cerrar</button></div>
+    </section> : loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Cargando documento y almacenes…</div> : !document ? <p className="permission-footnote" role="status">El formulario permanece bloqueado hasta cargar los datos necesarios.</p> : <form className="stack-form" onSubmit={submit}>
       <div className="form-row"><Field label="Número" required><input value={number} onChange={(event) => setNumber(event.target.value)} required maxLength="40" /></Field><Field label="Fecha" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field></div>
-      <Field label="Almacén de destino" required><select value={warehouseId} onChange={(event) => setWarehouseId(event.target.value)} required><option value="">Selecciona almacén</option>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.nombre} ({item.codigo})</option>)}</select></Field>
+      <Field label="Almacén de destino" required><select value={warehouseId} onChange={(event) => {
+        const siguienteAlmacen = event.target.value;
+        setWarehouseId(siguienteAlmacen);
+        if (!isReceipt) {
+          setTraceInputs((actuales) => Object.fromEntries(Object.entries(actuales).map(([id, traza]) => [
+            id,
+            traza.seleccionManual ? { ...traza, seleccionManual: false, lotes: [], motivo: '' } : traza,
+          ])));
+        }
+      }} required><option value="">Selecciona almacén</option>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.nombre} ({item.codigo})</option>)}</select></Field>
       <div className="movement-lines"><div className="movement-line movement-line-head"><span>Producto inventariable</span><span>Pendiente</span><span>{isReceipt ? 'Recibir' : 'Despachar'}</span>{isReceipt && <span>Costo unitario</span>}</div>{details.length === 0 && <p className="muted movement-empty">Este documento no tiene líneas de inventario pendientes en este flujo. Los servicios se atienden en la sección de cumplimiento.</p>}
         {details.map((item) => {
           const ordered = quantityUnits(item.cantidad ?? 0);
           const moved = quantityUnits(isReceipt ? item.cantidad_recibida ?? 0 : item.cantidad_despachada ?? 0);
           const remaining = formatQuantityUnits(ordered > moved ? ordered - moved : 0n);
-          return <div className="movement-line" key={item.id}><span>{item.producto?.codigo} — {item.producto?.nombre}</span><span>{remaining}</span><input aria-label={`Cantidad ${item.producto?.nombre}`} inputMode="decimal" value={quantities[item.id] ?? ''} onChange={(event) => setQuantities((previous) => ({ ...previous, [item.id]: event.target.value }))} placeholder="0" />{isReceipt && <input aria-label={`Costo ${item.producto?.nombre}`} inputMode="decimal" value={costs[item.id] ?? ''} onChange={(event) => setCosts((previous) => ({ ...previous, [item.id]: event.target.value }))} />}</div>;
+          return <Fragment key={item.id}><div className="movement-line"><span>{item.producto?.codigo} — {item.producto?.nombre}</span><span>{remaining}</span><input aria-label={`Cantidad ${item.producto?.nombre}`} inputMode="decimal" value={quantities[item.id] ?? ''} onChange={(event) => setQuantities((previous) => ({ ...previous, [item.id]: event.target.value }))} placeholder="0" />{isReceipt && <input aria-label={`Costo ${item.producto?.nombre}`} inputMode="decimal" value={costs[item.id] ?? ''} onChange={(event) => setCosts((previous) => ({ ...previous, [item.id]: event.target.value }))} />}</div><MovimientoTrazabilidadEditor isReceipt={isReceipt} item={item} token={token} company={company} permissions={permissions} warehouseId={warehouseId} cantidad={quantities[item.id] ?? ''} value={traceInputs[item.id] ?? {}} onChange={(value) => setTraceInputs((previous) => ({ ...previous, [item.id]: value }))} /></Fragment>;
         })}
       </div>
       <small className="decimal-note">Los valores decimales se envían como texto. El servidor valida pendientes, existencias y pertenencia al almacén.</small>
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={busy || !warehouseId || details.length === 0}>{busy ? 'Procesando…' : isReceipt ? 'Registrar recepción' : 'Registrar despacho'}</button></div>
     </form>}
   </section></div>;
+}
+
+function MovimientoTrazabilidadEditor({ isReceipt, item, token, company, permissions, warehouseId, cantidad, value, onChange }) {
+  const product = item.producto ?? {};
+  const [opcionesCargadas, setOpcionesCargadas] = useState({ contexto: '', opciones: [] });
+  const [cargandoContexto, setCargandoContexto] = useState('');
+  const [error, setError] = useState('');
+  const [contextoError, setContextoError] = useState('');
+  const solicitudLotes = useRef(0);
+  const controladorLotes = useRef(null);
+  const contextoLotes = `${warehouseId}:${item.producto_id}:${token}`;
+  const cargando = cargandoContexto === contextoLotes;
+  const errorVisible = contextoError === contextoLotes ? error : '';
+  const opciones = opcionesCargadas.contexto === contextoLotes ? opcionesCargadas.opciones : [];
+
+  useEffect(() => () => {
+    solicitudLotes.current += 1;
+    controladorLotes.current?.abort();
+  }, [contextoLotes]);
+
+  if (!product.controla_lotes && !product.controla_series) return null;
+
+  const lotes = Array.isArray(value.lotes) && value.lotes.length
+    ? value.lotes
+    : [{ codigo_lote: '', cantidad: cantidad || '', fecha_vencimiento: '', seriesTexto: '', series: [] }];
+
+  function actualizarLote(index, cambios) {
+    onChange({ ...value, lotes: lotes.map((lote, i) => i === index ? { ...lote, ...cambios } : lote) });
+  }
+
+  async function iniciarSeleccionManual() {
+    if (!warehouseId) return;
+    if (value.seleccionManual) {
+      onChange({ ...value, seleccionManual: false, lotes: [] });
+      return;
+    }
+    setCargandoContexto(contextoLotes);
+    setError('');
+    setContextoError(contextoLotes);
+    const solicitud = ++solicitudLotes.current;
+    const controlador = new AbortController();
+    controladorLotes.current?.abort();
+    controladorLotes.current = controlador;
+    try {
+      const parametros = `producto_id=${item.producto_id}&almacen_id=${warehouseId}&estado=disponible&por_pagina=100`;
+      let respuesta = await apiRequest(`/inventario/lotes?${parametros}&page=1`, { token, signal: controlador.signal });
+      const disponibles = [...collectionFrom(respuesta, 'lotes')];
+      const ultimaPagina = Number(paginationFrom(respuesta, 'lotes')?.last_page ?? 1);
+      for (let pagina = 2; pagina <= ultimaPagina; pagina += 1) {
+        respuesta = await apiRequest(`/inventario/lotes?${parametros}&page=${pagina}`, { token, signal: controlador.signal });
+        disponibles.push(...collectionFrom(respuesta, 'lotes'));
+      }
+      if (solicitud !== solicitudLotes.current) return;
+      const hoy = fechaISOEnZona(new Date(), company.zona_horaria);
+      const vigentes = disponibles.filter((lote) =>
+        (!lote.fecha_vencimiento || lote.fecha_vencimiento >= hoy)
+        && (lote.saldos ?? []).some((saldo) => String(saldo.almacen_id) === String(warehouseId) && Number(saldo.cantidad) > 0));
+      setOpcionesCargadas({ contexto: contextoLotes, opciones: vigentes });
+      onChange({ ...value, seleccionManual: true, lotes: [{ lote_id: '', cantidad: cantidad || '' }] });
+    } catch (fallo) {
+      if (solicitud === solicitudLotes.current) {
+        setError(fallo.message);
+        setContextoError(contextoLotes);
+      }
+    } finally {
+      if (solicitud === solicitudLotes.current) setCargandoContexto('');
+      if (controladorLotes.current === controlador) controladorLotes.current = null;
+    }
+  }
+
+  if (isReceipt) {
+    return <div className="movement-trace-editor">
+      <strong>Identificación física de la recepción</strong>
+      {product.controla_lotes ? <>
+        {lotes.map((lote, index) => <div className="movement-trace-row" key={index}>
+          <label>Código de lote<input value={lote.codigo_lote ?? ''} maxLength="100" onChange={(event) => actualizarLote(index, { codigo_lote: event.target.value })} /></label>
+          <label>Cantidad<input inputMode="decimal" value={lote.cantidad ?? ''} onChange={(event) => actualizarLote(index, { cantidad: event.target.value })} /></label>
+          {product.controla_vencimientos && <label>Vencimiento<input type="date" value={lote.fecha_vencimiento ?? ''} onChange={(event) => actualizarLote(index, { fecha_vencimiento: event.target.value })} /></label>}
+          {product.controla_series && <label>Series de este lote, una por línea<textarea rows="2" value={lote.seriesTexto ?? ''} onChange={(event) => actualizarLote(index, { seriesTexto: event.target.value, series: event.target.value.split(/\r?\n/).map((serie) => serie.trim()).filter(Boolean) })} /></label>}
+          {lotes.length > 1 && <button type="button" className="text-button danger-link" onClick={() => onChange({ ...value, lotes: lotes.filter((_, i) => i !== index) })}>Quitar lote</button>}
+        </div>)}
+        <button type="button" className="text-button" onClick={() => onChange({ ...value, lotes: [...lotes, { codigo_lote: '', cantidad: '', fecha_vencimiento: '', seriesTexto: '', series: [] }] })}>Agregar lote a esta recepción</button>
+      </> : product.controla_series && <label>Series recibidas, una por línea<textarea rows="3" value={value.seriesTexto ?? ''} onChange={(event) => onChange({ ...value, seriesTexto: event.target.value, series: event.target.value.split(/\r?\n/).map((serie) => serie.trim()).filter(Boolean) })} /></label>}
+    </div>;
+  }
+
+  return <div className="movement-trace-editor">
+    <strong>Asignación física</strong>
+    {product.controla_lotes
+      ? <p>El servidor aplica FEFO o FIFO. {permissions?.includes('inventario.lotes.seleccion_manual') ? <button type="button" className="text-button" disabled={!warehouseId || cargando} onClick={iniciarSeleccionManual}>{cargando ? 'Cargando lotes…' : value.seleccionManual ? 'Volver a FEFO/FIFO' : 'Elegir lotes manualmente'}</button> : 'La selección manual requiere inventario.lotes.seleccion_manual.'}</p>
+      : <p>El servidor asignará series individuales disponibles y guardará su vínculo al movimiento.</p>}
+    {value.seleccionManual && <div className="movement-trace-manual">
+      {lotes.map((lote, index) => <div className="movement-trace-row" key={index}>
+        <label>Lote<select value={lote.lote_id ?? ''} onChange={(event) => actualizarLote(index, { lote_id: event.target.value })}><option value="">Selecciona lote</option>{opciones.map((opcion) => <option key={opcion.id} value={opcion.id}>{opcion.codigo_lote} · {opcion.fecha_vencimiento || 'sin vencimiento'} · saldo {opcion.saldos?.find((saldo) => String(saldo.almacen_id) === String(warehouseId))?.cantidad ?? '0'}</option>)}</select></label>
+        <label>Cantidad<input inputMode="decimal" value={lote.cantidad ?? ''} onChange={(event) => actualizarLote(index, { cantidad: event.target.value })} /></label>
+        {lotes.length > 1 && <button type="button" className="text-button danger-link" onClick={() => onChange({ ...value, lotes: lotes.filter((_, i) => i !== index) })}>Quitar</button>}
+      </div>)}
+      <button type="button" className="text-button" onClick={() => onChange({ ...value, lotes: [...lotes, { lote_id: '', cantidad: '' }] })}>Agregar otro lote</button>
+      <label>Motivo de selección manual<textarea rows="2" value={value.motivo ?? ''} onChange={(event) => onChange({ ...value, motivo: event.target.value })} /></label>
+    </div>}
+      {errorVisible && <p className="trace-error" role="alert">{errorVisible}</p>}
+  </div>;
 }
 
 async function recordMembershipAction(row, token, onNotice, reload) {

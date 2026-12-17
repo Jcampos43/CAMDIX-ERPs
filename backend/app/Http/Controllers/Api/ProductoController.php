@@ -56,6 +56,10 @@ class ProductoController extends Controller
         $datos = $request->validate($this->reglas($request, $empresa));
         $datos['activo'] ??= true;
         $datos['controla_existencias'] ??= $datos['tipo'] === 'producto';
+        $datos['controla_lotes'] ??= false;
+        $datos['controla_vencimientos'] ??= false;
+        $datos['controla_series'] ??= false;
+        $this->validarConfiguracionTrazabilidad($datos);
 
         try {
             $producto = DB::transaction(function () use ($empresa, $datos, $calculoTotales): Producto {
@@ -116,9 +120,40 @@ class ProductoController extends Controller
                 $tipoFinal = $datos['tipo'] ?? $registro->tipo;
                 $activoFinal = $datos['activo'] ?? $registro->activo;
                 $controlExistenciasFinal = $datos['controla_existencias'] ?? $registro->controla_existencias;
+                $controlLotesFinal = $datos['controla_lotes'] ?? $registro->controla_lotes;
+                $controlVencimientosFinal = $datos['controla_vencimientos'] ?? $registro->controla_vencimientos;
+                $controlSeriesFinal = $datos['controla_series'] ?? $registro->controla_series;
+
+                $this->validarConfiguracionTrazabilidad([
+                    'tipo' => $tipoFinal,
+                    'controla_existencias' => $controlExistenciasFinal,
+                    'controla_lotes' => $controlLotesFinal,
+                    'controla_vencimientos' => $controlVencimientosFinal,
+                    'controla_series' => $controlSeriesFinal,
+                ]);
 
                 if ($tipoFinal !== 'producto' || ! $activoFinal || ! $controlExistenciasFinal) {
                     $this->validarProductoSinStockNiAjustesPendientes($empresaBloqueada, $registro);
+                }
+
+                $seguimientoCambio = $controlLotesFinal !== $registro->controla_lotes
+                    || $controlVencimientosFinal !== $registro->controla_vencimientos
+                    || $controlSeriesFinal !== $registro->controla_series;
+
+                if ($seguimientoCambio) {
+                    $tieneSaldo = $empresaBloqueada->existenciasAlmacen()
+                        ->where('producto_id', $registro->getKey())
+                        ->where('cantidad', '>', 0)
+                        ->exists();
+
+                    if ($tieneSaldo) {
+                        abort(409, 'No se puede activar o retirar trazabilidad con saldo histórico. Registre primero una transición física conciliada y autorizada.');
+                    }
+
+                    if ((! $controlLotesFinal && $empresaBloqueada->lotesInventario()->where('producto_id', $registro->getKey())->exists())
+                        || (! $controlSeriesFinal && $empresaBloqueada->seriesInventario()->where('producto_id', $registro->getKey())->exists())) {
+                        abort(409, 'No se puede retirar una modalidad de trazabilidad que ya tiene historial.');
+                    }
                 }
 
                 $registro->fill($datos);
@@ -220,6 +255,9 @@ class ProductoController extends Controller
             'precio_compra_referencial' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'tipo_afectacion_tributaria' => ['sometimes', 'nullable', 'string', 'max:10'],
             'controla_existencias' => ['sometimes', 'boolean'],
+            'controla_lotes' => ['sometimes', 'boolean'],
+            'controla_vencimientos' => ['sometimes', 'boolean'],
+            'controla_series' => ['sometimes', 'boolean'],
             'activo' => ['sometimes', 'boolean'],
         ];
 
@@ -228,6 +266,29 @@ class ProductoController extends Controller
         }
 
         return $reglas;
+    }
+
+    /** @param array<string, mixed> $datos */
+    private function validarConfiguracionTrazabilidad(array $datos): void
+    {
+        $tipo = $datos['tipo'] ?? 'producto';
+        $controlaExistencias = (bool) ($datos['controla_existencias'] ?? false);
+        $controlaLotes = (bool) ($datos['controla_lotes'] ?? false);
+        $controlaVencimientos = (bool) ($datos['controla_vencimientos'] ?? false);
+        $controlaSeries = (bool) ($datos['controla_series'] ?? false);
+
+        if (($controlaLotes || $controlaVencimientos || $controlaSeries)
+            && ($tipo !== 'producto' || ! $controlaExistencias)) {
+            throw ValidationException::withMessages([
+                'controla_existencias' => 'Lotes, vencimientos y series requieren un producto con control de existencias activo.',
+            ]);
+        }
+
+        if ($controlaVencimientos && ! $controlaLotes) {
+            throw ValidationException::withMessages([
+                'controla_vencimientos' => 'El control de vencimientos requiere control de lotes.',
+            ]);
+        }
     }
 
     private function errorDocumentoDuplicado(Request $request): ValidationException

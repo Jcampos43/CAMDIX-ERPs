@@ -138,6 +138,8 @@ class CompraService
                     'detalle' => $detalle,
                     'cantidad' => $cantidad,
                     'costo_unitario' => $this->costo($lineaSolicitada['costo_unitario']),
+                    'lotes' => $lineaSolicitada['lotes'] ?? [],
+                    'series' => $lineaSolicitada['series'] ?? [],
                 ];
             }
 
@@ -169,6 +171,8 @@ class CompraService
                     'costo_unitario' => (string) $costo,
                     'referencia' => $datos['numero'],
                     'observacion' => 'Recepción de orden de compra '.$orden->numero,
+                    'lotes' => array_map(fn (array $lote): array => $lote + ['fecha_ingreso' => $datos['fecha']], $linea['lotes']),
+                    'series' => $linea['series'],
                 ]);
 
                 $this->registrarDetalleRecepcion($recepcion, $detalle, $operacion->getKey(), $cantidad, $costo);

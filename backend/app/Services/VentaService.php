@@ -220,7 +220,12 @@ class VentaService
                     ]);
                 }
 
-                $lineas[] = ['detalle' => $detalle, 'cantidad' => $cantidad];
+                $lineas[] = [
+                    'detalle' => $detalle,
+                    'cantidad' => $cantidad,
+                    'lotes' => $lineaSolicitada['lotes'] ?? [],
+                    'motivo_seleccion_lote' => $lineaSolicitada['motivo_seleccion_lote'] ?? null,
+                ];
             }
 
             $despacho = $empresaBloqueada->despachosVenta()->create([
@@ -244,6 +249,8 @@ class VentaService
                     'cantidad' => (string) $cantidad,
                     'referencia' => $datos['numero'],
                     'observacion' => 'Despacho de pedido de venta '.$pedido->numero,
+                    'lotes' => $linea['lotes'],
+                    'motivo_seleccion_lote' => $linea['motivo_seleccion_lote'],
                 ]);
 
                 $detalleDespacho = new DespachoVentaDetalle([

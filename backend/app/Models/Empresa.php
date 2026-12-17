@@ -202,6 +202,21 @@ class Empresa extends Model
         return $this->hasMany(AjusteInventario::class, 'empresa_id');
     }
 
+    public function lotesInventario(): HasMany
+    {
+        return $this->hasMany(InventarioLote::class, 'empresa_id');
+    }
+
+    public function seriesInventario(): HasMany
+    {
+        return $this->hasMany(InventarioSerie::class, 'empresa_id');
+    }
+
+    public function alertasVencimientoInventario(): HasMany
+    {
+        return $this->hasMany(InventarioAlertaVencimiento::class, 'empresa_id');
+    }
+
     public function ordenesCompra(): HasMany
     {
         return $this->hasMany(OrdenCompra::class, 'empresa_id');

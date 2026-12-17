@@ -223,6 +223,9 @@ class CatalogoProductosApiTest extends TestCase
             ->assertJsonPath('producto.empresa_id', $empresa->id)
             ->assertJsonPath('producto.tipo', 'producto')
             ->assertJsonPath('producto.controla_existencias', true)
+            ->assertJsonPath('producto.controla_lotes', false)
+            ->assertJsonPath('producto.controla_vencimientos', false)
+            ->assertJsonPath('producto.controla_series', false)
             ->assertJsonPath('producto.tipo_afectacion_tributaria', '10');
 
         $this->solicitudConToken($token)->postJson('/api/productos', [
@@ -260,6 +263,9 @@ class CatalogoProductosApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('producto.tipo', 'servicio')
             ->assertJsonPath('producto.controla_existencias', false)
+            ->assertJsonPath('producto.controla_lotes', false)
+            ->assertJsonPath('producto.controla_vencimientos', false)
+            ->assertJsonPath('producto.controla_series', false)
             ->assertJsonPath('producto.categoria_id', null)
             ->assertJsonPath('producto.tipo_afectacion_tributaria', null);
 
@@ -420,6 +426,41 @@ class CatalogoProductosApiTest extends TestCase
             'unidad_medida_id' => $unidad->id,
             'precio_venta' => '-1.00',
         ])->assertUnprocessable()->assertJsonValidationErrors(['precio_venta']);
+    }
+
+    public function test_trazabilidad_requiere_producto_con_existencias_y_no_se_activa_con_saldo_historico(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('91888888882');
+        $unidad = $this->crearUnidad($empresa, 'UND', 'NIU');
+
+        $this->solicitudConToken($token)->postJson('/api/productos', [
+            'codigo' => 'TRAZA-INVALIDO',
+            'nombre' => 'Control de vencimiento sin lote',
+            'tipo' => 'producto',
+            'unidad_medida_id' => $unidad->id,
+            'precio_venta' => '1.00',
+            'controla_vencimientos' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['controla_vencimientos']);
+
+        $producto = $this->crearProducto($empresa, $unidad, 'TRAZA-CON-SALDO', null);
+        $almacen = $empresa->almacenes()->create(['codigo' => 'TRAZA', 'nombre' => 'Almacén traza', 'activo' => true]);
+        $empresa->existenciasAlmacen()->create([
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1.000000',
+            'costo_promedio' => '2.0000000000',
+        ]);
+
+        $this->solicitudConToken($token)->patchJson('/api/productos/'.$producto->id, [
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+        ])->assertStatus(409);
+
+        $this->assertDatabaseHas('productos', [
+            'id' => $producto->id,
+            'controla_lotes' => false,
+            'controla_vencimientos' => false,
+        ]);
     }
 
     private function prepararAdministrador(string $documento): array

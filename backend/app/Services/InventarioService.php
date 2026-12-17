@@ -7,6 +7,7 @@ use App\Models\Almacen;
 use App\Models\Empresa;
 use App\Models\EmpresaUsuario;
 use App\Models\ExistenciaAlmacen;
+use App\Models\InventarioLote;
 use App\Models\MovimientoInventario;
 use App\Models\OperacionInventario;
 use App\Models\Producto;
@@ -22,6 +23,8 @@ class InventarioService
     private const ESCALA_CANTIDAD = 6;
 
     private const ESCALA_COSTO = 10;
+
+    public function __construct(private readonly TrazabilidadInventarioService $trazabilidad) {}
 
     /**
      * Registra el primer saldo de un producto en un almacÃ©n.
@@ -51,6 +54,8 @@ class InventarioService
                 'saldo_inicial',
                 $datos['cantidad'],
                 $datos['costo_unitario'],
+                $datos,
+                $usuario,
             );
 
             return $operacion->load('movimientos');
@@ -73,6 +78,8 @@ class InventarioService
                 'entrada',
                 $datos['cantidad'],
                 $datos['costo_unitario'],
+                $datos,
+                $usuario,
             );
 
             return $operacion->load('movimientos');
@@ -92,12 +99,164 @@ class InventarioService
                 $empresaBloqueada,
                 $operacion,
                 $existencia,
-                'salida',
+                $datos['tipo_movimiento'] ?? 'salida',
                 $datos['cantidad'],
+                $datos,
+                $usuario,
             );
 
             return $operacion->load('movimientos');
         });
+    }
+
+    /**
+     * Registra una baja autorizada sin borrar el kardex y conserva la identidad del lote/serie.
+     *
+     * @param  list<int>  $seriesIds
+     */
+    public function darBajaLote(
+        Empresa $empresa,
+        User $usuario,
+        int $loteId,
+        int $almacenId,
+        string $cantidadTexto,
+        string $motivo,
+        string $claveIdempotencia,
+        array $seriesIds,
+    ): array {
+        $cantidad = $this->cantidad($cantidadTexto);
+        $seriesIds = array_values(array_unique(array_map('intval', $seriesIds)));
+        sort($seriesIds);
+        $hash = hash('sha256', json_encode([
+            'lote_id' => $loteId,
+            'almacen_id' => $almacenId,
+            'cantidad' => (string) $cantidad,
+            'motivo' => trim($motivo),
+            'series' => $seriesIds,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use (
+            $usuario,
+            $loteId,
+            $almacenId,
+            $cantidad,
+            $motivo,
+            $claveIdempotencia,
+            $seriesIds,
+            $hash,
+        ): array {
+            $existente = DB::table('operaciones_inventario_idempotencias')
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->lockForUpdate()
+                ->first();
+            if ($existente !== null) {
+                abort_unless(hash_equals((string) $existente->hash_solicitud, $hash), 409, 'La clave de idempotencia ya se utilizó con otra baja.');
+
+                return [
+                    'operacion' => $empresaBloqueada->operacionesInventario()->with('movimientos')->whereKey($existente->operacion_inventario_id)->firstOrFail(),
+                    'repetida' => true,
+                ];
+            }
+
+            [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $almacenId, (int) DB::table('inventario_lotes')
+                ->where('empresa_id', $empresaBloqueada->getKey())->where('id', $loteId)->value('producto_id'));
+            abort_unless($producto->controla_lotes, 409, 'El producto no tiene control de lotes.');
+            $lote = $empresaBloqueada->lotesInventario()->whereKey($loteId)->lockForUpdate()->firstOrFail();
+            abort_unless((int) $lote->producto_id === (int) $producto->getKey(), 404);
+            abort_if($lote->estado === InventarioLote::ESTADO_BAJA, 409, 'El lote ya fue dado de baja.');
+            if (! $cantidad->isGreaterThan('0')) {
+                throw ValidationException::withMessages(['cantidad' => 'La cantidad de baja debe ser mayor que cero.']);
+            }
+
+            $asignacionLote = [
+                'lote_id' => $loteId,
+                'cantidad' => (string) $cantidad,
+                'permitir_lote_bloqueado' => true,
+                'series' => [],
+            ];
+            $asignacionesSeries = [];
+            if ($producto->controla_series) {
+                if (! $cantidad->toScale(0, RoundingMode::Down)->isEqualTo($cantidad)
+                    || count($seriesIds) !== $cantidad->toScale(0, RoundingMode::Down)->toInt()) {
+                    throw ValidationException::withMessages(['series' => 'Indique una serie disponible por cada unidad dada de baja.']);
+                }
+                if ($producto->controla_lotes) {
+                    $asignacionLote['series'] = array_map(fn (int $id): array => [
+                        'serie_id' => $id,
+                        'permitir_series_bloqueadas' => true,
+                    ], $seriesIds);
+                } else {
+                    $asignacionesSeries = array_map(fn (int $id): array => [
+                        'serie_id' => $id,
+                        'permitir_series_bloqueadas' => true,
+                    ], $seriesIds);
+                }
+            } elseif ($seriesIds !== []) {
+                throw ValidationException::withMessages(['series' => 'El producto no controla números de serie.']);
+            }
+
+            $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
+            $datosOperacion = ['observacion' => trim($motivo)];
+            $operacion = $this->crearOperacion($empresaBloqueada, $usuario, 'baja_lote', $datosOperacion);
+            $movimiento = $this->registrarSalidaDeSaldo(
+                $empresaBloqueada,
+                $operacion,
+                $existencia,
+                'baja_lote_salida',
+                (string) $cantidad,
+                ['asignaciones_lotes' => [$asignacionLote], 'asignaciones_series' => $asignacionesSeries],
+                $usuario,
+            );
+            DB::table('operaciones_inventario_idempotencias')->insert([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'operacion_inventario_id' => $operacion->getKey(),
+                'clave_idempotencia' => $claveIdempotencia,
+                'hash_solicitud' => $hash,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $this->trazabilidad->registrarEventoBajaLote(
+                $empresaBloqueada,
+                $lote,
+                $usuario,
+                $movimiento,
+                trim($motivo),
+            );
+
+            return ['operacion' => $operacion->load('movimientos'), 'repetida' => false];
+        });
+    }
+
+    /** @param list<array{lote_id:int,cantidad:string}> $lotes @param list<int> $series */
+    public function prepararAsignacionesDevolucion(
+        Empresa $empresa,
+        Producto $producto,
+        MovimientoInventario $movimientoOrigen,
+        string $cantidad,
+        array $lotes,
+        array $series,
+        ?string $motivo,
+        User $usuario,
+        bool $devolucionCliente,
+    ): array {
+        return $this->trazabilidad->prepararAsignacionesDevolucion(
+            $empresa,
+            $producto,
+            $movimientoOrigen,
+            $cantidad,
+            $lotes,
+            $series,
+            $motivo,
+            $usuario,
+            $devolucionCliente,
+        );
+    }
+
+    /** @return array{asignaciones_lotes:list<array<string,mixed>>,asignaciones_series:list<array<string,mixed>>,series:list<array<string,mixed>>} */
+    public function asignacionesParaReversion(MovimientoInventario $movimiento, bool $permitirLoteBloqueado = false): array
+    {
+        return $this->trazabilidad->asignacionesParaReversion($movimiento, $permitirLoteBloqueado);
     }
 
     /**
@@ -124,6 +283,10 @@ class InventarioService
                 'devolucion_venta_entrada',
                 $datos['cantidad'],
                 $datos['costo_unitario'],
+                $datos,
+                $usuario,
+                true,
+                true,
             );
 
             return $operacion->load('movimientos');
@@ -153,6 +316,8 @@ class InventarioService
                 $existencia,
                 'devolucion_compra_salida',
                 $datos['cantidad'],
+                $datos,
+                $usuario,
             );
 
             return $operacion->load('movimientos');
@@ -183,6 +348,9 @@ class InventarioService
                 'reversion_devolucion_compra_entrada',
                 $datos['cantidad'],
                 $datos['costo_unitario'],
+                $datos,
+                $usuario,
+                true,
             );
 
             return $operacion->load('movimientos');
@@ -212,6 +380,8 @@ class InventarioService
                 $existencia,
                 'reversion_devolucion_venta_salida',
                 $datos['cantidad'],
+                $datos,
+                $usuario,
             );
 
             return $operacion->load('movimientos');
@@ -253,13 +423,31 @@ class InventarioService
             $cantidad = $this->cantidad($datos['cantidad']);
             $costo = BigDecimal::of($existenciaOrigen->costo_promedio)->toScale(self::ESCALA_COSTO, RoundingMode::HalfUp);
 
-            $this->registrarSalidaDeSaldo(
+            $movimientoSalida = $this->registrarSalidaDeSaldo(
                 $empresaBloqueada,
                 $operacion,
                 $existenciaOrigen,
                 'transferencia_salida',
                 (string) $cantidad,
+                [],
+                $usuario,
             );
+            $asignaciones = $this->trazabilidad->asignacionesDe($movimientoSalida);
+            $datosEntrada = [
+                'asignaciones_lotes' => array_map(fn (array $fila): array => [
+                    'lote_id' => $fila['lote_id'],
+                    'cantidad' => $fila['cantidad'],
+                    'movimiento_origen_id' => $movimientoSalida->getKey(),
+                    'series' => array_map(fn (array $serie): array => [
+                        'serie_id' => $serie['serie_id'],
+                        'movimiento_origen_id' => $movimientoSalida->getKey(),
+                    ], array_values(array_filter($asignaciones['series'], fn (array $serie): bool => $serie['lote_id'] === $fila['lote_id']))),
+                ], $asignaciones['lotes']),
+                'series' => array_map(fn (array $serie): array => [
+                    'serie_id' => $serie['serie_id'],
+                    'movimiento_origen_id' => $movimientoSalida->getKey(),
+                ], array_values(array_filter($asignaciones['series'], fn (array $serie): bool => $serie['lote_id'] === null))),
+            ];
             $this->registrarEntradaEnSaldo(
                 $empresaBloqueada,
                 $operacion,
@@ -267,6 +455,9 @@ class InventarioService
                 'transferencia_entrada',
                 (string) $cantidad,
                 (string) $costo,
+                $datosEntrada,
+                $usuario,
+                true,
             );
 
             return $operacion->load('movimientos');
@@ -282,6 +473,9 @@ class InventarioService
     {
         return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $datos): AjusteInventario {
             [$almacen, $producto] = $this->almacenYProductoActivos($empresaBloqueada, $datos['almacen_id'], $datos['producto_id']);
+            if ($producto->controla_lotes || $producto->controla_series) {
+                abort(409, 'Los conteos trazables por lote y serie aún no están disponibles; no se generó una solicitud incompleta.');
+            }
             $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
 
             $pendiente = $empresaBloqueada->ajustesInventario()
@@ -389,6 +583,9 @@ class InventarioService
                 ->lockForUpdate()
                 ->firstOrFail();
             $producto = $this->productoActivo($empresaBloqueada, (int) $ajuste->producto_id);
+            if ($producto->controla_lotes || $producto->controla_series) {
+                abort(409, 'Este conteo no contiene el detalle físico de lotes o series y no puede aprobarse.');
+            }
             $existencia = $this->obtenerOCrearExistencia($empresaBloqueada, $almacen, $producto);
             $sistemaAlContar = $this->cantidad((string) $ajuste->cantidad_sistema);
             $cantidadActual = $this->cantidad((string) $existencia->cantidad);
@@ -432,6 +629,8 @@ class InventarioService
                         'ajuste_entrada',
                         (string) $cantidadMovimiento,
                         (string) $costo,
+                        [],
+                        $usuario,
                     );
                 } else {
                     $this->registrarSalidaDeSaldo(
@@ -440,6 +639,8 @@ class InventarioService
                         $existencia,
                         'ajuste_salida',
                         (string) $cantidadMovimiento,
+                        [],
+                        $usuario,
                     );
                 }
             }
@@ -537,11 +738,17 @@ class InventarioService
         string $tipo,
         string $cantidadTexto,
         string $costoTexto,
+        array $datosTrazabilidad,
+        User $usuario,
+        bool $permitirSeriesExistentes = false,
+        bool $permitirReingresoLoteBaja = false,
     ): MovimientoInventario {
+        [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
         $costoEntrada = $this->costo($costoTexto);
         $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
         $costoAnterior = $this->costo((string) $existencia->costo_promedio);
+        $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadAnterior);
         $cantidadPosterior = $cantidadAnterior->plus($cantidad)->toScale(self::ESCALA_CANTIDAD, RoundingMode::HalfUp);
         $valorAnterior = $cantidadAnterior->multipliedBy($costoAnterior);
         $valorEntrada = $cantidad->multipliedBy($costoEntrada);
@@ -554,7 +761,7 @@ class InventarioService
             'costo_promedio' => (string) $costoPosterior,
         ])->save();
 
-        return $this->crearMovimiento(
+        $movimiento = $this->crearMovimiento(
             $empresa,
             $operacion,
             $existencia,
@@ -566,6 +773,21 @@ class InventarioService
             $costoAnterior,
             $costoPosterior,
         );
+
+        $this->trazabilidad->registrarEntrada(
+            $empresa,
+            $producto,
+            $almacen,
+            $movimiento,
+            (string) $cantidad,
+            $datosTrazabilidad,
+            $usuario,
+            $permitirSeriesExistentes,
+            $permitirReingresoLoteBaja,
+        );
+        $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
+
+        return $movimiento;
     }
 
     private function registrarSalidaDeSaldo(
@@ -574,9 +796,13 @@ class InventarioService
         ExistenciaAlmacen $existencia,
         string $tipo,
         string $cantidadTexto,
+        array $datosTrazabilidad,
+        User $usuario,
     ): MovimientoInventario {
+        [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
         $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
+        $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadAnterior);
 
         if ($cantidad->isGreaterThan($cantidadAnterior)) {
             abort(409, 'La operaciÃ³n dejarÃ­a existencias negativas; no hay saldo suficiente.');
@@ -595,7 +821,7 @@ class InventarioService
             'costo_promedio' => (string) $costoPosterior,
         ])->save();
 
-        return $this->crearMovimiento(
+        $movimiento = $this->crearMovimiento(
             $empresa,
             $operacion,
             $existencia,
@@ -607,6 +833,31 @@ class InventarioService
             $costoAnterior,
             $costoPosterior,
         );
+
+        $this->trazabilidad->registrarSalida(
+            $empresa,
+            $producto,
+            $almacen,
+            $movimiento,
+            (string) $cantidad,
+            $datosTrazabilidad,
+            $usuario,
+        );
+        $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
+
+        return $movimiento;
+    }
+
+    /** @return array{Producto, Almacen} */
+    private function resolverContextoFisico(Empresa $empresa, ExistenciaAlmacen $existencia): array
+    {
+        $producto = $empresa->productos()->withTrashed()->whereKey($existencia->producto_id)->firstOrFail();
+        $almacen = Almacen::withTrashed()
+            ->where('empresa_id', $empresa->getKey())
+            ->whereKey($existencia->almacen_id)
+            ->firstOrFail();
+
+        return [$producto, $almacen];
     }
 
     private function crearMovimiento(

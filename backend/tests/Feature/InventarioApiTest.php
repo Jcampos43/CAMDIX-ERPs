@@ -4,13 +4,18 @@ namespace Tests\Feature;
 
 use App\Models\Almacen;
 use App\Models\Empresa;
+use App\Models\InventarioLote;
+use App\Models\InventarioLoteSaldo;
+use App\Models\InventarioSerie;
 use App\Models\MovimientoInventario;
 use App\Models\Producto;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -95,6 +100,102 @@ class InventarioApiTest extends TestCase
 
         $this->assertDatabaseCount('movimientos_inventario', 3);
         $this->assertDatabaseHas('empresa_usuario', ['empresa_id' => $empresa->id, 'user_id' => $usuario->id, 'activo' => true]);
+    }
+
+    public function test_lotes_vigentes_se_despachan_por_fefo_y_los_vencidos_quedan_en_cuarentena(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'FEFO');
+        $producto->forceFill([
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+        ])->save();
+
+        $fechaAyer = '2020-01-01';
+        $fechaTemprana = '2099-01-01';
+        $fechaTardia = '2099-02-01';
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '10',
+            'costo_unitario' => '2.25',
+            'lotes' => [
+                ['codigo_lote' => 'FEFO-TARDIO', 'cantidad' => '7', 'fecha_vencimiento' => $fechaTardia],
+                ['codigo_lote' => 'FEFO-TEMPRANO', 'cantidad' => '3', 'fecha_vencimiento' => $fechaTemprana],
+            ],
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+            'costo_unitario' => '2.25',
+            'lotes' => [
+                ['codigo_lote' => 'FEFO-VENCIDO', 'cantidad' => '1', 'fecha_vencimiento' => $fechaAyer],
+            ],
+        ])->assertCreated();
+
+        $vencido = InventarioLote::query()->where('empresa_id', $empresa->id)->where('codigo_lote', 'FEFO-VENCIDO')->firstOrFail();
+        $this->assertSame($fechaAyer, $vencido->fecha_vencimiento?->format('Y-m-d'));
+        $this->assertSame(InventarioLote::ESTADO_CUARENTENA, $vencido->estado);
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/salidas', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '5',
+        ])->assertCreated();
+
+        $asignaciones = DB::table('movimiento_inventario_lotes')
+            ->join('movimientos_inventario', 'movimientos_inventario.id', '=', 'movimiento_inventario_lotes.movimiento_id')
+            ->join('inventario_lotes', 'inventario_lotes.id', '=', 'movimiento_inventario_lotes.lote_id')
+            ->where('movimientos_inventario.empresa_id', $empresa->id)
+            ->where('movimientos_inventario.tipo', 'salida')
+            ->orderBy('movimiento_inventario_lotes.id')
+            ->get(['inventario_lotes.codigo_lote', 'movimiento_inventario_lotes.cantidad']);
+
+        $this->assertSame([
+            ['codigo_lote' => 'FEFO-TEMPRANO', 'cantidad' => '3.000000'],
+            ['codigo_lote' => 'FEFO-TARDIO', 'cantidad' => '2.000000'],
+        ], $asignaciones->map(fn ($fila): array => [
+            'codigo_lote' => $fila->codigo_lote,
+            'cantidad' => (string) BigDecimal::of((string) $fila->cantidad)->toScale(6),
+        ])->all());
+        $this->assertSame('1.000000', (string) BigDecimal::of((string) InventarioLoteSaldo::query()->where('lote_id', $vencido->id)->value('cantidad'))->toScale(6));
+        $this->assertSame(3, InventarioLote::query()->where('empresa_id', $empresa->id)->count());
+    }
+
+    public function test_series_individuales_conservan_identidad_y_almacen_en_una_transferencia(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$origen, $producto] = $this->prepararArticulo($empresa, 'SERIE-ORIGEN');
+        $destino = $this->crearAlmacen($empresa, 'SERIE-DESTINO');
+        $producto->forceFill(['controla_series' => true])->save();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $origen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '2',
+            'costo_unitario' => '11.75',
+            'series' => ['SERIE-001', 'SERIE-002'],
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/transferencias', [
+            'almacen_origen_id' => $origen->id,
+            'almacen_destino_id' => $destino->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '1',
+        ])->assertCreated();
+
+        $series = InventarioSerie::query()->where('empresa_id', $empresa->id)->orderBy('numero_serie')->get();
+        $this->assertCount(2, $series);
+        $this->assertSame(InventarioSerie::ESTADO_DISPONIBLE, $series[0]->estado);
+        $this->assertSame((int) $destino->id, (int) $series[0]->almacen_id);
+        $this->assertSame(InventarioSerie::ESTADO_DISPONIBLE, $series[1]->estado);
+        $this->assertSame((int) $origen->id, (int) $series[1]->almacen_id);
+        $this->assertSame(4, DB::table('movimiento_inventario_series')->where('empresa_id', $empresa->id)->count());
+        $this->assertSame('1.000000', (string) $empresa->existenciasAlmacen()->where('almacen_id', $origen->id)->where('producto_id', $producto->id)->value('cantidad'));
+        $this->assertSame('1.000000', (string) $empresa->existenciasAlmacen()->where('almacen_id', $destino->id)->where('producto_id', $producto->id)->value('cantidad'));
     }
 
     public function test_exportacion_kardex_entrega_historial_completo_y_neutraliza_texto_de_formula(): void
