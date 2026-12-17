@@ -2936,3 +2936,15 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Pruebas de regresión dirigidas: **3/3, 19 aserciones**. Suite backend completa con PHP 8.3.37: **436/436, 5.395 aserciones**. Laravel Pint y `git diff --check` aprobados.
 - No se ejecutaron migraciones ni se tocaron MariaDB. `2026_12_17_110000_create_inventario_reserva_trazabilidad_tables.php` continúa `Pending` en los destinos locales documentados. El intento de revisión automática del procedimiento de respaldo/restauración fue rechazado por política y no se repitió ni se intentó eludir.
 - Próximo paso operativo: resolver la revisión autorizada del respaldo/restauración para aplicar esa migración solo en los destinos aprobados; después ejecutar el E2E físico FEFO/FIFO y la concurrencia con conexiones InnoDB independientes. En paralelo, continuar auditoría/implementación de las brechas comerciales que no requieran criterio contable o validación SUNAT.
+
+## Verificación de fuentes CPE oficiales — 2026-12-17
+
+- La página oficial CPE lista reglas de validación XLSX actualizadas al **17-12-2026**, XSL 2.1 al **17-11-2026** y XSD 2.1 al **28-02-2022**. Se consultó la propia página y la guía UBL 2.1 de factura.
+- Las dos descargas necesarias (reglas XLSX y ZIP XSL) dieron HTTP 403 en el navegador de investigación y en HTTP HEAD desde PowerShell. El catálogo completo y la revisión vigente para validación CPE siguen sin poder verificarse; la guía de 2017 por sí sola no basta para establecer una lista permitida.
+- No se alteró el validador ni se habilitó emisión. La preparación electrónica permanece de solo lectura y el código reporta expresamente el catálogo y el mapeo tributario como bloqueos. Próxima tarea de este frente: repetir la verificación cuando los artefactos oficiales puedan obtenerse por un canal permitido.
+
+## Brechas actuales en compras e importación — 2026-12-17
+
+- La inspección de rutas, servicios y pruebas confirmó órdenes internas, recepciones parciales, devoluciones/reversiones, facturas de proveedor, control de comprobante duplicado y CxP al confirmar. La factura liga sus líneas a la recepción y detalle de compra, pero su cabecera requiere un único `orden_compra_id`; una factura que consolide varias órdenes aún no está soportada.
+- No se encontraron modelos, migraciones, endpoints ni pantallas de importación aduanera. El cálculo de aranceles/impuestos y la capitalización de flete, seguro, agente y otros costos requiere reglas de comercio exterior y validación contable/tributaria; no se implementará por inferencia.
+- Próxima tarea comercial: acordar el modelo de facturas consolidadas (propuesta: misma empresa, proveedor y moneda; cada línea vinculada a una recepción y detalle de una orden) y su impacto de esquema/UI. Próxima tarea de importaciones: especificación con especialista antes de generar obligaciones fiscales o costo de inventario.

@@ -1994,3 +1994,19 @@ El plan abarca el producto completo; no se marcará como finalizado al terminar 
 - [ ] Una vez aplicada la migración autorizada, comprobar E2E de asignación FEFO/FIFO y carrera real con dos conexiones MariaDB/InnoDB independientes. No interpretar los resultados SQLite como prueba de concurrencia.
 
 Este ajuste no cambia el estado de las bases: la migración `2026_12_17_110000_create_inventario_reserva_trazabilidad_tables.php` sigue pendiente y no se ejecutó DDL.
+
+## Revisión de fuentes CPE SUNAT vigentes — 2026-12-17
+
+- La página oficial Guías y Manuales CPE consultada hoy anuncia el XLSX de reglas actualizado al **17-12-2026**, el XSL 2.1 actualizado al **17-11-2026** y el XSD 2.1 de **28-02-2022**.
+- Los enlaces directos oficiales al XLSX de reglas y al ZIP XSL devolvieron HTTP 403 tanto en la herramienta web como en `Invoke-WebRequest -Method Head`; el PDF UBL 2.1 de factura sí es accesible, pero es una guía de mayo de 2017. No se ha inspeccionado el contenido del paquete de reglas vigente ni determinado qué revisión del Catálogo 03 valida CPE.
+- No se agregó una lista blanca de códigos ni se generó XML fiscal. `PreparacionElectronicaVentaService` permanece de solo lectura, sin envío, y reporta catálogo y mapeo tributario como bloqueos. La emisión real continúa deshabilitada.
+- La siguiente acción para este bloque requiere obtener los artefactos oficiales por un canal permitido y verificar integridad, versión, alcance y licencia; no completar esos valores con catálogos parciales o fuentes de terceros.
+
+Fuentes consultadas: [SUNAT, Guías y Manuales CPE](https://cpe.sunat.gob.pe/guias-y-manuales) y [SUNAT, Guía de elaboración UBL 2.1 para factura](https://cpe.sunat.gob.pe/sites/default/files/inline-files/guia%2Bxml%2Bfactura%2Bversion%202-1%2B1%2B0%20%282%29_0%20%282%29.pdf).
+
+## Brechas de compras e importaciones — 2026-12-17
+
+- La auditoría encontró API y UI de órdenes/recepciones, devoluciones, facturas de proveedor y CxP. La factura existente valida cantidades/importes pendientes por recepción y evita comprobantes repetidos del proveedor.
+- Limitación funcional: una cabecera de factura guarda un único `orden_compra_id`; sus líneas se vinculan a recepciones/detalles de esa orden. Como decisión técnica propuesta, permitir facturas consolidadas solo cuando todas las órdenes sean de la misma empresa, proveedor y moneda, manteniendo cada línea enlazada a su recepción/detalle. Requiere migración aditiva de relación invoice-order y adaptación de UI/reportes antes de implementarse.
+- No hay módulo de importación aduanera. Mantener su alcance bloqueado hasta validar documentación, Incoterms, clasificación, impuestos y política de costos de internación con especialistas. No capitalizar costos en existencias ni crear asientos sin criterio aprobado.
+- Siguiente paso: continuar módulos independientes del respaldo/migración pendiente y de la validación especializada; registrar por separado la implementación de consolidación cuando pueda probarse con el esquema actualizado.
