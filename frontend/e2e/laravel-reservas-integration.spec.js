@@ -122,7 +122,10 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
 
   await detalle.getByRole('button', { name: 'Actualizar reservas' }).click();
   await panel.getByText('Ver lotes y series').click();
-  await expect(panel.getByText(new RegExp(`Lote ${codigoLoteFefo}`))).toBeVisible();
+  const identidadesRetenidas = panel.getByRole('list', { name: /Identidades retenidas en la reserva/ });
+  const lotesRetenidos = identidadesRetenidas.locator(':scope > li');
+  await expect(lotesRetenidos).toHaveCount(1);
+  await expect(lotesRetenidos.first()).toContainText(`Lote ${codigoLoteFefo}`);
 
   const despachoRespuesta = await post(`/ventas/${pedido.id}/despachos`, {
     almacen_id: almacen.almacen.id,
@@ -132,7 +135,9 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
   });
   expect(despachoRespuesta.status()).toBe(201);
   const reservasTrasDespacho = await getJson(`/ventas/${pedido.id}/reservas`);
+  expect(reservasTrasDespacho.reservas.data[0].cantidad_reservada).toBe('3.000000');
   expect(reservasTrasDespacho.reservas.data[0].cantidad_consumida).toBe('2.000000');
+  expect(reservasTrasDespacho.disponibilidades[0].cantidad_disponible).toBe('7.000000');
   expect(reservasTrasDespacho.reservas.data[0].eventos.some((evento) => (
     evento.tipo === 'consumida' && evento.asignaciones.some((asignacion) => asignacion.lote.codigo_lote === codigoLoteFefo)
   ))).toBe(true);
@@ -152,7 +157,7 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
   });
   expect(salidaExcesiva.status()).toBe(409);
   const existencias = await getJson(`/inventario/existencias?almacen_id=${almacen.almacen.id}&producto_id=${producto.producto.id}`);
-  expect(existencias.existencias.data[0].cantidad).toBe('10.000000');
+  expect(existencias.existencias.data[0].cantidad).toBe('8.000000');
 });
 
 test('traslados: React registra y consulta la operación en Laravel y MariaDB', async ({ page, request }) => {
