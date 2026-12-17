@@ -9,6 +9,7 @@ use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Testing\TestResponse;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -69,6 +70,80 @@ class InventarioReservasTest extends TestCase
             ->assertJsonPath('reservas.data.0.almacen_nombre', $almacen->nombre)
             ->assertJsonPath('reservas.data.0.cantidad_disponible', '5.999999')
             ->assertJsonPath('disponibilidades.0.cantidad_disponible', '5.999999');
+    }
+
+    public function test_reservas_genericas_siguen_operativas_si_falta_el_esquema_de_asignaciones_fisicas(): void
+    {
+        Schema::dropIfExists('inventario_reserva_evento_asignaciones');
+        Schema::dropIfExists('inventario_reserva_asignaciones');
+
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'RESERVA-LEGADA');
+        $this->registrarSaldo($token, $producto->id, $almacen->id, '5');
+        $pedido = $this->crearPedido($token, $cliente->id, $producto->id, '3');
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
+        $ruta = '/api/ventas/'.$pedido['id'].'/detalles/'.$pedido['detalle_id'].'/reservas';
+
+        $this->solicitudConToken($token)->postJson($ruta, [
+            'almacen_id' => $almacen->id,
+            'cantidad' => '2',
+            'clave_idempotencia' => 'reserva-sin-esquema-fisico',
+        ])->assertCreated();
+        $this->solicitudConToken($token)->getJson('/api/ventas/'.$pedido['id'].'/reservas')->assertOk();
+
+        $reserva = DB::table('inventario_reservas')->first();
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/reservas/'.$reserva->id.'/liberar', [
+            'cantidad' => '1',
+            'motivo' => 'Liberación compatible',
+            'clave_idempotencia' => 'liberar-sin-esquema-fisico',
+        ])->assertOk()->assertJsonPath('reserva.cantidad_liberada', '1.000000');
+    }
+
+    public function test_reservas_trazables_fallan_cerradas_si_falta_el_esquema_de_asignaciones(): void
+    {
+        Schema::dropIfExists('inventario_reserva_evento_asignaciones');
+        Schema::dropIfExists('inventario_reserva_asignaciones');
+
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'RESERVA-TRAZA-PENDIENTE');
+        $producto->forceFill(['controla_lotes' => true, 'controla_vencimientos' => true])->save();
+        $this->registrarSaldoConLotes($token, $producto->id, $almacen->id, '2', [
+            ['codigo_lote' => 'LOTE-ESQUEMA-PENDIENTE', 'cantidad' => '2', 'fecha_vencimiento' => now()->addMonths(4)->toDateString()],
+        ]);
+        $pedido = $this->crearPedido($token, $cliente->id, $producto->id, '2');
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
+
+        $this->solicitudConToken($token)->postJson(
+            '/api/ventas/'.$pedido['id'].'/detalles/'.$pedido['detalle_id'].'/reservas',
+            ['almacen_id' => $almacen->id, 'cantidad' => '1', 'clave_idempotencia' => 'reserva-trazable-sin-esquema'],
+        )->assertStatus(503);
+        $this->assertDatabaseCount('inventario_reservas', 0);
+    }
+
+    public function test_esquema_parcial_de_asignaciones_fisicas_falla_cerrado_sin_liberar_reservas(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'RESERVA-ESQUEMA-PARCIAL');
+        $this->registrarSaldo($token, $producto->id, $almacen->id, '5');
+        $pedido = $this->crearPedido($token, $cliente->id, $producto->id, '3');
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
+        $rutaReservar = '/api/ventas/'.$pedido['id'].'/detalles/'.$pedido['detalle_id'].'/reservas';
+        $this->solicitudConToken($token)->postJson($rutaReservar, [
+            'almacen_id' => $almacen->id,
+            'cantidad' => '2',
+            'clave_idempotencia' => 'reserva-esquema-parcial',
+        ])->assertCreated();
+
+        $reserva = DB::table('inventario_reservas')->first();
+        Schema::drop('inventario_reserva_evento_asignaciones');
+
+        $this->solicitudConToken($token)->getJson('/api/ventas/'.$pedido['id'].'/reservas')->assertStatus(503);
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/reservas/'.$reserva->id.'/liberar', [
+            'cantidad' => '1',
+            'motivo' => 'No liberar con esquema incompleto',
+            'clave_idempotencia' => 'liberar-esquema-parcial',
+        ])->assertStatus(503);
+        $this->assertDatabaseHas('inventario_reservas', ['id' => $reserva->id, 'cantidad_liberada' => '0.000000']);
     }
 
     public function test_salida_manual_respeta_reservas_y_liberacion_parcial_o_total_es_transaccional(): void

@@ -2928,3 +2928,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Se ejecutó Composer mediante PHP 8.3.37 y se actualizó únicamente Guzzle a 8.8.1 y guzzlehttp/psr7 a 3.7.0, versión mínima compatible requerida por esa revisión. El dry-run confirmó dos actualizaciones y cero instalaciones/eliminaciones.
 - Composer audit posterior: sin avisos. npm audit del backend y frontend: cero vulnerabilidades cada uno. PHPUnit completo después del cambio: **433/433, 5.376 aserciones**. No hubo cambios en composer.json ni en código de aplicación.
 - Referencia primaria: [GHSA-jxpx-53gf-mvvw de Guzzle](https://github.com/guzzle/guzzle/security/advisories/GHSA-jxpx-53gf-mvvw). El cambio queda separado del bloque de inventario y sin migraciones.
+
+## Compatibilidad segura con esquema de reservas pendiente — 2026-12-17
+
+- Se preservó la operación de reservas genéricas mientras la migración de asignaciones físicas siga pendiente: consulta/liberación cargan únicamente relaciones existentes y el servicio omite la consulta de asignaciones cuando ambas tablas no existen.
+- La reserva de productos que controlan lotes, series o vencimientos falla cerrada con HTTP 503 si falta el esquema físico. Un esquema parcialmente aplicado (solo una de las dos tablas) también responde 503 en consulta y liberación; no se confirma una modificación que pudiera dejar asignaciones incoherentes.
+- Pruebas de regresión dirigidas: **3/3, 19 aserciones**. Suite backend completa con PHP 8.3.37: **436/436, 5.395 aserciones**. Laravel Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se tocaron MariaDB. `2026_12_17_110000_create_inventario_reserva_trazabilidad_tables.php` continúa `Pending` en los destinos locales documentados. El intento de revisión automática del procedimiento de respaldo/restauración fue rechazado por política y no se repitió ni se intentó eludir.
+- Próximo paso operativo: resolver la revisión autorizada del respaldo/restauración para aplicar esa migración solo en los destinos aprobados; después ejecutar el E2E físico FEFO/FIFO y la concurrencia con conexiones InnoDB independientes. En paralelo, continuar auditoría/implementación de las brechas comerciales que no requieran criterio contable o validación SUNAT.

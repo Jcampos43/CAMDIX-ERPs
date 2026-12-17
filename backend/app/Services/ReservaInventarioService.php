@@ -8,6 +8,7 @@ use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class ReservaInventarioService
@@ -57,6 +58,10 @@ class ReservaInventarioService
             abort_unless($detalle->tipo_producto === 'producto', 422, 'No se reservan servicios.');
             $producto = $bloqueada->productos()->whereKey($detalle->producto_id)->where('activo', true)->firstOrFail();
             abort_unless($producto->controla_existencias, 422, 'El artículo no controla existencias.');
+            if (($producto->controla_lotes || $producto->controla_series || $producto->controla_vencimientos)
+                && ! $this->esquemaAsignacionesFisicasDisponible()) {
+                abort(503, 'Las reservas de artículos trazables requieren aplicar la actualización de esquema de inventario.');
+            }
             $almacen = $bloqueada->almacenes()->whereKey($datos['almacen_id'])->where('activo', true)->firstOrFail();
             if (! $cantidad->isGreaterThan('0')) {
                 throw ValidationException::withMessages(['cantidad' => 'La cantidad reservada debe ser mayor que cero.']);
@@ -499,6 +504,9 @@ class ReservaInventarioService
                 'seleccionado_por' => $serie['seleccionado_por'] ?? null, 'motivo_seleccion' => $serie['motivo_seleccion'] ?? null,
             ];
         }
+        if ($filas !== [] && ! $this->esquemaAsignacionesFisicasDisponible()) {
+            abort(503, 'Las reservas de artículos trazables requieren aplicar la actualización de esquema de inventario.');
+        }
         $guardadas = [];
         foreach ($filas as $fila) {
             $cantidad = $fila['cantidad'];
@@ -517,6 +525,10 @@ class ReservaInventarioService
 
     private function liberarAsignaciones(Empresa $empresa, int $reservaId, BigDecimal $cantidad, int $eventoId): void
     {
+        if (! $this->esquemaAsignacionesFisicasDisponible()) {
+            return;
+        }
+
         $filas = DB::table('inventario_reserva_asignaciones')->where('empresa_id', $empresa->getKey())
             ->where('reserva_id', $reservaId)->orderByDesc('id')->lockForUpdate()->get();
         if ($filas->isEmpty()) {
@@ -581,5 +593,17 @@ class ReservaInventarioService
             403,
             'Se requiere una membresía activa en la empresa para operar reservas.'
         );
+    }
+
+    private function esquemaAsignacionesFisicasDisponible(): bool
+    {
+        $asignacionesExiste = Schema::hasTable('inventario_reserva_asignaciones');
+        $eventosExiste = Schema::hasTable('inventario_reserva_evento_asignaciones');
+
+        if ($asignacionesExiste !== $eventosExiste) {
+            abort(503, 'El esquema de asignaciones físicas de inventario está incompleto.');
+        }
+
+        return $asignacionesExiste;
     }
 }

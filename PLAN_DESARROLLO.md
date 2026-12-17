@@ -1983,3 +1983,14 @@ Esta sección es el estado vigente y corrige como histórico los pendientes ante
 9. Ejecutar pruebas integrales, mantener la demo ficticia y cerrar documentación/aceptación manual.
 
 El plan abarca el producto completo; no se marcará como finalizado al terminar solo este bloque. No se realizaron commits, push, despliegues ni operaciones destructivas; `v0.1.0-rc.1` se conserva.
+
+## Compatibilidad ante migración de asignaciones físicas pendiente — 2026-12-17
+
+- [x] Mantener la consulta y liberación de reservas genéricas legadas cuando ambas tablas de asignaciones físicas estén ausentes.
+- [x] Rechazar con HTTP 503 nuevas reservas de artículos trazables hasta aplicar el esquema requerido.
+- [x] Detectar esquema parcial (solo una tabla de asignaciones presente) y fallar cerrado en consulta/liberación para evitar ocultar filas o dejar asignaciones sin liberar.
+- [x] Añadir cobertura de los tres estados de esquema y ejecutar PHPUnit completo: **436 pruebas / 5.395 aserciones**; Pint aprobado.
+- [ ] Reanudar la revisión aprobada del procedimiento de respaldo/restauración. La revisión automática rechazó el procedimiento compuesto anterior (“Rejected by policy”); no se repitió ni se intentó sortear el rechazo. No aplicar DDL hasta tener un procedimiento permitido y restauración comprobada.
+- [ ] Una vez aplicada la migración autorizada, comprobar E2E de asignación FEFO/FIFO y carrera real con dos conexiones MariaDB/InnoDB independientes. No interpretar los resultados SQLite como prueba de concurrencia.
+
+Este ajuste no cambia el estado de las bases: la migración `2026_12_17_110000_create_inventario_reserva_trazabilidad_tables.php` sigue pendiente y no se ejecutó DDL.

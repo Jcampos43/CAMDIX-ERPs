@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\ReservaInventarioService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class InventarioReservaController extends Controller
 {
@@ -21,11 +22,7 @@ class InventarioReservaController extends Controller
         $disponibilidades = $this->reservas->disponibilidadesPedido($empresa, (int) $pedido);
         $porLineaAlmacen = collect($disponibilidades)->keyBy(fn (array $fila): string => $fila['detalle_id'].':'.$fila['almacen_id']);
         $rows = $empresa->reservasInventario()->where('pedido_venta_id', $pedido)
-            ->with([
-                'asignaciones.lote', 'asignaciones.serie',
-                'eventos.asignaciones.lote', 'eventos.asignaciones.serie',
-                'almacen', 'detallePedido',
-            ])->orderBy('id')->paginate(50);
+            ->with($this->relacionesReserva())->orderBy('id')->paginate(50);
         $rows->getCollection()->transform(function ($reserva) use ($porLineaAlmacen) {
             $disponibilidad = $porLineaAlmacen->get($reserva->pedido_venta_detalle_id.':'.$reserva->almacen_id);
             $reserva->setAttribute('almacen_nombre', $reserva->almacen?->nombre);
@@ -57,7 +54,7 @@ class InventarioReservaController extends Controller
             'series.*.serie_id' => ['required_with:series', 'integer', 'min:1'],
         ]);
         $result = $this->reservas->reservar($this->empresa($request), $this->usuario($request), (int) $pedido, (int) $detalle, $datos);
-        $result['reserva']->load(['asignaciones.lote', 'asignaciones.serie', 'eventos.asignaciones.lote', 'eventos.asignaciones.serie']);
+        $result['reserva']->load($this->relacionesReserva());
 
         return response()->json(['reserva' => $result['reserva'], 'repetida' => $result['repetida']], $result['repetida'] ? 200 : 201);
     }
@@ -72,7 +69,7 @@ class InventarioReservaController extends Controller
             'clave_idempotencia' => ['required', 'string', 'max:100'],
         ]);
         $result = $this->reservas->liberar($this->empresa($request), $this->usuario($request), (int) $pedido, (int) $reserva, $datos);
-        $result['reserva']->load(['asignaciones.lote', 'asignaciones.serie', 'eventos.asignaciones.lote', 'eventos.asignaciones.serie']);
+        $result['reserva']->load($this->relacionesReserva());
 
         return response()->json(['reserva' => $result['reserva'], 'repetida' => $result['repetida']]);
     }
@@ -91,5 +88,28 @@ class InventarioReservaController extends Controller
         abort_unless($usuario instanceof User, 401);
 
         return $usuario;
+    }
+
+    /** Omite las relaciones físicas mientras su migración no exista en el destino actual. */
+    private function relacionesReserva(): array
+    {
+        $relaciones = ['eventos', 'almacen', 'detallePedido'];
+        $asignacionesExiste = Schema::hasTable('inventario_reserva_asignaciones');
+        $eventosAsignacionesExiste = Schema::hasTable('inventario_reserva_evento_asignaciones');
+        if ($asignacionesExiste !== $eventosAsignacionesExiste) {
+            abort(503, 'El esquema de asignaciones físicas de inventario está incompleto.');
+        }
+
+        if ($asignacionesExiste) {
+            array_unshift(
+                $relaciones,
+                'asignaciones.lote',
+                'asignaciones.serie',
+                'eventos.asignaciones.lote',
+                'eventos.asignaciones.serie',
+            );
+        }
+
+        return $relaciones;
     }
 }
