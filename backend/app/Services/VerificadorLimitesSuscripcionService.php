@@ -155,6 +155,10 @@ class VerificadorLimitesSuscripcionService
             'empresa' => 'empresas',
             'sucursales' => 'empresas',
             'configuracion' => 'configuracion',
+            // La fabricacion consume y produce existencias, por lo que queda
+            // incluida en el modulo inventario existente mientras SaaS no tenga
+            // un limite de modulo independiente para fabricacion.
+            'fabricacion' => 'inventario',
             'terceros' => 'terceros',
             'categorias-productos' => 'productos',
             'unidades-medida' => 'productos',

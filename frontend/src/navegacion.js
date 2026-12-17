@@ -14,6 +14,7 @@ export const RUTAS_ERP = [
   { key: 'niveles_stock', page: 'niveles_stock', label: 'Niveles de stock', group: 'almacenes', route: 'almacenes/niveles-de-stock', icon: 'layers' },
   { key: 'kardex', page: 'kardex', label: 'Kardex', group: 'almacenes', route: 'almacenes/kardex', icon: 'layers' },
   { key: 'trazabilidad_inventario', page: 'trazabilidad_inventario', label: 'Lotes, series y vencimientos', group: 'almacenes', route: 'almacenes/trazabilidad', icon: 'box' },
+  { key: 'fabricacion_formulas', page: 'fabricacion_formulas', label: 'Fórmulas de producción', group: 'almacenes', route: 'almacenes/formulas-de-produccion', icon: 'layers' },
   { key: 'cuentas_por_cobrar', page: 'cuentas_por_cobrar', label: 'Cuentas por cobrar', group: 'tesoreria', route: 'tesoreria/cuentas-por-cobrar', icon: 'wallet' },
   { key: 'cuentas_por_pagar', page: 'cuentas_por_pagar', label: 'Cuentas por pagar', group: 'tesoreria', route: 'tesoreria/cuentas-por-pagar', icon: 'wallet' },
   { key: 'antiguedad_saldos', page: 'antiguedad_saldos', label: 'Antigüedad de saldos', group: 'tesoreria', route: 'tesoreria/antiguedad-de-saldos', icon: 'chart' },

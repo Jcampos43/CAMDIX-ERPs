@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\DocumentoFinancieroVentaController;
 use App\Http\Controllers\Api\EmpresaActivaController;
 use App\Http\Controllers\Api\EmpresaController;
 use App\Http\Controllers\Api\FacturaProveedorController;
+use App\Http\Controllers\Api\FormulaProduccionController;
 use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\InventarioReservaController;
 use App\Http\Controllers\Api\InventarioTrazabilidadController;
@@ -277,6 +278,13 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/inventario/ajustes/{ajuste}', [InventarioController::class, 'showAjuste']);
     Route::post('/inventario/ajustes/{ajuste}/aprobar', [InventarioController::class, 'aprobarAjuste']);
     Route::post('/inventario/ajustes/{ajuste}/rechazar', [InventarioController::class, 'rechazarAjuste']);
+
+    Route::get('/fabricacion/formulas', [FormulaProduccionController::class, 'index']);
+    Route::post('/fabricacion/formulas', [FormulaProduccionController::class, 'store']);
+    Route::get('/fabricacion/formulas/{formula}', [FormulaProduccionController::class, 'show'])->whereNumber('formula');
+    Route::post('/fabricacion/formulas/{formula}/versiones', [FormulaProduccionController::class, 'storeVersion'])->whereNumber('formula');
+    Route::post('/fabricacion/formulas/{formula}/versiones/{version}/publicar', [FormulaProduccionController::class, 'publicar'])
+        ->whereNumber(['formula', 'version']);
 
     Route::get('/compras', [CompraController::class, 'index']);
     Route::post('/compras', [CompraController::class, 'store']);

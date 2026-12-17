@@ -2039,3 +2039,13 @@ Fuentes consultadas: [SUNAT, Guías y Manuales CPE](https://cpe.sunat.gob.pe/gui
 - [ ] No existe aún módulo de importación aduanera. Obtener definición de documentación, Incoterms, clasificación y tributos y validar con especialistas la capitalización de costos antes de implementar obligaciones o aumentar el costo del inventario.
 
 El cambio de factura consolidada no requiere migración. `facturas_proveedor.orden_compra_id` permanece como vínculo principal de compatibilidad; los orígenes adicionales se determinan mediante las líneas asociadas a recepciones y sus órdenes. La migración aditiva de asignaciones físicas de reservas continúa pendiente de respaldo/restauración autorizados y es independiente de esta etapa.
+
+## Fabricación: estado y continuación — 2026-12-17
+
+- [x] Catálogo empresarial de fórmulas con historial de versiones, borrador/publicación, componentes, unidades, permisos y pantalla React.
+- [x] Esquema aislado E2E MariaDB recibió las dos migraciones de fórmulas luego de respaldo con restauración verificada. No migrar automáticamente `camdix_erp`, demo, esquemas históricos ni otras bases.
+- [ ] Implementar órdenes de producción con estados explícitos, idempotencia, reservas/consumos reales, lotes/series y producción parcial/completa integrada con el kardex existente.
+- [ ] Implementar merma autorizada con permiso, razón y auditoría; impedir uso de lotes vencidos y mantener diferencias entre reserva, consumo y salida física.
+- [ ] Antes de valorar y cerrar producción terminada: obtener validación contable para WIP, capitalización de costos directos/indirectos, variaciones, merma y asientos. Mientras tanto, no generar asientos ni afirmar valoración final completa.
+- [ ] Añadir E2E real de React/Laravel/MariaDB y ensayos InnoDB con dos conexiones para doble consumo, cierre parcial concurrente e idempotencia; SQLite no acredita esos bloqueos.
+- Mantener el plan global: importaciones aduaneras, contabilidad general, validación oficial CPE/SUNAT, aceptación manual de accesibilidad y preparación productiva siguen abiertos donde consten en su sección vigente.

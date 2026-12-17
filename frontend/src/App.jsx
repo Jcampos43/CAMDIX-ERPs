@@ -21,6 +21,7 @@ const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
 const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
+const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -153,6 +154,7 @@ const MODULES = [
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
+  { id: 'fabricacion_formulas', label: 'Fórmulas de producción', icon: '▱', permission: 'fabricacion.formulas.ver', endpoint: '/fabricacion/formulas', key: 'formulas' },
 ];
 
 function permisoVisibleModulo(module, permissions) {
@@ -190,7 +192,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', fabricacion_formulas: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
@@ -210,7 +212,7 @@ function planPermitePermiso(permiso, modulosHabilitados) {
   const clavePorPrefijo = {
     empresas: 'empresas', sucursales: 'empresas', usuarios: 'usuarios', roles: 'roles',
     configuracion: 'configuracion', terceros: 'terceros', productos: 'productos',
-    inventario: 'inventario', compras: 'compras', ventas: 'ventas', caja: 'caja',
+    inventario: 'inventario', fabricacion: 'inventario', compras: 'compras', ventas: 'ventas', caja: 'caja',
     bancos: 'bancos', cuentas_por_cobrar: 'cuentas_por_cobrar',
     cuentas_por_pagar: 'cuentas_por_pagar', reportes: 'reportes',
   };
@@ -824,6 +826,8 @@ function App() {
               ? <InventarioTransferenciasPage key={`${company.id}-transferencias-inventario`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'trazabilidad_inventario'
               ? <InventarioTrazabilidadPage key={`${company.id}-trazabilidad`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'fabricacion_formulas'
+              ? <FabricacionFormulasPage key={`${company.id}-fabricacion-formulas`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
               ? <ReportsPage key={`${company.id}-reportes`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'antiguedad_saldos'
