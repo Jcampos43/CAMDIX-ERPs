@@ -136,6 +136,10 @@ Preflight de solo lectura: esquema existente `camdix_erp_concurrency_test_202612
 La consulta JSON requiere `reportes.ver` más lectura de cartera; el CSV requiere `reportes.exportar` más lectura de cartera y se mantiene disponible para usuarios sin `reportes.ver`, igual que las demás exportaciones directas. La prueba valida ambos contratos y rechaza exportaciones sin cartera o sin permiso de exportación. PHP 8.3.37: ReportesApiTest **23/376**, suite completa **372/4,571**. Sin migraciones ni escrituras MariaDB.
 # Plan de desarrollo de CAMDIX ERP
 
+## Exactitud del periodo mensual SaaS en zonas DST — 2026-12-18
+
+El conteo de documentos mensuales calcula los dos límites del mes calendario en la zona horaria de la empresa antes de convertirlos a UTC. Se evita calcular el fin como un mes fijo desde el inicio UTC, que desplaza el intervalo en zonas con horario de verano. Las pruebas cubren ambas transiciones DST de `America/New_York`; no hay cambio de esquema. PHPUnit dirigido aprobó **2/2** y la suite completa **457 pruebas / 5.667 aserciones** con PHP 8.3.37. Pint y `git diff --check` aprobaron.
+
 ## Estado vigente — traslados de inventario en tránsito — 2026-12-17
 
 Se completó como flujo adicional al traslado inmediato el envío con recepción parcial/completa, trazabilidad de lote/serie y costo de salida, idempotencia y aislamiento multiempresa. Los reportes muestran el saldo en tránsito separado de las existencias físicas, con paginación independiente. Producto, lote, almacén y conteo pendiente tienen guardas para evitar que una configuración o conteo obsoleto deje cantidades sin posibilidad de recepción. La API y la pantalla React están cubiertas por PHPUnit, Playwright y una integración real contra MariaDB; la carrera de dos conexiones InnoDB pasó en el esquema dedicado existente.

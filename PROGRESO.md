@@ -1,5 +1,13 @@
 # Progreso de CAMDIX ERP
 
+## Límites de documentos SaaS y horario de verano — 2026-12-18
+
+- Se corrigió el corte de `documentos_mensuales`: inicio y fin exclusivo del mes se calculan en la zona horaria de la empresa y luego se convierten a UTC. Antes, sumar un mes al instante UTC podía adelantar o atrasar el límite una hora alrededor de DST.
+- Se añadieron pruebas para la transición de primavera y otoño de `America/New_York`, ubicando documentos en la hora limítrofe. Pruebas dirigidas: **2/2**. Suite backend completa con PHP 8.3.37: **457 pruebas / 5.667 aserciones**.
+- Laravel Pint pasó en los archivos PHP del cambio y `git diff --check` no detectó errores. No hubo migraciones ni escrituras en MariaDB.
+- No requiere migración ni altera datos. La estimación de producto no se modifica por esta corrección.
+- Próximo: revisar la concurrencia de los límites de suscripción y otros pendientes SaaS verificables, respetando los estados por base de datos y sin habilitar fiscalización real ni asientos contables sin validación especializada.
+
 ## Verificacion final de traslados en transito - 2026-12-17
 
 - Cierre de pruebas: las 7 E2E reales React-Laravel-MariaDB de este bloque pasaron. En la primera corrida, solo fallo una expectativa de valoracion: el E2E sembraba costo unitario 4.25 y esperaba 8.00 para 2 unidades. Se corrigio a 8.50, consistente con el costo de origen, y la prueba repetida paso. Los otros seis escenarios tambien pasaron.

@@ -131,8 +131,10 @@ class VerificadorLimitesSuscripcionService
     private function contarDocumentosDelMes(Empresa $empresa): int
     {
         $zona = $empresa->zona_horaria ?: 'UTC';
-        $inicio = CarbonImmutable::now($zona)->startOfMonth()->utc();
-        $fin = $inicio->addMonth();
+        $inicioLocal = CarbonImmutable::now($zona)->startOfMonth();
+        $finLocal = $inicioLocal->addMonth();
+        $inicio = $inicioLocal->utc();
+        $fin = $finLocal->utc();
 
         return array_sum(array_map(
             fn (string $tabla): int => DB::table($tabla)

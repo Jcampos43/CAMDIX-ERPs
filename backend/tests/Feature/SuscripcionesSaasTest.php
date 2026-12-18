@@ -7,8 +7,12 @@ use App\Models\Empresa;
 use App\Models\PlanSuscripcion;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use App\Services\VerificadorLimitesSuscripcionService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\PersonalAccessToken;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class SuscripcionesSaasTest extends TestCase
@@ -196,6 +200,33 @@ class SuscripcionesSaasTest extends TestCase
         $this->assertSame(1, $empresaB->empresaUsuarios()->where('activo', true)->count());
     }
 
+    public function test_limite_mensual_respeta_el_fin_de_mes_local_al_iniciar_el_horario_de_verano(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-15 12:00:00', 'UTC'));
+        $empresa = $this->empresaConOrdenCreadaEn('2026-04-01 04:30:00');
+
+        app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+
+        $this->assertSame(1, DB::table('ordenes_compra')->where('empresa_id', $empresa->getKey())->count());
+    }
+
+    public function test_limite_mensual_incluye_la_hora_adicional_al_terminar_el_horario_de_verano(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-11-15 12:00:00', 'UTC'));
+        $empresa = $this->empresaConOrdenCreadaEn('2026-12-01 04:30:00');
+
+        $this->expectException(HttpException::class);
+
+        app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+    }
+
+    protected function tearDown(): void
+    {
+        CarbonImmutable::setTestNow();
+
+        parent::tearDown();
+    }
+
     private function crearEmpresa(string $documento = '20512345678'): Empresa
     {
         return Empresa::query()->create([
@@ -215,5 +246,38 @@ class SuscripcionesSaasTest extends TestCase
         PersonalAccessToken::query()->whereKey($token->accessToken->getKey())->update(['empresa_id' => $empresa->getKey()]);
 
         return $token->plainTextToken;
+    }
+
+    private function empresaConOrdenCreadaEn(string $fechaCreacionUtc): Empresa
+    {
+        $empresa = $this->crearEmpresa('205'.random_int(10000000, 99999999));
+        $empresa->forceFill(['zona_horaria' => 'America/New_York'])->save();
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'limites' => ['documentos_mensuales' => 1],
+        ])->save();
+
+        $proveedor = $empresa->terceros()->create([
+            'razon_social' => 'Proveedor de prueba DST',
+            'es_proveedor' => true,
+            'activo' => true,
+        ]);
+        $fecha = CarbonImmutable::parse($fechaCreacionUtc, 'UTC');
+
+        DB::table('ordenes_compra')->insert([
+            'empresa_id' => $empresa->getKey(),
+            'tercero_id' => $proveedor->getKey(),
+            'usuario_solicita_id' => $usuario->getKey(),
+            'numero' => 'OC-DST-'.$empresa->getKey(),
+            'fecha' => $fecha->toDateString(),
+            'moneda' => 'PEN',
+            'estado' => 'borrador',
+            'subtotal' => '0',
+            'created_at' => $fecha,
+            'updated_at' => $fecha,
+        ]);
+
+        return $empresa;
     }
 }
