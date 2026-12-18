@@ -1,23 +1,32 @@
 # Plan maestro de finalización de CAMDIX ERP
-## Continuacion verificada - 2026-12-17
+## Estado vigente del plan — 2026-12-18
 
-- Traslados con recepcion en transito y reporte separado implementados y guardados en el commit local `da50ca4` sobre `feature/umbrales-inventario`. La etiqueta candidata `v0.1.0-rc.1` permanece intacta. La base MariaDB principal y la demo no recibieron estas migraciones; solo se aplicaron al esquema aislado `camdix_erp_pruebas_traslados_20261217`, con respaldo y restauracion comprobada.
-- Suite backend 446/446 (5,514 aserciones), frontend unitario 26/26, Playwright 189 aprobadas/8 optativas omitidas, ESLint, Vite build, Pint, diff-check y las 7 E2E reales del bloque completadas correctamente. La carrera de recepcion parcial se verifico con conexiones InnoDB independientes.
-- Los niveles de stock y trazabilidad por lote/serie ya estan implementados; no repetir. Siguiente frente activo: catalogo de formulas versionadas de fabricacion, con ordenes que fijen version. La produccion se conectara a `InventarioService`; quedan bloqueados asientos, capitalizacion de trabajo en proceso, variaciones y criterio contable de mermas hasta revision especializada. Facturacion fiscal real sigue bloqueada por validacion oficial SUNAT.
-- Estado de esquema de traslados: la migracion esta confirmada `Ran` solo en la base de pruebas aislada citada; verificar `migrate:status` por separado antes de operar en cualquier otro esquema.
+- La rama activa es `feature/umbrales-inventario`; el commit de cancelación auditada es `572eabe`. La candidata `v0.1.0-rc.1` conserva el commit `0f58ca8`; sin push.
+- Niveles de stock, lotes/series/vencimientos, reservas físicas, conteos trazables y traslados en tránsito ya están implementados. Sus pruebas dirigidas, E2E y carreras MariaDB que constan en el historial se consideran terminadas; no reabrirlas salvo fallo concreto o cambio de código.
+- Fabricación tiene catálogo de fórmulas versionadas, planificación inmutable y cancelación auditada. Las migraciones de cancelación `2026_12_18_100000` y `2026_12_18_101000` están aplicadas únicamente a la demo ficticia `camdix_erp_demo_20261216_d4388109`, después de respaldar y verificar una restauración; no inferir estado de otras bases.
+- Verificación vigente de cancelación: PHPUnit 462/462 (5.702 aserciones), frontend 26/26, Playwright 191 aprobadas/11 omitidas por opt-in, E2E real de cancelación 1/1, ESLint, Vite build, Pint y `git diff --check` aprobados. La rama quedó guardada en commit local `572eabe`.
+- Producción real y contabilidad integrada siguen bloqueadas para costo de WIP, capitalización, costos indirectos, variaciones y tratamiento de mermas hasta recibir validación contable especializada. Importaciones aduaneras requieren definición documental y validación de capitalización; la emisión fiscal permanece apagada mientras falte el artefacto/versionado oficial vigente comprobable.
+- Verificar siempre `migrate:status` en el destino concreto. El estado de una migración no se traslada entre `camdix_erp`, demo, esquemas de prueba y restauraciones; no migrar bases históricas de restauración.
 
-Actualizado: 2026-12-17. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
+### Continuación prioritaria
+
+1. Dependencias auditadas con cero avisos conocidos; continuar revisión de controles de seguridad y documentar la política pendiente de expiración PAT/rate limits autenticados sin cambiar el comportamiento de sesiones existentes.
+2. Preparación técnica local para producción y documentación operativa; no publicar ni desplegar.
+3. Retomar fabricación operativa únicamente cuando se defina profesionalmente WIP/costo de salida; continuar el resto de áreas independientes mientras tanto.
+4. Mantener pendientes la revisión humana con lector de pantalla, la aceptación manual, la validación tributaria SUNAT y el ensayo en un entorno de producción; no afirmar 100%.
+
+Actualizado: 2026-12-18. El encabezado «Estado vigente» registra el estado actual y supersede las notas históricas de fases anteriores. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
 
 ## Estado de control
 
 - Rama actual para el siguiente bloque: `feature/umbrales-inventario`; el bloque visual ya quedó integrado localmente desde `feature/reorganizacion-interfaz` en `b7d1268`. `v0.1.0-rc.1` conserva el commit candidato original.
-- Estado actualizado 2026-12-17: `2026_12_17_110000_create_inventario_reserva_trazabilidad_tables` está `Ran` solo en `camdix_erp_concurrency_test_20261207_102010`, tras respaldo y restauración verificada, E2E real y carrera InnoDB. Sigue `Pending` en `camdix_erp`, demo y copia restaurada previa al DDL. No infieras estados entre destinos. La demo no se respaldó ni migró porque la clasificación agregada detectó una cuenta fuera de los dominios reservados para fixtures; `camdix_erp` no se modificó.
-- Niveles informativos, lotes/series/vencimientos, reservas físicas y conteos trazables están implementados en código y cubiertos en SQLite. La asignación física persistida de reservas depende de la migración nueva para operar en MariaDB; ese flujo no debe exponerse allí hasta aplicarla y verificarlo. Traslados inmediatos ya tienen historial API/UI e idempotencia comprobada en MariaDB. Fabricación aún no existe; sus reglas aprobadas están en `AGENTS.md`. La emisión fiscal real permanece deshabilitada.
+- Historial de inventario al 2026-12-18: niveles, lotes/series/vencimientos, reservas físicas, conteos y traslados en tránsito cuentan con implementación y verificaciones E2E/MariaDB en sus esquemas documentados. Las notas históricas que dicen que fabricación o reservas aún no existen preceden a esos bloques; usar los apartados posteriores y no inferir estado de migraciones entre destinos.
+- Fabricación ya incluye fórmulas versionadas, órdenes planificadas y cancelación auditada. Las dos migraciones de cancelación se aplicaron solo a la demo ficticia con respaldo/restauración verificada; el estado de otros esquemas no cambia por ello. El consumo/producción real y costos de WIP aún no están disponibles.
 
 - Candidata preservada: `v0.1.0-rc.1`, commit `0f58ca8`.
 - Rama del bloque visual: `feature/reorganizacion-interfaz`, iniciada desde el mismo commit candidato e integrada en `b7d1268`.
 - Primer bloque cerrado: navegación modular, estados de suscripción fail-closed, accesibilidad del menú y E2E adaptadas; suite Playwright completa **178 aprobadas / 3 optativas omitidas** confirmada el 2026-12-16.
-- Estimación actual: ERP 74% / MVP navegable 98%. Recalcular solo con evidencia de circuitos implementados y probados; no equivale a aceptación manual ni preparación de producción.
+- Estimación vigente al 2026-12-18: ERP **76%** / MVP navegable **98%**, según el progreso verificado más reciente. Recalcular solo con evidencia de circuitos implementados y probados; no equivale a aceptación manual ni preparación de producción.
 - No se habilita emisión fiscal real; no se afirma conformidad tributaria ni contable.
 
 ## Fases, dependencias y criterios de aceptación
