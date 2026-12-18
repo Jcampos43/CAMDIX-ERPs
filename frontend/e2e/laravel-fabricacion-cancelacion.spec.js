@@ -1,11 +1,79 @@
 import { expect, test } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
 import { navegarA } from './navegacion-erp.js';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = process.env.CAMDIX_E2E_API_URL || 'http://127.0.0.1:8000/api';
+const apiBaseAlterna = process.env.CAMDIX_E2E_API_URL_ALT || 'http://127.0.0.1:8020/api';
+const phpExecutable = process.env.CAMDIX_E2E_PHP || 'D:\\tools\\php83\\php.exe';
 
-test('integración real cancela una orden planificada con auditoría y sin mover inventario', async ({ page, request }) => {
+async function esperarArchivo(ruta, proceso, timeoutMs = 15_000) {
+  const limite = Date.now() + timeoutMs;
+  while (Date.now() < limite) {
+    try {
+      await access(ruta);
+      return;
+    } catch {
+      if (proceso.exitCode !== null) throw new Error('El coordinador de bloqueo terminó antes de confirmar el estado.');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  throw new Error('Se agotó el tiempo de espera del coordinador de bloqueo InnoDB.');
+}
+
+async function cancelarConContencionInnoDb({ request, headers, ordenId, empresaId, suffix }) {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'camdix-cancelacion-'));
+  const resolvedTemp = path.resolve(os.tmpdir());
+  const resolvedDirectory = path.resolve(tempRoot);
+  if (path.dirname(resolvedDirectory).toLowerCase() !== resolvedTemp.toLowerCase()
+    || !path.basename(resolvedDirectory).startsWith('camdix-cancelacion-')) {
+    throw new Error('No se pudo validar el directorio temporal de coordinación.');
+  }
+  const backendRoot = path.resolve(process.cwd(), '..', 'backend');
+  const coordinador = spawn(phpExecutable, [
+    path.join(backendRoot, 'tests', 'Support', 'mariadb_bloquear_empresa_cancelacion.php'),
+    String(empresaId),
+    tempRoot,
+  ], { cwd: backendRoot, stdio: 'ignore' });
+  const apiA = `${apiBase}/fabricacion/ordenes/${ordenId}/cancelar`;
+  const apiB = `${apiBaseAlterna}/fabricacion/ordenes/${ordenId}/cancelar`;
+  let respuestas;
+  let solicitudes;
+
+  try {
+    await esperarArchivo(path.join(tempRoot, 'locked'), coordinador);
+    solicitudes = Promise.all([
+      request.post(apiA, { headers, data: { motivo: `Cancelación concurrente A ${suffix}` }, timeout: 30_000 }),
+      request.post(apiB, { headers, data: { motivo: `Cancelación concurrente B ${suffix}` }, timeout: 30_000 }),
+    ]);
+
+    await esperarArchivo(path.join(tempRoot, 'contended'), coordinador);
+    await writeFile(path.join(tempRoot, 'release'), '1');
+    respuestas = await solicitudes;
+  } finally {
+    await writeFile(path.join(tempRoot, 'release'), '1').catch(() => {});
+    if (solicitudes) await solicitudes.catch(() => {});
+    if (coordinador.exitCode === null) coordinador.kill();
+    await new Promise((resolve) => {
+      if (coordinador.exitCode !== null) return resolve();
+      coordinador.once('exit', resolve);
+    });
+    await rm(resolvedDirectory, { recursive: true, force: true });
+  }
+
+  for (const respuesta of respuestas) expect(respuesta.status()).toBe(200);
+  const resultados = await Promise.all(respuestas.map((respuesta) => respuesta.json()));
+  expect(resultados[0].orden.cancelacion).toEqual(resultados[1].orden.cancelacion);
+  expect(resultados[0].orden.cancelacion.motivo).toMatch(/^Cancelación concurrente [AB] /);
+
+  return resultados[0].orden.cancelacion;
+}
+
+test('integración real serializa cancelaciones concurrentes y la UI conserva la auditoría sin mover inventario', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere Laravel conectado a un esquema MariaDB aislado autorizado.');
   test.setTimeout(120_000);
 
@@ -88,23 +156,47 @@ test('integración real cancela una orden planificada con auditoría y sin mover
     version_id: versionId,
     cantidad_objetivo: '2.000000',
   });
+  const codigoOrdenInterfaz = `OPUI${suffix}`;
+  const ordenInterfaz = await postJson('/fabricacion/ordenes', {
+    codigo: codigoOrdenInterfaz,
+    formula_produccion_id: formulaCreada.formula.id,
+    version_id: versionId,
+    cantidad_objetivo: '1.000000',
+  });
+  const empresaActiva = await getJson('/empresa-activa');
   const movimientosAntes = (await getJson('/inventario/existencias?por_pagina=100')).existencias.total;
+  const cancelacionConcurrente = await cancelarConContencionInnoDb({
+    request,
+    headers,
+    ordenId: ordenCreada.orden.id,
+    empresaId: empresaActiva.empresa.id,
+    suffix,
+  });
 
   await navegarA(page, 'Órdenes de producción');
-  await expect(page.getByRole('row').filter({ hasText: codigoOrden })).toBeVisible();
-  await page.getByRole('row').filter({ hasText: codigoOrden }).getByRole('button', { name: 'Ver planificación' }).click();
+  const filaConcurrente = page.getByRole('row').filter({ hasText: codigoOrden });
+  await expect(filaConcurrente).toBeVisible();
+  await expect(filaConcurrente.getByText('cancelada')).toBeVisible();
+  await filaConcurrente.getByRole('button', { name: 'Ver planificación' }).click();
   await expect(page.getByRole('heading', { name: codigoOrden })).toBeVisible();
+  await expect(page.getByText(`Motivo de cancelación: ${cancelacionConcurrente.motivo}`)).toBeVisible();
+
+  await page.getByRole('row').filter({ hasText: codigoOrdenInterfaz }).getByRole('button', { name: 'Ver planificación' }).click();
+  await expect(page.getByRole('heading', { name: codigoOrdenInterfaz })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar orden' }).click();
-  const dialogo = page.getByRole('dialog', { name: `Cancelar ${codigoOrden}` });
+  const dialogo = page.getByRole('dialog', { name: `Cancelar ${codigoOrdenInterfaz}` });
   const motivo = 'La planificación se reemplazó antes de iniciar la producción.';
   await dialogo.getByLabel('Motivo de cancelación').fill(motivo);
   await dialogo.getByRole('button', { name: 'Confirmar cancelación' }).click();
 
-  await expect(page.getByRole('row').filter({ hasText: codigoOrden }).getByText('cancelada')).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: codigoOrdenInterfaz }).getByText('cancelada')).toBeVisible();
   await expect(page.getByText(`Motivo de cancelación: ${motivo}`)).toBeVisible();
   const ordenConsultada = await getJson(`/fabricacion/ordenes/${ordenCreada.orden.id}`);
   expect(ordenConsultada.orden.estado).toBe('cancelada');
-  expect(ordenConsultada.orden.cancelacion.motivo).toBe(motivo);
+  expect(ordenConsultada.orden.cancelacion.motivo).toBe(cancelacionConcurrente.motivo);
   expect(ordenConsultada.orden.cancelacion.usuario_id).toBeTruthy();
+  const ordenInterfazConsultada = await getJson(`/fabricacion/ordenes/${ordenInterfaz.orden.id}`);
+  expect(ordenInterfazConsultada.orden.estado).toBe('cancelada');
+  expect(ordenInterfazConsultada.orden.cancelacion.motivo).toBe(motivo);
   expect((await getJson('/inventario/existencias?por_pagina=100')).existencias.total).toBe(movimientosAntes);
 });
