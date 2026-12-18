@@ -221,6 +221,32 @@ class SuscripcionesSaasTest extends TestCase
         app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
     }
 
+    public function test_limite_mensual_incluye_el_ultimo_instante_del_mes_sin_horario_de_verano(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-06-15 12:00:00', 'UTC'));
+        $empresa = $this->empresaConOrdenCreadaEn('2026-07-01 04:59:59', 'America/Lima');
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'limites' => ['documentos_mensuales' => 1],
+        ])->save();
+
+        $this->expectException(HttpException::class);
+
+        app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+    }
+
+    public function test_limite_mensual_excluye_el_inicio_del_mes_siguiente_sin_horario_de_verano(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-06-15 12:00:00', 'UTC'));
+        $empresa = $this->empresaConOrdenCreadaEn('2026-07-01 05:00:00', 'America/Lima');
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'limites' => ['documentos_mensuales' => 1],
+        ])->save();
+
+        app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+
+        $this->assertSame(1, DB::table('ordenes_compra')->where('empresa_id', $empresa->getKey())->count());
+    }
+
     public function test_limite_mensual_tolera_tablas_documentales_ausentes_en_esquema_parcial(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-18 12:00:00', 'UTC'));
@@ -263,10 +289,10 @@ class SuscripcionesSaasTest extends TestCase
         return $token->plainTextToken;
     }
 
-    private function empresaConOrdenCreadaEn(string $fechaCreacionUtc): Empresa
+    private function empresaConOrdenCreadaEn(string $fechaCreacionUtc, string $zonaHoraria = 'America/New_York'): Empresa
     {
         $empresa = $this->crearEmpresa('205'.random_int(10000000, 99999999));
-        $empresa->forceFill(['zona_horaria' => 'America/New_York'])->save();
+        $empresa->forceFill(['zona_horaria' => $zonaHoraria])->save();
         $usuario = User::factory()->create();
         $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'administrador', 'activo' => true]);
         $empresa->suscripciones()->firstOrFail()->forceFill([
