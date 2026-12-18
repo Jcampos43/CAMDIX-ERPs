@@ -2049,3 +2049,11 @@ El cambio de factura consolidada no requiere migración. `facturas_proveedor.ord
 - [ ] Antes de valorar y cerrar producción terminada: obtener validación contable para WIP, capitalización de costos directos/indirectos, variaciones, merma y asientos. Mientras tanto, no generar asientos ni afirmar valoración final completa.
 - [ ] Añadir E2E real de React/Laravel/MariaDB y ensayos InnoDB con dos conexiones para doble consumo, cierre parcial concurrente e idempotencia; SQLite no acredita esos bloqueos.
 - Mantener el plan global: importaciones aduaneras, contabilidad general, validación oficial CPE/SUNAT, aceptación manual de accesibilidad y preparación productiva siguen abiertos donde consten en su sección vigente.
+
+## Verificación de reservas físicas contra MariaDB — 2026-12-17
+
+- [x] Reservas por lote/serie, FEFO/FIFO y despacho parcial verificadas en E2E real sobre el esquema sintético aislado existente `camdix_erp_concurrency_test_20261207_102010`.
+- [x] Concurrencia InnoDB de reserva/reserva, reserva/salida física y doble reserva de lote FEFO aprobada con conexiones independientes; fixtures conservados.
+- [ ] Migraciones aditivas pendientes en la conexión local predeterminada `camdix_erp`: `2026_12_17_110000`, `160000`, `161000`, `170000` y `171000`. No se aplicaron porque esta etapa no clasificó los datos de esa base como exclusivamente ficticios. Antes de migrarla, cumplir el protocolo de respaldo lógico y restauración aislada; no tocar bases de restauración existentes.
+- [ ] Aplicar solo migraciones aditivas necesarias al esquema demo después de verificar su estado y completar respaldo/restauración; no se ejecutaron en esta etapa.
+- [ ] Continuar con órdenes de producción/consumo real y salida de producto terminado; conservar WIP, capitalización, variaciones, mermas y mayor general pendientes de validación contable especializada.
