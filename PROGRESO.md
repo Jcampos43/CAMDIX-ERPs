@@ -8,6 +8,13 @@
 - No requiere migración ni altera datos. La estimación de producto no se modifica por esta corrección.
 - Próximo: revisar la concurrencia de los límites de suscripción y otros pendientes SaaS verificables, respetando los estados por base de datos y sin habilitar fiscalización real ni asientos contables sin validación especializada.
 
+## Concurrencia InnoDB de límites SaaS — 2026-12-18
+
+- Se verificó el ensayo existente `tests/Support/mariadb_concurrencia_limites_saas.php` en `camdix_erp_concurrency_test_20261207_102010`. El preflight confirmó MariaDB 10.4.32, las tablas requeridas y motor InnoDB.
+- Dos procesos y conexiones independientes compitieron por la última membresía disponible: una alta se aceptó y la otra recibió 409; el total activo quedó en el límite. También se comprobó que el límite de otra empresa permanece independiente y que una suscripción vencida rechaza escrituras con 403.
+- Los fixtures ficticios del ensayo se conservaron; el script no limpió ni restauró el esquema. No se ejecutaron migraciones ni se tocó `camdix_erp` o la demo.
+- La validación se hizo en un esquema sintético ya existente. PHPUnit/SQLite sigue cubriendo reglas, pero la evidencia de concurrencia proviene de InnoDB.
+
 ## Verificacion final de traslados en transito - 2026-12-17
 
 - Cierre de pruebas: las 7 E2E reales React-Laravel-MariaDB de este bloque pasaron. En la primera corrida, solo fallo una expectativa de valoracion: el E2E sembraba costo unitario 4.25 y esperaba 8.00 para 2 unidades. Se corrigio a 8.50, consistente con el costo de origen, y la prueba repetida paso. Los otros seis escenarios tambien pasaron.

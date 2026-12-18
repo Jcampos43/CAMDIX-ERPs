@@ -140,6 +140,10 @@ La consulta JSON requiere `reportes.ver` más lectura de cartera; el CSV requier
 
 El conteo de documentos mensuales calcula los dos límites del mes calendario en la zona horaria de la empresa antes de convertirlos a UTC. Se evita calcular el fin como un mes fijo desde el inicio UTC, que desplaza el intervalo en zonas con horario de verano. Las pruebas cubren ambas transiciones DST de `America/New_York`; no hay cambio de esquema. PHPUnit dirigido aprobó **2/2** y la suite completa **457 pruebas / 5.667 aserciones** con PHP 8.3.37. Pint y `git diff --check` aprobaron.
 
+## Concurrencia de límites SaaS verificada — 2026-12-18
+
+El middleware mantiene la validación de capacidad dentro de una transacción que bloquea la fila de empresa antes de permitir la escritura. El ensayo existente, ejecutado con dos procesos/conexiones MariaDB/InnoDB independientes en el esquema sintético `camdix_erp_concurrency_test_20261207_102010`, permitió una membresía y rechazó la competidora con 409; empresa vecina independiente y bloqueo de escritura vencida también pasaron. Los fixtures permanecen y no se ejecutaron migraciones. Esta prueba cubre el límite de membresías; no sustituye pruebas específicas de concurrencia para cada clase de documento.
+
 ## Estado vigente — traslados de inventario en tránsito — 2026-12-17
 
 Se completó como flujo adicional al traslado inmediato el envío con recepción parcial/completa, trazabilidad de lote/serie y costo de salida, idempotencia y aislamiento multiempresa. Los reportes muestran el saldo en tránsito separado de las existencias físicas, con paginación independiente. Producto, lote, almacén y conteo pendiente tienen guardas para evitar que una configuración o conteo obsoleto deje cantidades sin posibilidad de recepción. La API y la pantalla React están cubiertas por PHPUnit, Playwright y una integración real contra MariaDB; la carrera de dos conexiones InnoDB pasó en el esquema dedicado existente.
