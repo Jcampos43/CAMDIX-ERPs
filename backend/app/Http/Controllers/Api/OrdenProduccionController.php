@@ -1,0 +1,297 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Empresa;
+use App\Models\FormulaProduccion;
+use App\Models\FormulaProduccionVersion;
+use App\Models\OrdenProduccion;
+use App\Models\OrdenProduccionComponente;
+use App\Models\User;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class OrdenProduccionController extends Controller
+{
+    private const CANTIDAD_MAXIMA = '9999999999999999.999999';
+
+    public function index(Request $request): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'estado' => ['sometimes', Rule::in(['planificada'])],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        $consulta = OrdenProduccion::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->with('componentes')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        if (isset($filtros['buscar'])) {
+            $termino = $filtros['buscar'];
+            $consulta->where(fn ($query) => $query->where('codigo', 'like', '%'.$termino.'%')
+                ->orWhere('formula_codigo_snapshot', 'like', '%'.$termino.'%')
+                ->orWhere('formula_nombre_snapshot', 'like', '%'.$termino.'%'));
+        }
+
+        if (isset($filtros['estado'])) {
+            $consulta->where('estado', $filtros['estado']);
+        }
+
+        $ordenes = $consulta->paginate($filtros['por_pagina'] ?? 20);
+        $ordenes->getCollection()->transform(fn (OrdenProduccion $orden): array => $this->representarOrden($orden));
+
+        return response()->json(['ordenes' => $ordenes]);
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.planificar');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'codigo' => [
+                'required', 'string', 'max:50',
+                Rule::unique('ordenes_produccion', 'codigo')->where('empresa_id', $empresa->getKey()),
+            ],
+            'formula_produccion_id' => [
+                'required', 'integer',
+                Rule::exists('formulas_produccion', 'id')
+                    ->where('empresa_id', $empresa->getKey())->where('activo', true)->whereNull('deleted_at'),
+            ],
+            'version_id' => [
+                'required', 'integer',
+                Rule::exists('formulas_produccion_versiones', 'id')
+                    ->where('empresa_id', $empresa->getKey())->where('estado', FormulaProduccionVersion::ESTADO_PUBLICADA),
+            ],
+            'cantidad_objetivo' => ['required', 'string', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'],
+            'fecha_programada' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $cantidadObjetivo = BigDecimal::of($datos['cantidad_objetivo']);
+        if (! $cantidadObjetivo->isGreaterThan('0')) {
+            throw ValidationException::withMessages(['cantidad_objetivo' => 'La cantidad objetivo debe ser mayor que cero.']);
+        }
+
+        try {
+            $orden = DB::transaction(function () use ($empresa, $actor, $datos, $cantidadObjetivo): OrdenProduccion {
+                $bloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+                $membresia = DB::table('empresa_usuario')
+                    ->where('empresa_id', $bloqueada->getKey())
+                    ->where('user_id', $actor->getKey())
+                    ->where('activo', true)
+                    ->lockForUpdate()
+                    ->first();
+                abort_unless($membresia !== null, 403, 'Se requiere una membresia activa para planificar la orden.');
+
+                $formula = FormulaProduccion::query()
+                    ->where('empresa_id', $bloqueada->getKey())
+                    ->whereKey($datos['formula_produccion_id'])
+                    ->where('activo', true)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $version = FormulaProduccionVersion::query()
+                    ->where('empresa_id', $bloqueada->getKey())
+                    ->where('formula_id', $formula->getKey())
+                    ->whereKey($datos['version_id'])
+                    ->where('estado', FormulaProduccionVersion::ESTADO_PUBLICADA)
+                    ->lockForUpdate()
+                    ->with(['unidadMedida', 'componentes.producto.unidadMedida'])
+                    ->firstOrFail();
+
+                $esVersionVigente = $formula->versionActual()->whereKey($version->getKey())->exists();
+                abort_unless($esVersionVigente, 409, 'La version indicada ya no es la version publicada vigente de la formula.');
+
+                $productoSalida = $bloqueada->productos()
+                    ->whereKey($formula->producto_id)
+                    ->where('tipo', 'producto')
+                    ->where('controla_existencias', true)
+                    ->where('activo', true)
+                    ->whereNull('deleted_at')
+                    ->lockForUpdate()
+                    ->with('unidadMedida')
+                    ->firstOrFail();
+                abort_unless($productoSalida->unidadMedida?->activo, 409, 'La unidad del producto resultado esta inactiva.');
+                abort_unless((string) $productoSalida->unidad_medida_id === (string) $version->unidad_medida_id, 409, 'La unidad de rendimiento ya no coincide con la unidad del producto resultado.');
+                abort_if($version->componentes->isEmpty(), 409, 'La version publicada no contiene componentes planificables.');
+
+                $idsProductos = $version->componentes->pluck('producto_id')->unique()->values();
+                $productosActivos = $bloqueada->productos()
+                    ->whereIn('id', $idsProductos)
+                    ->where('tipo', 'producto')
+                    ->where('controla_existencias', true)
+                    ->where('activo', true)
+                    ->whereNull('deleted_at')
+                    ->lockForUpdate()
+                    ->with('unidadMedida')
+                    ->get()
+                    ->keyBy('id');
+                if ($productosActivos->count() !== $idsProductos->count()) {
+                    abort(409, 'La version incluye componentes que ya no son productos inventariables activos de esta empresa.');
+                }
+
+                foreach ($productosActivos as $producto) {
+                    abort_unless($producto->unidadMedida?->activo, 409, 'La unidad de un componente esta inactiva.');
+                }
+
+                $orden = new OrdenProduccion([
+                    'codigo' => trim($datos['codigo']),
+                    'estado' => 'planificada',
+                    'cantidad_objetivo' => (string) $cantidadObjetivo,
+                    'fecha_programada' => $datos['fecha_programada'] ?? null,
+                    'formula_codigo_snapshot' => $formula->codigo,
+                    'formula_nombre_snapshot' => $formula->nombre,
+                    'version_numero_snapshot' => $version->numero_version,
+                    'version_rendimiento_snapshot' => (string) $version->rendimiento,
+                    'producto_codigo_snapshot' => $productoSalida->codigo,
+                    'producto_nombre_snapshot' => $productoSalida->nombre,
+                    'unidad_codigo_snapshot' => $version->unidadMedida->codigo,
+                    'unidad_simbolo_snapshot' => $version->unidadMedida->simbolo,
+                ]);
+                $orden->empresa_id = $bloqueada->getKey();
+                $orden->formula_produccion_id = $formula->getKey();
+                $orden->formula_version_id = $version->getKey();
+                $orden->producto_id = $productoSalida->getKey();
+                $orden->unidad_medida_id = $version->unidad_medida_id;
+                $orden->usuario_id = $actor->getKey();
+                $orden->save();
+
+                $rendimiento = BigDecimal::of((string) $version->rendimiento);
+                foreach ($version->componentes as $componente) {
+                    $producto = $productosActivos->get($componente->producto_id);
+                    $cantidadBase = BigDecimal::of((string) $componente->cantidad);
+                    $merma = BigDecimal::of((string) $componente->merma_porcentaje);
+                    $cantidadRequerida = $cantidadBase
+                        ->multipliedBy($cantidadObjetivo)
+                        ->multipliedBy(BigDecimal::of('100')->plus($merma))
+                        ->dividedBy($rendimiento->multipliedBy('100'), 6, RoundingMode::Ceiling);
+
+                    if ($cantidadRequerida->isGreaterThan(self::CANTIDAD_MAXIMA)) {
+                        throw ValidationException::withMessages([
+                            'cantidad_objetivo' => 'El requerimiento calculado de un componente excede la precision admitida.',
+                        ]);
+                    }
+
+                    $linea = new OrdenProduccionComponente;
+                    $linea->empresa_id = $bloqueada->getKey();
+                    $linea->formula_componente_id = $componente->getKey();
+                    $linea->producto_id = $producto->getKey();
+                    $linea->unidad_medida_id = $producto->unidad_medida_id;
+                    $linea->numero_linea = $componente->numero_linea;
+                    $linea->producto_codigo_snapshot = $producto->codigo;
+                    $linea->producto_nombre_snapshot = $producto->nombre;
+                    $linea->unidad_codigo_snapshot = $producto->unidadMedida->codigo;
+                    $linea->unidad_simbolo_snapshot = $producto->unidadMedida->simbolo;
+                    $linea->cantidad_base = (string) $cantidadBase;
+                    $linea->merma_porcentaje = (string) $merma;
+                    $linea->cantidad_requerida = (string) $cantidadRequerida;
+                    $orden->componentes()->save($linea);
+                }
+
+                return $orden->load('componentes');
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages(['codigo' => 'El codigo ya existe en esta empresa.']);
+        }
+
+        return response()->json([
+            'message' => 'Orden de produccion planificada. No se reservaron ni movieron existencias.',
+            'orden' => $this->representarOrden($orden),
+        ], 201);
+    }
+
+    public function show(Request $request, string $orden): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $registro = OrdenProduccion::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->whereKey($orden)
+            ->with('componentes')
+            ->firstOrFail();
+
+        return response()->json(['orden' => $this->representarOrden($registro)]);
+    }
+
+    private function empresaDelContexto(Request $request): Empresa
+    {
+        $empresa = $request->attributes->get('empresa_actual');
+        abort_unless($empresa instanceof Empresa, 409, 'No hay contexto empresarial validado.');
+
+        return $empresa;
+    }
+
+    /** @return array<string, mixed> */
+    private function representarOrden(OrdenProduccion $orden): array
+    {
+        return [
+            'id' => $orden->getKey(),
+            'codigo' => $orden->codigo,
+            'estado' => $orden->estado,
+            'cantidad_objetivo' => (string) $orden->cantidad_objetivo,
+            'fecha_programada' => $orden->fecha_programada?->format('Y-m-d'),
+            'formula' => [
+                'id' => (int) $orden->formula_produccion_id,
+                'codigo' => $orden->formula_codigo_snapshot,
+                'nombre' => $orden->formula_nombre_snapshot,
+            ],
+            'version' => [
+                'id' => (int) $orden->formula_version_id,
+                'numero_version' => (int) $orden->version_numero_snapshot,
+                'rendimiento' => (string) $orden->version_rendimiento_snapshot,
+                'unidad_medida' => [
+                    'codigo' => $orden->unidad_codigo_snapshot,
+                    'simbolo' => $orden->unidad_simbolo_snapshot,
+                ],
+                'componentes' => $this->representarComponentes($orden),
+            ],
+            'producto' => [
+                'id' => (int) $orden->producto_id,
+                'codigo' => $orden->producto_codigo_snapshot,
+                'nombre' => $orden->producto_nombre_snapshot,
+            ],
+            'componentes' => $this->representarComponentes($orden),
+            'created_at' => $orden->created_at?->toISOString(),
+        ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    private function representarComponentes(OrdenProduccion $orden): array
+    {
+        return $orden->relationLoaded('componentes')
+            ? $orden->componentes->map(fn (OrdenProduccionComponente $componente): array => [
+                'id' => $componente->getKey(),
+                'formula_componente_id' => (int) $componente->formula_componente_id,
+                'numero_linea' => (int) $componente->numero_linea,
+                'producto' => [
+                    'id' => (int) $componente->producto_id,
+                    'codigo' => $componente->producto_codigo_snapshot,
+                    'nombre' => $componente->producto_nombre_snapshot,
+                ],
+                'unidad_medida' => [
+                    'codigo' => $componente->unidad_codigo_snapshot,
+                    'simbolo' => $componente->unidad_simbolo_snapshot,
+                ],
+                'cantidad_base' => (string) $componente->cantidad_base,
+                'merma_porcentaje' => (string) $componente->merma_porcentaje,
+                'cantidad_requerida' => (string) $componente->cantidad_requerida,
+            ])->all()
+            : [];
+    }
+}

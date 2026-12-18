@@ -2065,3 +2065,21 @@ El cambio de factura consolidada no requiere migración. `facturas_proveedor.ord
 - [ ] La conexión local predeterminada `camdix_erp` mantiene esas cinco migraciones `Pending`; no aplicar hasta clasificar su contenido como ficticio y repetir respaldo restaurable. La falta de clasificación no bloquea pruebas en esquemas sintéticos autorizados.
 - [x] Playwright completo en un worker: 190 aprobadas / 9 integraciones opt-in omitidas. E2E real de reservas 1/1 y concurrencia InnoDB aprobadas; PHPUnit completo 450/450 (5.587 aserciones), frontend 26/26, ESLint, Vite build, Pint y Git check aprobados.
 - [ ] Próximo trabajo de fabricación: órdenes y consumos reales, con trazabilidad de lote/serie, parciales, idempotencia y mermas autorizadas. No definir costos capitalizados, WIP ni asientos sin validación contable especializada.
+
+## Fabricación: órdenes de producción planificadas — 2026-12-18
+
+- Decisión operativa de bajo riesgo: una orden se planifica desde la versión publicada vigente; persiste snapshot del producto de salida, rendimiento, unidad, componentes y cantidad requerida calculada con `BigDecimal`, techo a seis decimales. El código se mantiene único por empresa.
+- Permisos: `fabricacion.ordenes.ver` para consulta; `fabricacion.ordenes.planificar` para crear. Administrador y gerente pueden planificar por rol; supervisor solo consulta. El permiso se incluye en el catálogo y en el límite mensual configurable del plan. No se habilitan permisos de plataforma.
+- La orden en esta fase es exclusivamente una previsión: no reserva ni mueve inventario, no crea consumo/salida y no valoriza producto terminado. Las rutas requieren Sanctum, contexto empresarial y los middleware SaaS habituales.
+- Las migraciones `2026_12_17_180000_create_ordenes_produccion_tables.php` y `2026_12_17_181000_grant_ordenes_produccion_permissions.php` son aditivas y siguen pendientes en `camdix_erp`. No ejecutarlas hasta completar preflight, respaldo restaurable y verificación de destino; no reutilizar bases históricas de restauración.
+- No inferir contabilización de WIP, capitalización de costos directos/indirectos, variaciones ni tratamiento contable de mermas. Requiere validación contable especializada; mientras tanto se puede implementar trazabilidad operativa no valorizada.
+- Siguiente bloque técnico: auditar `InventarioService`, reservas, lotes y series para definir operaciones de consumo real, producción parcial y mermas autorizadas que conserven costo promedio ponderado y no generen saldos negativos. Antes de movimientos de producción terminada, resolver el criterio de WIP/costo.
+
+## Verificación MariaDB de órdenes planificadas — 2026-12-18
+
+- Preflight confirmado en MariaDB 10.4.32; las dos migraciones de órdenes estaban `Pending` en el esquema aislado `camdix_erp_pruebas_traslados_20261217` y su SQL se revisó con `migrate --pretend`.
+- Respaldo `D:\CAMDIX-ERP\backups\camdix_erp_pruebas_traslados_20261217_pre_ordenes_20261218_133917.sql` (511.531 bytes, SHA-256 `8F51DA385C119F79B8347D88F8A667228025835844B08EF2F4E9A1233D19F1FB`) restaurado en el esquema nuevo `camdix_restore_verify_orders_20261218_133917`; 117 tablas y conteos coincidentes. No se modificó ni reutilizó un esquema de restauración previo.
+- Aplicadas exclusivamente `2026_12_17_180000` y `2026_12_17_181000` al esquema E2E aislado; ambas quedaron `Ran`. La base principal `camdix_erp` y la demo conservan pendientes estas migraciones.
+- E2E real React/Laravel/MariaDB de planificación **1/1 aprobada**. El flujo creó y consultó una orden a partir de una versión publicada; fixtures sintéticos quedan retenidos y el servidor temporal se detuvo.
+- No ejecutado: carrera InnoDB concurrente para códigos repetidos de orden. El índice único protege la integridad, pero no se declara prueba concurrente hasta ensayarla con conexiones independientes.
+- La implementación aún no consume materiales, reserva stock, produce parcialmente ni calcula costos. El siguiente punto exacto es integrar una reserva/consumo trazable bajo `InventarioService`; la salida valorizada, WIP, capitalización y tratamiento contable de mermas quedan bloqueados por validación contable especializada.

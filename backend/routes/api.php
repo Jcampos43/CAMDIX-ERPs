@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\MovimientoTesoreriaController;
 use App\Http\Controllers\Api\NotaCreditoVentaController;
 use App\Http\Controllers\Api\NotaVentaController;
 use App\Http\Controllers\Api\OperacionTesoreriaController;
+use App\Http\Controllers\Api\OrdenProduccionController;
 use App\Http\Controllers\Api\PagoController;
 use App\Http\Controllers\Api\PermisoController;
 use App\Http\Controllers\Api\PlataformaController;
@@ -285,6 +286,10 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/fabricacion/formulas/{formula}/versiones', [FormulaProduccionController::class, 'storeVersion'])->whereNumber('formula');
     Route::post('/fabricacion/formulas/{formula}/versiones/{version}/publicar', [FormulaProduccionController::class, 'publicar'])
         ->whereNumber(['formula', 'version']);
+
+    Route::get('/fabricacion/ordenes', [OrdenProduccionController::class, 'index']);
+    Route::post('/fabricacion/ordenes', [OrdenProduccionController::class, 'store']);
+    Route::get('/fabricacion/ordenes/{orden}', [OrdenProduccionController::class, 'show'])->whereNumber('orden');
 
     Route::get('/compras', [CompraController::class, 'index']);
     Route::post('/compras', [CompraController::class, 'store']);

@@ -21,7 +21,7 @@ class VerificadorLimitesSuscripcionService
     private const TABLAS_DOCUMENTOS_MENSUALES = [
         'ordenes_compra', 'recepciones_compra', 'facturas_proveedor', 'cotizaciones_venta',
         'pedidos_venta', 'despachos_venta', 'entregas_servicio_venta', 'documentos_financieros_venta',
-        'devoluciones_compra', 'devoluciones_venta', 'notas_credito_venta', 'cobros', 'pagos',
+        'devoluciones_compra', 'devoluciones_venta', 'notas_credito_venta', 'ordenes_produccion', 'cobros', 'pagos',
         'reembolsos_financieros',
     ];
 
@@ -213,6 +213,7 @@ class VerificadorLimitesSuscripcionService
             'App\\Http\\Controllers\\Api\\VentaController@despachar',
             'App\\Http\\Controllers\\Api\\VentaController@registrarServicio',
             'App\\Http\\Controllers\\Api\\DocumentoFinancieroVentaController@store',
+            'App\\Http\\Controllers\\Api\\OrdenProduccionController@store',
             'App\\Http\\Controllers\\Api\\DevolucionVentaController@store',
             'App\\Http\\Controllers\\Api\\NotaCreditoVentaController@emitir',
             'App\\Http\\Controllers\\Api\\CobroController@store',
