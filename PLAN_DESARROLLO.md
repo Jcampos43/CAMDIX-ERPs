@@ -2057,3 +2057,11 @@ El cambio de factura consolidada no requiere migración. `facturas_proveedor.ord
 - [ ] Migraciones aditivas pendientes en la conexión local predeterminada `camdix_erp`: `2026_12_17_110000`, `160000`, `161000`, `170000` y `171000`. No se aplicaron porque esta etapa no clasificó los datos de esa base como exclusivamente ficticios. Antes de migrarla, cumplir el protocolo de respaldo lógico y restauración aislada; no tocar bases de restauración existentes.
 - [ ] Aplicar solo migraciones aditivas necesarias al esquema demo después de verificar su estado y completar respaldo/restauración; no se ejecutaron en esta etapa.
 - [ ] Continuar con órdenes de producción/consumo real y salida de producto terminado; conservar WIP, capitalización, variaciones, mermas y mayor general pendientes de validación contable especializada.
+
+## Actualización demo local y siguiente tramo — 2026-12-17
+
+- [x] Instancia demo `camdix_erp_demo_20261216_d4388109`: aplicadas únicamente `2026_12_17_110000`, `160000`, `161000`, `170000` y `171000`, cada una mediante `--path`; MariaDB 10.4.32 confirma `Ran`.
+- [x] Respaldo/restauración previa verificada fuera del repositorio: 544.560 bytes, SHA-256 `7BB535C8E52BE0DBFD9FEB1B8BE92E35A99421AB99CE54CA80989E8E5189F2CB`, 110 tablas con conteos de filas coincidentes en `camdix_restore_verify_demo_20261217_190802`. Conservar respaldo y esquema; no aplicar migraciones a ese esquema restaurado.
+- [ ] La conexión local predeterminada `camdix_erp` mantiene esas cinco migraciones `Pending`; no aplicar hasta clasificar su contenido como ficticio y repetir respaldo restaurable. La falta de clasificación no bloquea pruebas en esquemas sintéticos autorizados.
+- [x] Playwright completo en un worker: 190 aprobadas / 9 integraciones opt-in omitidas. E2E real de reservas 1/1 y concurrencia InnoDB aprobadas; PHPUnit completo 450/450 (5.587 aserciones), frontend 26/26, ESLint, Vite build, Pint y Git check aprobados.
+- [ ] Próximo trabajo de fabricación: órdenes y consumos reales, con trazabilidad de lote/serie, parciales, idempotencia y mermas autorizadas. No definir costos capitalizados, WIP ni asientos sin validación contable especializada.
