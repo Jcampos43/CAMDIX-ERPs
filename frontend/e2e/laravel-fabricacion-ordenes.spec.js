@@ -3,6 +3,7 @@ import process from 'node:process';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = process.env.CAMDIX_E2E_API_BASE || 'http://127.0.0.1:8000/api';
+const apiBaseSecundaria = process.env.CAMDIX_E2E_API_BASE_SECONDARY;
 
 test('ordenes reales: React planifica y Laravel persiste el snapshot en MariaDB', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere Laravel y un esquema MariaDB aislado autorizado.');
@@ -112,4 +113,20 @@ test('ordenes reales: React planifica y Laravel persiste el snapshot en MariaDB'
   expect(ordenes.ordenes.data[0]).not.toHaveProperty('empresa_id');
   const detalle = await getJson(`/fabricacion/ordenes/${ordenes.ordenes.data[0].id}`);
   expect(detalle.orden.componentes[0].cantidad_requerida).toBe('5.062500');
+
+  if (apiBaseSecundaria) {
+    const solicitudConcurrente = {
+      codigo: `OP-RACE-${base}`,
+      formula_produccion_id: formulaId,
+      version_id: version.id,
+      cantidad_objetivo: '1.000000',
+    };
+    const respuestas = await Promise.all([
+      request.post(`${apiBase}/fabricacion/ordenes`, { headers, data: solicitudConcurrente }),
+      request.post(`${apiBaseSecundaria}/fabricacion/ordenes`, { headers, data: solicitudConcurrente }),
+    ]);
+    expect(respuestas.map((respuesta) => respuesta.status()).sort()).toEqual([201, 422]);
+    const carreras = await getJson(`/fabricacion/ordenes?buscar=${encodeURIComponent(solicitudConcurrente.codigo)}`);
+    expect(carreras.ordenes.data).toHaveLength(1);
+  }
 });
