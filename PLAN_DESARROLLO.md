@@ -7,6 +7,7 @@
 - Verificación vigente de cancelación: PHPUnit 462/462 (5.702 aserciones), frontend 26/26, Playwright 191 aprobadas/11 omitidas por opt-in, E2E real de cancelación 1/1, ESLint, Vite build, Pint y `git diff --check` aprobados. La rama quedó guardada en commit local `572eabe`.
 - Producción real y contabilidad integrada siguen bloqueadas para costo de WIP, capitalización, costos indirectos, variaciones y tratamiento de mermas hasta recibir validación contable especializada. Importaciones aduaneras requieren definición documental y validación de capitalización; la emisión fiscal permanece apagada mientras falte el artefacto/versionado oficial vigente comprobable.
 - Verificar siempre `migrate:status` en el destino concreto. El estado de una migración no se traslada entre `camdix_erp`, demo, esquemas de prueba y restauraciones; no migrar bases históricas de restauración.
+- Al 2026-12-18, `camdix_erp` tiene 62 migraciones `Ran` y 9 `Pending` (`2026_12_17_110000`, `160000`, `161000`, `170000`, `171000`, `180000`, `181000`, `2026_12_18_100000`, `101000`). La demo `camdix_erp_demo_20261216_d4388109` tiene 71 `Ran` y 0 `Pending`. No aplicar las pendientes a la principal hasta confirmar que todos sus datos permiten respaldo local sin cifrar y verificar una restauración; ya hay una demo aislada completamente migrada para validar fabricación.
 
 ### Continuación prioritaria
 

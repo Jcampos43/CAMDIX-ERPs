@@ -3072,3 +3072,9 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - `route:list -vv` confirma límites específicos en registro/login y actualización de contraseña; las demás rutas empresariales no usan un throttle general. El cache predeterminado del código es `database`; el despliegue multiinstancia requiere un store compartido.
 - La configuración Sanctum mantiene `expiration = null`; AuthController no asigna vencimiento individual, por lo que los PAT empresariales no caducan solos. No cambié la duración ni los límites: queda pendiente aprobar política de expiración y límites por tipo de ruta antes de producción para no cerrar sesiones sin aviso.
 - La auditoría estática no modificó código. CORS rechaza comodines y cookies, y `AgregarCabecerasSeguridad` define `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y `no-store`. Esto no reemplaza revisión exhaustiva de rutas, seguridad productiva ni pruebas manuales.
+
+## Estado de migraciones locales por destino — 2026-12-18
+
+- Con `D:\tools\php83\php.exe artisan migrate:status`, la conexión predeterminada identificó `camdix_erp`: **62 Ran / 9 Pending**. Las pendientes son `2026_12_17_110000`, `160000`, `161000`, `170000`, `171000`, `180000`, `181000`, `2026_12_18_100000` y `101000`. No se aplicaron en este destino al no estar confirmada la clasificación de todos sus datos como ficticios.
+- La demo independiente `camdix_erp_demo_20261216_d4388109` reporta **71 Ran / 0 Pending**, incluidas las dos migraciones de cancelación de fabricación aplicadas tras respaldo y restauración verificadas.
+- `iniciar-camdix.ps1 -CheckOnly` confirmó PHP 8.3.37, MariaDB 10.4.32 y los nombres exactos de ambos destinos; no inició servicios ni ejecutó migraciones. Mantener los estados separados y conservar todos los esquemas de restauración.
