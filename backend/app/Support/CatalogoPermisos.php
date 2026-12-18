@@ -46,6 +46,7 @@ final class CatalogoPermisos
             'fabricacion.formulas.gestionar' => ['modulo' => 'fabricacion', 'accion' => 'gestionar_formulas', 'descripcion' => 'Crear formulas y versiones borrador y publicar versiones para uso en ordenes.'],
             'fabricacion.ordenes.ver' => ['modulo' => 'fabricacion', 'accion' => 'ver_ordenes', 'descripcion' => 'Consultar ordenes planificadas y sus snapshots de formula y componentes.'],
             'fabricacion.ordenes.planificar' => ['modulo' => 'fabricacion', 'accion' => 'planificar_ordenes', 'descripcion' => 'Planificar ordenes desde una version publicada de una formula activa.'],
+            'fabricacion.ordenes.cancelar' => ['modulo' => 'fabricacion', 'accion' => 'cancelar_ordenes', 'descripcion' => 'Cancelar ordenes que siguen planificadas y no han afectado el inventario.'],
 
             'inventario.ver' => ['modulo' => 'inventario', 'accion' => 'ver', 'descripcion' => 'Consultar existencias y movimientos.'],
             'inventario.almacenes.ver' => ['modulo' => 'inventario', 'accion' => 'ver_almacenes', 'descripcion' => 'Consultar almacenes de la empresa activa.'],
@@ -156,7 +157,7 @@ final class CatalogoPermisos
                     'terceros.ver', 'terceros.crear', 'terceros.editar', 'terceros.eliminar',
                     'productos.ver', 'productos.crear', 'productos.editar', 'productos.eliminar', 'productos.archivar', 'productos.gestionar_precios',
                     'fabricacion.formulas.ver', 'fabricacion.formulas.gestionar',
-                    'fabricacion.ordenes.ver', 'fabricacion.ordenes.planificar',
+                    'fabricacion.ordenes.ver', 'fabricacion.ordenes.planificar', 'fabricacion.ordenes.cancelar',
                     'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.vencimientos.configurar',
                     'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir', 'compras.aprobar', 'compras.anular',
                     'compras.devoluciones.ver', 'compras.devoluciones.registrar',

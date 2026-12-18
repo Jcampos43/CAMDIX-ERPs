@@ -7,6 +7,7 @@ use App\Models\Empresa;
 use App\Models\FormulaProduccion;
 use App\Models\FormulaProduccionVersion;
 use App\Models\OrdenProduccion;
+use App\Models\OrdenProduccionCancelacion;
 use App\Models\OrdenProduccionComponente;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -29,13 +30,13 @@ class OrdenProduccionController extends Controller
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
             'buscar' => ['sometimes', 'string', 'max:100'],
-            'estado' => ['sometimes', Rule::in(['planificada'])],
+            'estado' => ['sometimes', Rule::in([OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::ESTADO_CANCELADA])],
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
         $consulta = OrdenProduccion::query()
             ->where('empresa_id', $empresa->getKey())
-            ->with('componentes')
+            ->with(['componentes', 'cancelacion'])
             ->orderByDesc('created_at')
             ->orderByDesc('id');
 
@@ -152,7 +153,7 @@ class OrdenProduccionController extends Controller
 
                 $orden = new OrdenProduccion([
                     'codigo' => trim($datos['codigo']),
-                    'estado' => 'planificada',
+                    'estado' => OrdenProduccion::ESTADO_PLANIFICADA,
                     'cantidad_objetivo' => (string) $cantidadObjetivo,
                     'fecha_programada' => $datos['fecha_programada'] ?? null,
                     'formula_codigo_snapshot' => $formula->codigo,
@@ -223,10 +224,75 @@ class OrdenProduccionController extends Controller
         $registro = OrdenProduccion::query()
             ->where('empresa_id', $empresa->getKey())
             ->whereKey($orden)
-            ->with('componentes')
+            ->with(['componentes', 'cancelacion'])
             ->firstOrFail();
 
         return response()->json(['orden' => $this->representarOrden($registro)]);
+    }
+
+    public function cancelar(Request $request, string $orden): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.cancelar');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'motivo' => ['required', 'string', 'max:500'],
+        ]);
+        $motivo = trim($datos['motivo']);
+        if ($motivo === '') {
+            throw ValidationException::withMessages(['motivo' => 'Indica un motivo para cancelar la orden.']);
+        }
+
+        $resultado = DB::transaction(function () use ($empresa, $actor, $orden, $motivo): array {
+            $bloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+            abort_unless($bloqueada->activo, 404);
+
+            $membresia = DB::table('empresa_usuario')
+                ->where('empresa_id', $bloqueada->getKey())
+                ->where('user_id', $actor->getKey())
+                ->where('activo', true)
+                ->lockForUpdate()
+                ->first();
+            abort_unless($membresia !== null, 403, 'Se requiere una membresia activa para cancelar la orden.');
+
+            $registro = OrdenProduccion::query()
+                ->where('empresa_id', $bloqueada->getKey())
+                ->whereKey($orden)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($registro->estado === OrdenProduccion::ESTADO_CANCELADA) {
+                $registro->load(['componentes', 'cancelacion']);
+                abort_unless($registro->cancelacion !== null, 409, 'La orden tiene estado cancelado sin su registro de auditoria.');
+
+                return ['orden' => $registro, 'repetida' => true];
+            }
+
+            abort_unless($registro->estado === OrdenProduccion::ESTADO_PLANIFICADA, 409, 'Solo se pueden cancelar ordenes que siguen planificadas.');
+
+            $cancelacion = new OrdenProduccionCancelacion;
+            $cancelacion->empresa_id = $bloqueada->getKey();
+            $cancelacion->orden_produccion_id = $registro->getKey();
+            $cancelacion->usuario_id = $actor->getKey();
+            $cancelacion->motivo = $motivo;
+            $cancelacion->cancelada_at = now();
+            $cancelacion->save();
+
+            $registro->estado = OrdenProduccion::ESTADO_CANCELADA;
+            $registro->save();
+            $registro->setRelation('cancelacion', $cancelacion);
+            $registro->load('componentes');
+
+            return ['orden' => $registro, 'repetida' => false];
+        });
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La orden ya estaba cancelada.' : 'Orden de produccion cancelada. No se afecto el inventario.',
+            'orden' => $this->representarOrden($resultado['orden']),
+        ]);
     }
 
     private function empresaDelContexto(Request $request): Empresa
@@ -244,6 +310,11 @@ class OrdenProduccionController extends Controller
             'id' => $orden->getKey(),
             'codigo' => $orden->codigo,
             'estado' => $orden->estado,
+            'cancelacion' => $orden->relationLoaded('cancelacion') && $orden->cancelacion !== null ? [
+                'motivo' => $orden->cancelacion->motivo,
+                'cancelada_at' => $orden->cancelacion->cancelada_at?->toISOString(),
+                'usuario_id' => (int) $orden->cancelacion->usuario_id,
+            ] : null,
             'cantidad_objetivo' => (string) $orden->cantidad_objetivo,
             'fecha_programada' => $orden->fecha_programada?->format('Y-m-d'),
             'formula' => [

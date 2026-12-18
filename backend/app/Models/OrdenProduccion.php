@@ -5,9 +5,14 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class OrdenProduccion extends Model
 {
+    public const ESTADO_PLANIFICADA = 'planificada';
+
+    public const ESTADO_CANCELADA = 'cancelada';
+
     protected $table = 'ordenes_produccion';
 
     protected $fillable = [
@@ -61,5 +66,10 @@ class OrdenProduccion extends Model
     public function componentes(): HasMany
     {
         return $this->hasMany(OrdenProduccionComponente::class, 'orden_produccion_id')->orderBy('numero_linea');
+    }
+
+    public function cancelacion(): HasOne
+    {
+        return $this->hasOne(OrdenProduccionCancelacion::class, 'orden_produccion_id');
     }
 }

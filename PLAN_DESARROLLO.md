@@ -2083,6 +2083,18 @@ El cambio de factura consolidada no requiere migración. `facturas_proveedor.ord
 - No inferir contabilización de WIP, capitalización de costos directos/indirectos, variaciones ni tratamiento contable de mermas. Requiere validación contable especializada; mientras tanto se puede implementar trazabilidad operativa no valorizada.
 - Siguiente bloque técnico: auditar `InventarioService`, reservas, lotes y series para definir operaciones de consumo real, producción parcial y mermas autorizadas que conserven costo promedio ponderado y no generen saldos negativos. Antes de movimientos de producción terminada, resolver el criterio de WIP/costo.
 
+## Fabricación: ciclo seguro de cancelación y ejecución pendiente — 2026-12-18
+
+- [x] Órdenes todavía planificadas pueden cancelarse con motivo requerido y registro inmutable de actor/fecha. La cancelación se serializa por bloqueo de empresa y orden, está limitada por permiso y empresa activa, y no duplica ni altera auditoría ante reintentos.
+- [x] El estado `cancelada` se puede filtrar y consultar desde API y React. Esta transición no modifica kardex ni existencias porque las órdenes de esta fase no reservan ni mueven stock.
+- [x] Migraciones `2026_12_18_100000_create_orden_produccion_cancelaciones_table.php` y `2026_12_18_101000_grant_cancelar_orden_produccion_permission.php` aplicadas únicamente a `camdix_erp_demo_20261216_d4388109`. Previamente se generó y restauró un respaldo nuevo; 119 tablas conservaron los mismos conteos en `camdix_restore_verify_cancel_20261218_093744`. Conservar ambos artefactos, no reutilizarlos ni eliminarlos. Ninguna migración se aplicó a `camdix_erp` ni a esquemas históricos/restaurados.
+- [x] E2E React/Laravel/MariaDB de cancelación aprobado **1/1**; suite Playwright completa **191 aprobadas / 11 omitidas** por opt-in; PHPUnit **462/462 (5.702 aserciones)**; pruebas frontend **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- [ ] Ensayar la carrera específica de cancelación mediante dos procesos/conexiones InnoDB independientes. SQLite no demuestra contención real; el bloqueo de empresa/orden y la unicidad impiden duplicación según el diseño, aún falta observarlo con esa carrera.
+- [ ] Diseñar y completar consumo real parcial/completo, selección FEFO/FIFO, lotes/series, idempotencia y existencias no negativas. No producir saldo terminado valorizado hasta recibir criterio contable profesional para WIP, capitalización de costos directos/indirectos, variaciones y mermas; el bloqueo no impide terminar módulos independientes.
+- Próximas áreas independientes del bloqueo contable: validación del catálogo/reglas SUNAT con artefactos oficiales accesibles; luego reportes, SaaS, seguridad, rendimiento e integraciones de frontend/aceptación manual según pendientes vigentes.
+
+- Siguiente continuidad del plan maestro: completar las pruebas pendientes de niveles de stock y verificar el consumo real de materiales con trazabilidad lote/serie, FEFO/FIFO, idempotencia y prohibición de stock negativo. Producción parcial/salida valorizada requiere resolver profesionalmente WIP, capitalización, costos indirectos, variaciones y mermas; no inferir política contable.
+
 ## Verificación MariaDB de órdenes planificadas — 2026-12-18
 
 - Preflight confirmado en MariaDB 10.4.32; las dos migraciones de órdenes estaban `Pending` en el esquema aislado `camdix_erp_pruebas_traslados_20261217` y su SQL se revisó con `migrate --pretend`.

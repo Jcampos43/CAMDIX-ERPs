@@ -124,6 +124,107 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         }
     }
 
+    public function test_cancela_planificacion_con_motivo_auditable_y_sin_mover_existencias(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000007');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-CANCEL');
+        $ordenId = $this->solicitudConToken($token)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => 'OP-CANCEL',
+            'formula_produccion_id' => $formula->id,
+            'version_id' => $version->id,
+            'cantidad_objetivo' => '2.000000',
+        ])->assertCreated()->json('orden.id');
+        $movimientosAntes = $empresa->movimientosInventario()->count();
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", [
+            'empresa_id' => $empresa->id,
+            'motivo' => 'Plan de producción reemplazado.',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $respuesta = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", [
+            'motivo' => 'Plan de producción reemplazado.',
+        ])->assertOk()
+            ->assertJsonPath('orden.estado', OrdenProduccion::ESTADO_CANCELADA)
+            ->assertJsonPath('orden.cancelacion.motivo', 'Plan de producción reemplazado.')
+            ->assertJsonPath('orden.cancelacion.usuario_id', $usuario->id);
+
+        $this->assertDatabaseHas('orden_produccion_cancelaciones', [
+            'empresa_id' => $empresa->id,
+            'orden_produccion_id' => $ordenId,
+            'usuario_id' => $usuario->id,
+            'motivo' => 'Plan de producción reemplazado.',
+        ]);
+        $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", [
+            'motivo' => 'Otro motivo no debe reemplazar la auditoría.',
+        ])->assertOk()
+            ->assertJsonPath('orden.cancelacion.motivo', 'Plan de producción reemplazado.');
+        $this->assertDatabaseCount('orden_produccion_cancelaciones', 1);
+        $this->solicitudConToken($token)->getJson('/api/fabricacion/ordenes?estado=cancelada')
+            ->assertOk()->assertJsonCount(1, 'ordenes.data');
+    }
+
+    public function test_no_permite_cancelar_una_orden_de_otra_empresa(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000008');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000009');
+        [$formulaA, $versionA] = $this->crearFormulaPublicada($empresaA, $tokenA, 'FORM-CROSS-CANCEL');
+        $ordenId = $this->solicitudConToken($tokenA)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => 'OP-CROSS-CANCEL',
+            'formula_produccion_id' => $formulaA->id,
+            'version_id' => $versionA->id,
+            'cantidad_objetivo' => '1',
+        ])->assertCreated()->json('orden.id');
+
+        $this->solicitudConToken($tokenB)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", [
+            'motivo' => 'No pertenece a esta empresa.',
+        ])->assertNotFound();
+
+        $this->assertDatabaseMissing('orden_produccion_cancelaciones', [
+            'empresa_id' => $empresaA->id,
+            'orden_produccion_id' => $ordenId,
+        ]);
+        $this->assertSame(OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::query()->findOrFail($ordenId)->estado);
+    }
+
+    public function test_consultar_orden_no_concede_permiso_para_cancelarla(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador('94811000010');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $tokenAdmin, 'FORM-NO-CANCEL');
+        $ordenId = $this->solicitudConToken($tokenAdmin)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => 'OP-NO-CANCEL',
+            'formula_produccion_id' => $formula->id,
+            'version_id' => $version->id,
+            'cantidad_objetivo' => '1',
+        ])->assertCreated()->json('orden.id');
+
+        $lector = User::factory()->create();
+        $empresa->usuarios()->attach($lector->id, ['rol' => 'usuario', 'activo' => true]);
+        $this->registrar->setPermissionsTeamId($empresa->id);
+        try {
+            $lector->givePermissionTo('fabricacion.ordenes.ver');
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+            $lector->unsetRelation('roles')->unsetRelation('permissions');
+        }
+        $tokenLector = $this->crearToken($lector, $empresa, 'lector-produccion-cancelacion');
+
+        $this->solicitudConToken($tokenLector)->getJson("/api/fabricacion/ordenes/{$ordenId}")->assertOk();
+        $this->solicitudConToken($tokenLector)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", [
+            'motivo' => 'Intento sin permiso.',
+        ])->assertForbidden();
+        $this->assertDatabaseMissing('orden_produccion_cancelaciones', [
+            'empresa_id' => $empresa->id,
+            'orden_produccion_id' => $ordenId,
+        ]);
+    }
+
+    public function test_cancela_orden_sin_autenticacion_rechazando_la_solicitud(): void
+    {
+        $this->postJson('/api/fabricacion/ordenes/1/cancelar', ['motivo' => 'Sin token.'])->assertUnauthorized();
+    }
+
     public function test_no_permite_usar_version_borrador_o_formula_de_otra_empresa(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000003');

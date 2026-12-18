@@ -7,8 +7,8 @@ const formula = { id: 710, codigo: 'FORM-MEZCLA', nombre: 'Mezcla', activo: true
 const version = { ...formula.version_actual, formula_id: formula.id, componentes: [{ id: 3101, producto: { id: 1202, codigo: 'MAT-BASE', nombre: 'Material base' }, cantidad: '2.000000', merma_porcentaje: '5.0000' }] };
 
 test('órdenes de producción: planifica desde una versión publicada y conserva el requerimiento estimado', async ({ page }) => {
-  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.planificar', 'fabricacion.formulas.ver'];
-  const state = { empresaSeleccionada: false, payload: null, orden: null };
+  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.planificar', 'fabricacion.ordenes.cancelar', 'fabricacion.formulas.ver'];
+  const state = { empresaSeleccionada: false, payload: null, cancelPayload: null, orden: null };
   const responder = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('**/api/**', async (route) => {
@@ -40,6 +40,15 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
       return responder(route, 201, { message: 'Orden planificada.', orden: state.orden });
     }
     if (path === '/api/fabricacion/ordenes/880' && method === 'GET') return responder(route, 200, { orden: state.orden });
+    if (path === '/api/fabricacion/ordenes/880/cancelar' && method === 'POST') {
+      state.cancelPayload = request.postDataJSON();
+      state.orden = {
+        ...state.orden,
+        estado: 'cancelada',
+        cancelacion: { motivo: state.cancelPayload.motivo, cancelada_at: '2026-12-18T12:00:00.000000Z', usuario_id: usuario.id },
+      };
+      return responder(route, 200, { message: 'Orden de producción cancelada.', orden: state.orden });
+    }
     return responder(route, 200, {});
   });
 
@@ -68,5 +77,14 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   expect(state.payload).toEqual({ codigo: 'OP-001', formula_produccion_id: 710, version_id: 2101, cantidad_objetivo: '25.000000', fecha_programada: '2026-12-19' });
   expect(state.payload).not.toHaveProperty('empresa_id');
   await expect(page.getByText(/no reserva ni mueve existencias/i)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Cancelar orden' }).click();
+  const cancelDialog = page.getByRole('dialog', { name: 'Cancelar OP-001' });
+  await cancelDialog.getByLabel('Motivo de cancelación').fill('Programación reemplazada por una nueva versión.');
+  await cancelDialog.getByRole('button', { name: 'Confirmar cancelación' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'OP-001' }).getByText('cancelada')).toBeVisible();
+  await expect(page.getByText(/Motivo de cancelación: Programación reemplazada/)).toBeVisible();
+  expect(state.cancelPayload).toEqual({ motivo: 'Programación reemplazada por una nueva versión.' });
+  expect(state.cancelPayload).not.toHaveProperty('empresa_id');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
