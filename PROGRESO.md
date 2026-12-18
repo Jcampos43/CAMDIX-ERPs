@@ -3,16 +3,17 @@
 ## Límites de documentos SaaS y horario de verano — 2026-12-18
 
 - Se corrigió el corte de `documentos_mensuales`: inicio y fin exclusivo del mes se calculan en la zona horaria de la empresa y luego se convierten a UTC. Antes, sumar un mes al instante UTC podía adelantar o atrasar el límite una hora alrededor de DST.
-- Se añadieron pruebas para la transición de primavera y otoño de `America/New_York`, ubicando documentos en la hora limítrofe. Pruebas dirigidas: **2/2**. Suite backend completa con PHP 8.3.37: **457 pruebas / 5.667 aserciones**.
+- El contador ahora obtiene las tablas solo desde el esquema de la conexión activa y omite tablas todavía no migradas. La primera integración MariaDB encontró que una enumeración sin esquema consultaba nombres de otras bases; eso daba un falso positivo para `ordenes_produccion` y rompía la creación de documentos en un esquema aislado con migraciones pendientes.
+- Se añadieron pruebas para ambas transiciones de `America/New_York` y para esquemas parciales. Pruebas dirigidas: **3/3**. Suite backend completa con PHP 8.3.37: **458 pruebas / 5.668 aserciones**.
 - Laravel Pint pasó en los archivos PHP del cambio y `git diff --check` no detectó errores. No hubo migraciones ni escrituras en MariaDB.
 - No requiere migración ni altera datos. La estimación de producto no se modifica por esta corrección.
-- Próximo: revisar la concurrencia de los límites de suscripción y otros pendientes SaaS verificables, respetando los estados por base de datos y sin habilitar fiscalización real ni asientos contables sin validación especializada.
+- Próximo: continuar la auditoría operativa de fabricación e inventario, manteniendo bloqueado el costeo/WIP que necesita criterio contable especializado.
 
 ## Concurrencia InnoDB de límites SaaS — 2026-12-18
 
-- Se verificó el ensayo existente `tests/Support/mariadb_concurrencia_limites_saas.php` en `camdix_erp_concurrency_test_20261207_102010`. El preflight confirmó MariaDB 10.4.32, las tablas requeridas y motor InnoDB.
-- Dos procesos y conexiones independientes compitieron por la última membresía disponible: una alta se aceptó y la otra recibió 409; el total activo quedó en el límite. También se comprobó que el límite de otra empresa permanece independiente y que una suscripción vencida rechaza escrituras con 403.
-- Los fixtures ficticios del ensayo se conservaron; el script no limpió ni restauró el esquema. No se ejecutaron migraciones ni se tocó `camdix_erp` o la demo.
+- Se amplió `tests/Support/mariadb_concurrencia_limites_saas.php` para probar límites de membresías y `documentos_mensuales` mediante el middleware real, con dos procesos y conexiones independientes en `camdix_erp_concurrency_test_20261207_102010`. El preflight confirmó MariaDB 10.4.32, las tablas requeridas e InnoDB.
+- En ambas carreras, una operación se aceptó y la competidora recibió 409; el conteo final quedó exactamente en el límite. También se comprobó aislamiento entre empresas y que la suscripción vencida rechaza escrituras con 403.
+- Los ensayos conservaron sus fixtures ficticios, incluidos los registros de las ejecuciones de diagnóstico; no hubo limpieza ni restauración. No se ejecutaron migraciones ni se tocó `camdix_erp` o la demo.
 - La validación se hizo en un esquema sintético ya existente. PHPUnit/SQLite sigue cubriendo reglas, pero la evidencia de concurrencia proviene de InnoDB.
 
 ## Verificacion final de traslados en transito - 2026-12-17

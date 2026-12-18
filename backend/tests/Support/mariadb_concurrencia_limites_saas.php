@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\CompraController;
 use App\Http\Controllers\Api\UsuarioController;
 use App\Http\Middleware\BloquearEscriturasPorSuscripcion;
 use App\Http\Middleware\VerificarLimitesSaas;
@@ -10,6 +11,7 @@ use App\Models\SuscripcionEmpresa;
 use App\Models\User;
 use App\Services\VerificadorLimitesSuscripcionService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\DB;
@@ -35,7 +37,7 @@ if (($target->database_name ?? null) !== $database || ! str_contains((string) ($
     exit(3);
 }
 
-$tables = ['empresas', 'users', 'empresa_usuario', 'planes_suscripcion', 'suscripciones_empresa', 'migrations'];
+$tables = ['empresas', 'users', 'empresa_usuario', 'planes_suscripcion', 'suscripciones_empresa', 'terceros', 'ordenes_compra', 'migrations'];
 foreach ($tables as $table) {
     if (! Schema::hasTable($table)) {
         fwrite(STDERR, "Refusing to run because a required SaaS limit table is missing.\n");
@@ -63,6 +65,73 @@ $modo = $argv[1] ?? null;
 if ($modo === '--preflight') {
     echo "MariaDB 10.4.32 SaaS limit concurrency preflight: passed\n";
     echo "Database: {$database}; required tables: ".count($tables).'; engine: InnoDB'."\n";
+    exit(0);
+}
+
+if ($modo === '--worker-documento') {
+    $empresaId = (int) ($argv[2] ?? 0);
+    $proveedorId = (int) ($argv[3] ?? 0);
+    $solicitanteId = (int) ($argv[4] ?? 0);
+    $numero = (string) ($argv[5] ?? '');
+    $empresa = Empresa::query()->findOrFail($empresaId);
+    $request = Request::create('/api/compras', 'POST', [
+        'numero' => $numero,
+        'tercero_id' => $proveedorId,
+        'fecha' => now()->toDateString(),
+        'moneda' => 'PEN',
+        'detalles' => [],
+    ]);
+    $route = app('router')->getRoutes()->match($request);
+    if ($route->getActionName() !== CompraController::class.'@store') {
+        fwrite(STDERR, "Unable to resolve the actual purchase order route.\n");
+        exit(7);
+    }
+    $request->setRouteResolver(fn (): Route => $route);
+    $request->attributes->set('empresa_actual', $empresa);
+
+    fwrite(STDOUT, "solicitud_iniciada\n");
+    fflush(STDOUT);
+
+    try {
+        $response = app(VerificarLimitesSaas::class)->handle(
+            $request,
+            function () use ($empresaId, $proveedorId, $solicitanteId, $numero): Response {
+                DB::table('ordenes_compra')->insert([
+                    'empresa_id' => $empresaId,
+                    'tercero_id' => $proveedorId,
+                    'usuario_solicita_id' => $solicitanteId,
+                    'numero' => $numero,
+                    'fecha' => now()->toDateString(),
+                    'moneda' => 'PEN',
+                    'estado' => 'borrador',
+                    'subtotal' => '0',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                return new Response('', 201);
+            },
+        );
+
+        if ($response->getStatusCode() !== 201) {
+            fwrite(STDERR, "A monthly document limit worker returned an unexpected response.\n");
+            exit(8);
+        }
+
+        echo "documento_creado\n";
+    } catch (HttpExceptionInterface $exception) {
+        if ($exception->getStatusCode() !== 409) {
+            fwrite(STDERR, "A monthly document limit worker returned an unexpected HTTP status.\n");
+            exit(9);
+        }
+
+        echo "documento_rechazado\n";
+    } catch (Throwable $exception) {
+        $sql = $exception instanceof QueryException ? $exception->getSql() : 'unavailable';
+        fwrite(STDERR, 'A monthly document limit worker failed ('.get_class($exception).', code '.$exception->getCode().', query '.$sql.").\n");
+        exit(10);
+    }
+
     exit(0);
 }
 
@@ -230,6 +299,71 @@ if ($resultados !== $esperados || $_membresiasActivas !== 2) {
     exit(15);
 }
 
+$proveedor = $empresaA->terceros()->create([
+    'razon_social' => 'Proveedor concurrencia SaaS '.$sufijo,
+    'es_proveedor' => true,
+    'activo' => true,
+]);
+$empresaA->suscripciones()->orderByDesc('id')->firstOrFail()->forceFill([
+    'limites' => ['usuarios' => 2, 'documentos_mensuales' => 1, 'modulos' => ['usuarios', 'compras']],
+])->save();
+
+DB::beginTransaction();
+Empresa::query()->whereKey($empresaA->getKey())->lockForUpdate()->firstOrFail();
+$procesosDocumentos = [];
+foreach ([1, 2] as $numero) {
+    $pipes = [];
+    $proceso = proc_open(
+        [PHP_BINARY, __FILE__, '--worker-documento', (string) $empresaA->getKey(), (string) $proveedor->getKey(), (string) $administrador->getKey(), 'OC-LIMITE-'.$sufijo.'-'.$numero],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        dirname(__DIR__, 2),
+    );
+    if (! is_resource($proceso)) {
+        DB::rollBack();
+        fwrite(STDERR, "Unable to start an independent monthly document limit worker.\n");
+        exit(21);
+    }
+
+    fclose($pipes[0]);
+    $procesosDocumentos[] = [$proceso, $pipes[1], $pipes[2]];
+}
+
+foreach ($procesosDocumentos as [, $salida]) {
+    if (trim((string) fgets($salida)) !== 'solicitud_iniciada') {
+        DB::rollBack();
+        fwrite(STDERR, "A monthly document worker did not reach the concurrent request.\n");
+        exit(22);
+    }
+}
+
+usleep(300_000);
+DB::commit();
+
+$resultadosDocumentos = [];
+foreach ($procesosDocumentos as [$proceso, $salida, $error]) {
+    $stdout = trim((string) stream_get_contents($salida));
+    $stderr = trim((string) stream_get_contents($error));
+    fclose($salida);
+    fclose($error);
+    $codigo = proc_close($proceso);
+    if ($codigo !== 0 || $stderr !== '') {
+        fwrite(STDERR, 'A monthly document worker failed: '.trim($stderr)."\n");
+        exit(23);
+    }
+    $resultadosDocumentos[] = $stdout;
+}
+
+sort($resultadosDocumentos);
+$esperadosDocumentos = ['documento_creado', 'documento_rechazado'];
+sort($esperadosDocumentos);
+$ordenesEmpresaA = DB::table('ordenes_compra')->where('empresa_id', $empresaA->getKey())->count();
+if ($resultadosDocumentos !== $esperadosDocumentos || $ordenesEmpresaA !== 1) {
+    fwrite(STDERR, 'Monthly document outcomes: '.implode(',', $resultadosDocumentos).'; order count: '.$ordenesEmpresaA.".\n");
+    fwrite(STDERR, "The concurrent monthly document capacity invariant failed.\n");
+    exit(24);
+}
+
 $verificador = app(VerificadorLimitesSuscripcionService::class);
 try {
     $verificador->exigirCapacidad($empresaA->fresh(), 'usuarios', 1);
@@ -269,5 +403,6 @@ try {
 
 echo "MariaDB/InnoDB SaaS capacity workers: 2 independent processes and connections\n";
 echo "One membership accepted; the concurrent over-limit request rejected; final active membership count: 2\n";
+echo "One monthly purchase order accepted; the concurrent over-limit request rejected; final monthly document count: 1\n";
 echo "Other-company capacity remained independent; expired subscription blocked writes with HTTP 403\n";
 echo "Dedicated synthetic fixtures were retained for audit; no cleanup was performed.\n";

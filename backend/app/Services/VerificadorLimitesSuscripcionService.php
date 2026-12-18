@@ -136,13 +136,24 @@ class VerificadorLimitesSuscripcionService
         $inicio = $inicioLocal->utc();
         $fin = $finLocal->utc();
 
+        $conexion = DB::connection();
+        $esquema = $conexion->getDriverName() === 'sqlite' ? 'main' : $conexion->getDatabaseName();
+        $tablasExistentes = array_fill_keys(
+            $conexion->getSchemaBuilder()->getTableListing($esquema, schemaQualified: false),
+            true,
+        );
+        $tablasContables = array_values(array_filter(
+            self::TABLAS_DOCUMENTOS_MENSUALES,
+            fn (string $tabla): bool => isset($tablasExistentes[$tabla]),
+        ));
+
         return array_sum(array_map(
             fn (string $tabla): int => DB::table($tabla)
                 ->where('empresa_id', $empresa->getKey())
                 ->where('created_at', '>=', $inicio)
                 ->where('created_at', '<', $fin)
                 ->count(),
-            self::TABLAS_DOCUMENTOS_MENSUALES,
+            $tablasContables,
         ));
     }
 

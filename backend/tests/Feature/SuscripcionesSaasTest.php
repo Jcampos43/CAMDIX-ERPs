@@ -11,6 +11,7 @@ use App\Services\VerificadorLimitesSuscripcionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -218,6 +219,20 @@ class SuscripcionesSaasTest extends TestCase
         $this->expectException(HttpException::class);
 
         app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+    }
+
+    public function test_limite_mensual_tolera_tablas_documentales_ausentes_en_esquema_parcial(): void
+    {
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-18 12:00:00', 'UTC'));
+        $empresa = $this->empresaConOrdenCreadaEn('2026-12-10 12:00:00');
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'limites' => ['documentos_mensuales' => 2],
+        ])->save();
+        Schema::dropIfExists('ordenes_produccion');
+
+        app(VerificadorLimitesSuscripcionService::class)->exigirCapacidad($empresa, 'documentos_mensuales');
+
+        $this->assertSame(1, DB::table('ordenes_compra')->where('empresa_id', $empresa->getKey())->count());
     }
 
     protected function tearDown(): void

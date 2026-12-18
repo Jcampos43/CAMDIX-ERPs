@@ -138,11 +138,11 @@ La consulta JSON requiere `reportes.ver` más lectura de cartera; el CSV requier
 
 ## Exactitud del periodo mensual SaaS en zonas DST — 2026-12-18
 
-El conteo de documentos mensuales calcula los dos límites del mes calendario en la zona horaria de la empresa antes de convertirlos a UTC. Se evita calcular el fin como un mes fijo desde el inicio UTC, que desplaza el intervalo en zonas con horario de verano. Las pruebas cubren ambas transiciones DST de `America/New_York`; no hay cambio de esquema. PHPUnit dirigido aprobó **2/2** y la suite completa **457 pruebas / 5.667 aserciones** con PHP 8.3.37. Pint y `git diff --check` aprobaron.
+El conteo de documentos mensuales calcula los dos límites del mes calendario en la zona horaria de la empresa antes de convertirlos a UTC. Se evita calcular el fin como un mes fijo desde el inicio UTC, que desplaza el intervalo en zonas con horario de verano. Las tablas documentales se enumeran dentro del esquema conectado y las tablas ausentes en un esquema parcial se omiten, sin inspeccionar otras bases del servidor. Pruebas dirigidas **3/3** (transiciones DST y esquema parcial); suite **458 pruebas / 5.668 aserciones** con PHP 8.3.37. Pint y `git diff --check` aprobaron.
 
 ## Concurrencia de límites SaaS verificada — 2026-12-18
 
-El middleware mantiene la validación de capacidad dentro de una transacción que bloquea la fila de empresa antes de permitir la escritura. El ensayo existente, ejecutado con dos procesos/conexiones MariaDB/InnoDB independientes en el esquema sintético `camdix_erp_concurrency_test_20261207_102010`, permitió una membresía y rechazó la competidora con 409; empresa vecina independiente y bloqueo de escritura vencida también pasaron. Los fixtures permanecen y no se ejecutaron migraciones. Esta prueba cubre el límite de membresías; no sustituye pruebas específicas de concurrencia para cada clase de documento.
+El middleware mantiene la validación de capacidad dentro de una transacción que bloquea la fila de empresa antes de permitir la escritura. El ensayo existente se amplió para competir con dos procesos/conexiones MariaDB/InnoDB independientes por una membresía y por un documento mensual en `camdix_erp_concurrency_test_20261207_102010`. En cada caso una operación se aceptó y la excedente recibió 409; también pasaron el aislamiento por empresa y el bloqueo 403 de una suscripción vencida. Fixtures conservados, sin migraciones. Esta prueba cubre membresías y órdenes de compra; otras rutas documentales comparten la compuerta, pero sus específicas carreras aún deben agregarse si cambian el incremento o la operación.
 
 ## Estado vigente — traslados de inventario en tránsito — 2026-12-17
 
