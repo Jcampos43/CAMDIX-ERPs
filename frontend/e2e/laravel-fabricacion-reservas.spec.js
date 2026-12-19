@@ -124,7 +124,23 @@ async function consumirConContencionInnoDb({ request, headers, empresaId, ordenI
   });
 }
 
-test('fabricación real: React reserva y consume materiales con contención InnoDB', async ({ page, request }) => {
+async function mermarConContencionInnoDb({ request, headers, empresaId, ordenId, reservaId }) {
+  const payload = () => ({
+    cantidad: '0.750000',
+    motivo: 'Merma autorizada de prueba concurrente',
+    clave_idempotencia: randomUUID(),
+  });
+
+  return ejecutarConContencionInnoDb({
+    empresaId,
+    crearSolicitudes: () => [
+      request.post(`${apiBase}/fabricacion/ordenes/${ordenId}/reservas/${reservaId}/mermas`, { headers, data: payload(), timeout: 40_000 }),
+      request.post(`${apiBaseAlterna}/fabricacion/ordenes/${ordenId}/reservas/${reservaId}/mermas`, { headers, data: payload(), timeout: 40_000 }),
+    ],
+  });
+}
+
+test('fabricación real: React reserva y consume materiales con contención InnoDB y merma concurrente', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere Laravel y un esquema MariaDB demo local preparado.');
   test.skip(!apiBaseAlterna, 'La prueba de concurrencia requiere un segundo servidor API independiente.');
   test.setTimeout(240_000);
@@ -324,6 +340,23 @@ test('fabricación real: React reserva y consume materiales con contención Inno
   expect(fisicoConcurrido.existencias.data[0].cantidad).toBe('16.000000');
   expect(kardexConcurrido.movimientos.data).toHaveLength(kardexAntes.movimientos.data.length + 2);
   expect(kardexConcurrido.movimientos.data.at(-1).tipo).toBe('consumo_produccion');
+
+  const carreraMerma = await mermarConContencionInnoDb({
+    request,
+    headers,
+    empresaId: empresaActiva.empresa.id,
+    ordenId: ordenUi.id,
+    reservaId: reservasUi.reservas[0].id,
+  });
+  expect(carreraMerma.waiters).toBeGreaterThanOrEqual(2);
+  expect(carreraMerma.respuestas.map((respuesta) => respuesta.status()).sort()).toEqual([201, 409]);
+  const mermaConcurrida = await getJson(`/fabricacion/ordenes/${ordenUi.id}/reservas`);
+  expect(mermaConcurrida.reservas[0]).toMatchObject({ cantidad_consumida: '4.000000', cantidad_mermada: '0.750000', cantidad_activa: '0.312500' });
+  const fisicoMermaConcurrida = await getJson(`/inventario/existencias?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  const kardexMermaConcurrida = await getJson(`/inventario/kardex?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  expect(fisicoMermaConcurrida.existencias.data[0].cantidad).toBe('15.250000');
+  expect(kardexMermaConcurrida.movimientos.data).toHaveLength(kardexAntes.movimientos.data.length + 3);
+  expect(kardexMermaConcurrida.movimientos.data.at(-1).tipo).toBe('merma_produccion');
 
   const ordenesCarrera = [];
   for (const lado of ['A', 'B']) {

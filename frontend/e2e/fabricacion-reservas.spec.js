@@ -21,7 +21,7 @@ const orden = {
   componentes: [componente],
 };
 
-function crearReserva({ cantidad = '5.000000', cantidadConsumida = '0.000000', cantidadLiberada = '0.000000', estado = 'activa', eventos = [] } = {}) {
+function crearReserva({ cantidad = '5.000000', cantidadConsumida = '0.000000', cantidadMermada = '0.000000', cantidadLiberada = '0.000000', estado = 'activa', eventos = [] } = {}) {
   return {
     id: 990,
     orden_produccion_id: orden.id,
@@ -32,8 +32,9 @@ function crearReserva({ cantidad = '5.000000', cantidadConsumida = '0.000000', c
     almacen: { ...almacen },
     cantidad_reservada: cantidad,
     cantidad_consumida: cantidadConsumida,
+    cantidad_mermada: cantidadMermada,
     cantidad_liberada: cantidadLiberada,
-    cantidad_activa: (Number(cantidad) - Number(cantidadConsumida) - Number(cantidadLiberada)).toFixed(6),
+    cantidad_activa: (Number(cantidad) - Number(cantidadConsumida) - Number(cantidadMermada) - Number(cantidadLiberada)).toFixed(6),
     estado,
     eventos,
   };
@@ -163,6 +164,7 @@ test('reservas de fabricación: solo lectura permite consultar, pero no reservar
   await expect(page.locator('.formula-reservation-panel tbody tr').filter({ hasText: 'MAT-BASE' })).toContainText('5.000000');
   await expect(page.getByRole('button', { name: 'Reservar material' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Liberar', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Registrar merma', exact: true })).toHaveCount(0);
 });
 
 test('fabricacion: registra consumo parcial con clave idempotente y refresca saldo activo', async ({ page }) => {
@@ -200,4 +202,42 @@ test('fabricacion: registra consumo parcial con clave idempotente y refresca sal
   expect(consumos[0].clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   expect(consumos[0]).not.toHaveProperty('empresa_id');
   await expect(page.getByRole('button', { name: 'Consumir', exact: true })).toBeVisible();
+});
+
+test('fabricacion: registra merma autorizada con motivo y clave idempotente', async ({ page }) => {
+  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.registrar_mermas'];
+  let reserva = crearReserva();
+  let estadoOrden = 'planificada';
+  const mermas = [];
+  const prepararOrden = async () => {
+    await page.route('**/api/fabricacion/ordenes/77/reservas**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path.endsWith('/reservas') && request.method() === 'GET') return responder(200, { reservas: [reserva] });
+      const registrar = path.match(/\/reservas\/(\d+)\/mermas$/);
+      if (registrar && request.method() === 'POST') {
+        const body = request.postDataJSON();
+        mermas.push(body);
+        estadoOrden = 'en_proceso';
+        reserva = crearReserva({ cantidadMermada: body.cantidad, estado: 'parcial', eventos: [{ tipo: 'mermada', cantidad: body.cantidad, motivo: body.motivo }] });
+        return responder(201, { message: 'Merma de material registrada en el kardex.', repetida: false, merma: { id: 51, cantidad: body.cantidad, motivo: body.motivo } });
+      }
+      return responder(200, {});
+    });
+    await page.route(`**/api/fabricacion/ordenes/${orden.id}`, async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orden: { ...orden, estado: estadoOrden } }) }));
+  };
+
+  await iniciarEmpresa(page, permisos, { prepararOrden });
+  await page.getByRole('button', { name: 'Registrar merma', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Registrar merma autorizada' })).toBeVisible();
+  await page.getByLabel('Cantidad mermada').fill('2.000000');
+  await page.getByLabel('Motivo de la merma').fill('Material danado durante preparacion');
+  await page.getByRole('button', { name: 'Confirmar merma' }).click();
+  await expect(page.locator('.formula-reservation-panel tbody tr').filter({ hasText: 'MAT-BASE' })).toContainText('3.000000');
+  await expect(page.locator('.formula-reservation-panel tbody tr').filter({ hasText: 'MAT-BASE' })).toContainText('2.000000');
+  expect(mermas).toHaveLength(1);
+  expect(mermas[0]).toMatchObject({ cantidad: '2.000000', motivo: 'Material danado durante preparacion' });
+  expect(mermas[0].clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(mermas[0]).not.toHaveProperty('empresa_id');
 });

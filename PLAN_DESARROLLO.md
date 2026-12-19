@@ -2138,3 +2138,13 @@ El cambio de factura consolidada no requiere migración. `facturas_proveedor.ord
 - [ ] Obtener y revisar artefactos CPE SUNAT oficiales vigentes; mantener emision real deshabilitada. Conservar pendientes accesibilidad manual, clasificacion de datos de `camdix_erp` y politicas PAT para produccion.
 - Porcentaje actualizado: ERP **78%**; MVP navegable **98%**. Estima cobertura funcional, no aceptacion manual ni preparacion productiva.
 - Proximo punto exacto: implementar mermas autorizadas de materiales reservados en un flujo separado del consumo, conservar la trazabilidad FEFO/FIFO y luego avanzar la produccion operativa hasta el limite de la politica contable pendiente.
+
+## Fabricacion: merma operativa implementada — 2026-12-19
+
+La captura de merma de materiales reservados ya esta implementada y verificada. Su alcance termina en la salida trazable de materiales y el saldo activo de la reserva. No crea producto terminado, no distribuye costos, no contabiliza WIP ni produce asientos. Revisar PROGRESO.md para los resultados y el alcance exacto de la E2E InnoDB.
+
+Siguiente secuencia tecnica:
+1. Auditar reportes comerciales/financieros y su aislamiento, coherencia con movimientos inmutables, paginacion y exportaciones.
+2. Corregir solo defectos observables con pruebas, sin presentar indicadores operativos como resultados contables.
+3. Mantener como bloque contable para produccion terminada: WIP, costos directos/indirectos, variaciones, capitalizacion y tratamiento contable de mermas.
+4. Continuar con seguridad, rendimiento e integracion frontend en tareas independientes. La emision fiscal sigue deshabilitada hasta verificar artefactos oficiales vigentes.

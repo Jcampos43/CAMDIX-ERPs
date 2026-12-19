@@ -75,9 +75,15 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [cantidadConsumo, setCantidadConsumo] = useState('');
   const [guardandoConsumo, setGuardandoConsumo] = useState(false);
   const [errorFormularioConsumo, setErrorFormularioConsumo] = useState('');
+  const [formularioMerma, setFormularioMerma] = useState(null);
+  const [cantidadMerma, setCantidadMerma] = useState('');
+  const [motivoMerma, setMotivoMerma] = useState('');
+  const [guardandoMerma, setGuardandoMerma] = useState(false);
+  const [errorFormularioMerma, setErrorFormularioMerma] = useState('');
   const claveReserva = useRef(null);
   const claveLiberacion = useRef(null);
   const claveConsumo = useRef(null);
+  const claveMerma = useRef(null);
   const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
@@ -86,6 +92,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const puedeReservar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.crear');
   const puedeLiberarReserva = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.liberar');
   const puedeConsumirReserva = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.consumir');
+  const puedeRegistrarMerma = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.registrar_mermas');
   const puedePlanificarOrdenes = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar');
   const puedeConsultarAlmacenes = permissions.includes('inventario.almacenes.ver');
 
@@ -306,6 +313,39 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     }
   }
 
+  async function registrarMerma(event) {
+    event.preventDefault();
+    setErrorFormularioMerma('');
+    if (!formularioMerma || !cantidadPositiva(cantidadMerma) || !motivoMerma.trim()) {
+      setErrorFormularioMerma('Indica una cantidad positiva y el motivo de la merma.');
+      return;
+    }
+    setGuardandoMerma(true);
+    const datos = {
+      reserva_id: Number(formularioMerma.id),
+      cantidad: cantidadMerma.trim(),
+      motivo: motivoMerma.trim(),
+    };
+    try {
+      const clave = clavePara(claveMerma, datos);
+      const respuesta = await apiRequest(`/fabricacion/ordenes/${detalle.id}/reservas/${formularioMerma.id}/mermas`, {
+        token,
+        method: 'POST',
+        body: { cantidad: datos.cantidad, motivo: datos.motivo, clave_idempotencia: clave },
+      });
+      claveMerma.current = null;
+      setFormularioMerma(null);
+      setCantidadMerma('');
+      setMotivoMerma('');
+      await abrirDetalle(detalle.id);
+      onNotice?.({ type: 'success', text: respuesta.message || 'Merma de material registrada en inventario.' });
+    } catch (fallo) {
+      setErrorFormularioMerma(fallo.message || 'No se pudo registrar la merma. Puedes reintentar sin cambiar los datos para conservar la misma clave.');
+    } finally {
+      setGuardandoMerma(false);
+    }
+  }
+
   async function cancelar(event) {
     event.preventDefault();
     setErrorCancelacion('');
@@ -389,9 +429,9 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       <h3>Historial de reservas</h3>
       {cargandoReservas && reservas.length === 0 ? <p className="formula-loading" role="status" aria-live="polite">Consultando reservas...</p>
         : reservas.length === 0 ? <p className="formula-empty-version">Esta orden todavia no tiene reservas de materiales.</p>
-          : <div className="formula-table-scroll"><table className="formula-table" aria-label={`Reservas de materiales de ${detalle.codigo}`}><thead><tr><th scope="col">Componente</th><th scope="col">Almacen</th><th scope="col">Reservada</th><th scope="col">Consumida</th><th scope="col">Activa</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody>{reservas.map((reserva) => <tr key={reserva.id}>
-            <td data-label="Componente">{reserva.producto_codigo} · {reserva.producto_nombre}</td><td data-label="Almacen">{reserva.almacen?.codigo} · {reserva.almacen?.nombre}</td><td data-label="Reservada">{reserva.cantidad_reservada}</td><td data-label="Consumida">{reserva.cantidad_consumida}</td><td data-label="Activa">{reserva.cantidad_activa}</td><td data-label="Estado"><span className={`formula-status ${reserva.estado === 'activa' || reserva.estado === 'parcial' ? 'is-active' : 'is-inactive'}`}>{reserva.estado}</span></td>
-            <td data-label="Acciones"><div className="formula-inline-actions">{puedeConsumirReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioConsumo(reserva); setCantidadConsumo(reserva.cantidad_activa); setErrorFormularioConsumo(''); }}>Consumir</button>}{puedeLiberarReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioLiberacion(reserva); setCantidadLiberacion(reserva.cantidad_activa); setMotivoLiberacion(''); setErrorFormularioLiberacion(''); }}>Liberar</button>}</div></td>
+          : <div className="formula-table-scroll"><table className="formula-table" aria-label={`Reservas de materiales de ${detalle.codigo}`}><thead><tr><th scope="col">Componente</th><th scope="col">Almacen</th><th scope="col">Reservada</th><th scope="col">Consumida</th><th scope="col">Mermada</th><th scope="col">Activa</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody>{reservas.map((reserva) => <tr key={reserva.id}>
+            <td data-label="Componente">{reserva.producto_codigo} · {reserva.producto_nombre}</td><td data-label="Almacen">{reserva.almacen?.codigo} · {reserva.almacen?.nombre}</td><td data-label="Reservada">{reserva.cantidad_reservada}</td><td data-label="Consumida">{reserva.cantidad_consumida}</td><td data-label="Mermada">{reserva.cantidad_mermada || '0.000000'}</td><td data-label="Activa">{reserva.cantidad_activa}</td><td data-label="Estado"><span className={`formula-status ${reserva.estado === 'activa' || reserva.estado === 'parcial' ? 'is-active' : 'is-inactive'}`}>{reserva.estado}</span></td>
+            <td data-label="Acciones"><div className="formula-inline-actions">{puedeConsumirReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioConsumo(reserva); setCantidadConsumo(reserva.cantidad_activa); setErrorFormularioConsumo(''); }}>Consumir</button>}{puedeRegistrarMerma && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioMerma(reserva); setCantidadMerma(reserva.cantidad_activa); setMotivoMerma(''); setErrorFormularioMerma(''); }}>Registrar merma</button>}{puedeLiberarReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioLiberacion(reserva); setCantidadLiberacion(reserva.cantidad_activa); setMotivoLiberacion(''); setErrorFormularioLiberacion(''); }}>Liberar</button>}</div></td>
           </tr>)}</tbody></table></div>}
       {reservas.some((reserva) => Array.isArray(reserva.eventos) && reserva.eventos.length > 0) && <details className="formula-reservation-events"><summary>Ver trazabilidad de eventos</summary><ul>{reservas.flatMap((reserva) => (reserva.eventos ?? []).map((evento, indice) => <li key={`${reserva.id}-${indice}`}><strong>{reserva.producto_codigo}</strong> · {evento.tipo} {evento.cantidad} · {evento.motivo || 'sin motivo'} · {evento.created_at}</li>))}</ul></details>}
     </section>}    {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardando) setFormulario(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-form-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-form-title">Planificar orden</h2></div><button className="text-button" type="button" onClick={() => setFormulario(null)} disabled={guardando}>Cerrar</button></header>{errorFormulario && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormulario}</p>}<form onSubmit={crear}>
@@ -414,6 +454,12 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       <p><strong>{formularioConsumo.producto_codigo} · {formularioConsumo.producto_nombre}</strong></p><p>Almacen: {formularioConsumo.almacen?.codigo} · {formularioConsumo.almacen?.nombre} · Saldo reservado: {formularioConsumo.cantidad_activa}</p>
       <label>Cantidad consumida<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadConsumo} onChange={(event) => setCantidadConsumo(event.target.value)} required disabled={guardandoConsumo} /></label>
       <p className="formula-help">La API vuelve a validar la reserva, el stock y FEFO/FIFO. El kardex registra el costo promedio vigente; esto no confirma producto terminado ni crea asientos contables.</p><footer><button type="button" className="secondary-button" onClick={() => setFormularioConsumo(null)} disabled={guardandoConsumo}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoConsumo || !cantidadPositiva(cantidadConsumo)}>{guardandoConsumo ? 'Registrando...' : 'Confirmar consumo'}</button></footer>
+    </form></section></div>}
+    {formularioMerma && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoMerma) setFormularioMerma(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="merma-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="merma-material-title">Registrar merma autorizada</h2></div><button type="button" className="text-button" onClick={() => setFormularioMerma(null)} disabled={guardandoMerma}>Cerrar</button></header>{errorFormularioMerma && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioMerma}</p>}<form onSubmit={registrarMerma}>
+      <p><strong>{formularioMerma.producto_codigo} · {formularioMerma.producto_nombre}</strong></p><p>Almacen: {formularioMerma.almacen?.codigo} · {formularioMerma.almacen?.nombre} · Saldo reservado: {formularioMerma.cantidad_activa}</p>
+      <label>Cantidad mermada<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadMerma} onChange={(event) => setCantidadMerma(event.target.value)} required disabled={guardandoMerma} /></label>
+      <label>Motivo de la merma<textarea maxLength={500} value={motivoMerma} onChange={(event) => setMotivoMerma(event.target.value)} required disabled={guardandoMerma} /></label>
+      <p className="formula-help">La autorización se valida en el servidor. La operación reduce stock, registra el kardex y conserva un costo histórico; no genera asientos ni valoriza producto terminado.</p><footer><button type="button" className="secondary-button" onClick={() => setFormularioMerma(null)} disabled={guardandoMerma}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoMerma || !cantidadPositiva(cantidadMerma) || !motivoMerma.trim()}>{guardandoMerma ? 'Registrando...' : 'Confirmar merma'}</button></footer>
     </form></section></div>}
     {formularioLiberacion && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoLiberacion) setFormularioLiberacion(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="liberar-reserva-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="liberar-reserva-title">Liberar reserva</h2></div><button type="button" className="text-button" onClick={() => setFormularioLiberacion(null)} disabled={guardandoLiberacion}>Cerrar</button></header>{errorFormularioLiberacion && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioLiberacion}</p>}<form onSubmit={liberarReserva}>
       <p><strong>{formularioLiberacion.producto_codigo} · {formularioLiberacion.producto_nombre}</strong></p><p>Almacen: {formularioLiberacion.almacen?.codigo} · {formularioLiberacion.almacen?.nombre} · Saldo activo: {formularioLiberacion.cantidad_activa}</p>

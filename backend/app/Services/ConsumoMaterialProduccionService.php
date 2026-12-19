@@ -8,6 +8,7 @@ use App\Models\EmpresaUsuario;
 use App\Models\OrdenProduccion;
 use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
+use App\Support\EstadoReservaMaterialProduccion;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,10 @@ class ConsumoMaterialProduccionService
                 ->where('empresa_id', $bloqueada->getKey())
                 ->where('clave_idempotencia', 'consumo:'.$clave)
                 ->exists(), 409, 'La clave de idempotencia ya se uso en otro evento de reserva.');
+            if (Schema::hasTable('mermas_materiales_produccion')) {
+                abort_if(DB::table('mermas_materiales_produccion')->where('empresa_id', $bloqueada->getKey())
+                    ->where('clave_idempotencia', $clave)->exists(), 409, 'La clave de idempotencia ya se uso para registrar una merma.');
+            }
 
             $orden = OrdenProduccion::query()->where('empresa_id', $bloqueada->getKey())
                 ->whereKey($ordenId)->lockForUpdate()->firstOrFail();
@@ -65,6 +70,7 @@ class ConsumoMaterialProduccionService
                 ->where('orden_produccion_id', $orden->getKey())->whereKey($reservaId)->lockForUpdate()->firstOrFail();
             $restante = $this->cantidad((string) $reserva->cantidad_reservada)
                 ->minus($this->cantidad((string) $reserva->cantidad_consumida))
+                ->minus($this->cantidad((string) ($reserva->cantidad_mermada ?? '0')))
                 ->minus($this->cantidad((string) $reserva->cantidad_liberada));
             abort_unless(in_array($reserva->estado, ['activa', 'parcial'], true) && $restante->isGreaterThan('0'), 409, 'La reserva ya no tiene una cantidad activa.');
             abort_if($cantidad->isGreaterThan($restante), 409, 'El consumo supera la cantidad activa reservada.');
@@ -73,12 +79,15 @@ class ConsumoMaterialProduccionService
             // la disponibilidad libre sin exponer existencias a otra transaccion: la empresa
             // sigue bloqueada y cualquier error revierte ambos cambios.
             $consumida = $this->cantidad((string) $reserva->cantidad_consumida)->plus($cantidad);
-            $restantePosterior = $this->cantidad((string) $reserva->cantidad_reservada)
-                ->minus($consumida)->minus($this->cantidad((string) $reserva->cantidad_liberada));
             DB::table('reservas_materiales_produccion')->where('empresa_id', $bloqueada->getKey())
                 ->where('id', $reserva->getKey())->update([
                     'cantidad_consumida' => (string) $consumida,
-                    'estado' => $restantePosterior->isGreaterThan('0') ? 'parcial' : 'consumida',
+                    'estado' => EstadoReservaMaterialProduccion::calcular(
+                        (string) $reserva->cantidad_reservada,
+                        (string) $consumida,
+                        (string) ($reserva->cantidad_mermada ?? '0'),
+                        (string) $reserva->cantidad_liberada,
+                    ),
                     'updated_at' => now(),
                 ]);
 

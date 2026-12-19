@@ -444,6 +444,117 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ]);
     }
 
+    public function test_merma_autorizada_reduce_reserva_existencia_y_kardex_de_forma_idempotente(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000024');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-MERMA', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-MERMA', 'nombre' => 'Almacen de produccion', 'activo' => true]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '12.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-MERMA', '10.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '6.000000', 'clave_idempotencia' => 'op-merma-res-001',
+        ])->assertCreated()->json('reserva.id');
+        $datos = ['cantidad' => '2.000000', 'motivo' => 'Material danado durante preparacion', 'clave_idempotencia' => 'op-merma-001'];
+
+        $id = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas", $datos)
+            ->assertCreated()->assertJsonPath('repetida', false)->assertJsonPath('merma.tipo_movimiento', 'merma_produccion')
+            ->assertJsonPath('merma.cantidad', '2.000000')->json('merma.id');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas", $datos)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('merma.id', $id);
+
+        $this->assertDatabaseCount('mermas_materiales_produccion', 1);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 2);
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_consumida' => '0.000000', 'cantidad_mermada' => '2.000000',
+            'cantidad_liberada' => '0.000000', 'estado' => 'parcial',
+        ]);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '10.000000',
+        ]);
+        $this->assertDatabaseHas('movimientos_inventario', [
+            'empresa_id' => $empresa->id, 'producto_id' => $materiaPrima->id,
+            'tipo' => 'merma_produccion', 'cantidad' => '2.000000',
+        ]);
+        $this->assertDatabaseHas('reservas_materiales_produccion_eventos', [
+            'empresa_id' => $empresa->id, 'reserva_material_id' => $reservaId,
+            'tipo' => 'mermada', 'cantidad' => '2.000000', 'motivo' => $datos['motivo'],
+        ]);
+    }
+
+    public function test_merma_mayor_al_saldo_activo_se_rechaza_y_falla_el_kardex_sin_perder_la_reserva(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000025');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-MERMA-ROLLBACK', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-MERMA-ROLLBACK', 'nombre' => 'Almacen', 'activo' => true]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '5.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-MERMA-ROLLBACK', '4.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000', 'clave_idempotencia' => 'op-merma-res-rollback',
+        ])->assertCreated()->json('reserva.id');
+        $url = "/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas";
+
+        $this->solicitudConToken($token)->postJson($url, [
+            'cantidad' => '4.000000', 'motivo' => 'Exceso', 'clave_idempotencia' => 'op-merma-exceso',
+        ])->assertStatus(409);
+        $this->assertDatabaseCount('mermas_materiales_produccion', 0);
+
+        DB::statement("CREATE TRIGGER forzar_fallo_movimiento_merma BEFORE INSERT ON movimientos_inventario BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END");
+        $this->solicitudConToken($token)->postJson($url, [
+            'cantidad' => '2.000000', 'motivo' => 'Daño en la preparacion', 'clave_idempotencia' => 'op-merma-fallo',
+        ])->assertServerError();
+
+        $this->assertDatabaseCount('mermas_materiales_produccion', 0);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 1);
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_mermada' => '0.000000', 'estado' => 'activa',
+        ]);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '5.000000',
+        ]);
+    }
+
+    public function test_usuario_sin_permiso_no_puede_registrar_merma_y_empresa_id_es_rechazado(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador('94811000026');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $tokenAdmin, 'FORM-MERMA-PERMISO', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-MERMA-PERMISO', 'nombre' => 'Almacen', 'activo' => true]);
+        $this->registrarSaldo($tokenAdmin, $materiaPrima->id, $almacen->id, '5.000000');
+        $ordenId = $this->crearOrden($tokenAdmin, $formula, $version, 'OP-MERMA-PERMISO', '4.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($tokenAdmin)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000', 'clave_idempotencia' => 'op-merma-res-permiso',
+        ])->assertCreated()->json('reserva.id');
+
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'consulta', 'activo' => true]);
+        $token = $this->crearToken($usuario, $empresa, 'sin-permiso-merma');
+        $url = "/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas";
+
+        $this->solicitudConToken($token)->postJson($url, [
+            'cantidad' => '1.000000', 'motivo' => 'No autorizado', 'clave_idempotencia' => 'op-merma-no-autorizada',
+        ])->assertForbidden();
+        $this->solicitudConToken($tokenAdmin)->postJson($url, [
+            'empresa_id' => $empresa->id, 'cantidad' => '1.000000', 'motivo' => 'Campo no permitido',
+            'clave_idempotencia' => 'op-merma-empresa-id',
+        ])->assertUnprocessable();
+        $this->assertDatabaseCount('mermas_materiales_produccion', 0);
+    }
+
     public function test_reserva_insuficiente_no_crea_registros_y_fallo_del_evento_revierte_la_liberacion(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador('94811000012');

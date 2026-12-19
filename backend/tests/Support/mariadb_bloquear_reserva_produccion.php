@@ -28,7 +28,7 @@ $database = DB::connection()->getDatabaseName();
 $version = (string) DB::selectOne('SELECT VERSION() AS version')->version;
 $tablasRequeridas = [
     'empresas', 'empresa_usuario', 'ordenes_produccion', 'orden_produccion_componentes',
-    'reservas_materiales_produccion', 'reservas_materiales_produccion_eventos', 'consumos_materiales_produccion',
+    'reservas_materiales_produccion', 'reservas_materiales_produccion_eventos', 'consumos_materiales_produccion', 'mermas_materiales_produccion',
     'existencias_almacen', 'movimientos_inventario',
 ];
 $tablasInnoDb = DB::table('information_schema.TABLES')
@@ -42,6 +42,8 @@ $migracionesRequeridas = [
     '2026_12_18_120000_create_reservas_materiales_produccion_tables',
     '2026_12_19_100000_add_consumo_a_reservas_materiales_produccion',
     '2026_12_19_101000_grant_fabricacion_consumo_permission',
+    '2026_12_19_110000_add_merma_a_reservas_materiales_produccion',
+    '2026_12_19_111000_grant_fabricacion_mermas_permission',
 ];
 $migracionesAplicadas = DB::table('migrations')->whereIn('migration', $migracionesRequeridas)->count();
 

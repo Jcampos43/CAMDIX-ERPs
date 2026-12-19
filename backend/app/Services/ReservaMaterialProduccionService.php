@@ -8,6 +8,7 @@ use App\Models\OrdenProduccion;
 use App\Models\OrdenProduccionComponente;
 use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
+use App\Support\EstadoReservaMaterialProduccion;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\DB;
@@ -126,8 +127,7 @@ class ReservaMaterialProduccionService
             }
             abort_if(! $disponible->isGreaterThan('0') || $cantidad->isGreaterThan($disponible), 409, 'No hay existencias disponibles suficientes despues de considerar las reservas activas.');
 
-            $reserva = new ReservaMaterialProduccion;
-            $reserva->forceFill([
+            $atributosReserva = [
                 'empresa_id' => $bloqueada->getKey(),
                 'orden_produccion_id' => $orden->getKey(),
                 'componente_id' => $componente->getKey(),
@@ -140,7 +140,13 @@ class ReservaMaterialProduccionService
                 'estado' => 'activa',
                 'clave_idempotencia' => $clave,
                 'hash_solicitud' => $hash,
-            ])->save();
+            ];
+            if (Schema::hasColumn('reservas_materiales_produccion', 'cantidad_mermada')) {
+                $atributosReserva['cantidad_mermada'] = '0.000000';
+            }
+
+            $reserva = new ReservaMaterialProduccion;
+            $reserva->forceFill($atributosReserva)->save();
 
             $this->registrarEvento($bloqueada, $usuario, $reserva, 'creada', $cantidad, $clave, $hash, null);
 
@@ -215,13 +221,19 @@ class ReservaMaterialProduccionService
             abort_if($cantidad->isGreaterThan($restante), 409, 'La cantidad liberada supera el saldo activo de la reserva.');
 
             $liberada = $this->cantidad((string) $reserva->cantidad_liberada)->plus($cantidad);
-            $saldoPosterior = $this->cantidad((string) $reserva->cantidad_reservada)->minus($liberada);
+            $consumida = $this->cantidad((string) $reserva->cantidad_consumida);
+            $mermada = $this->cantidad((string) ($reserva->cantidad_mermada ?? '0'));
             DB::table('reservas_materiales_produccion')
                 ->where('empresa_id', $bloqueada->getKey())
                 ->where('id', $reserva->getKey())
                 ->update([
                     'cantidad_liberada' => (string) $liberada,
-                    'estado' => $saldoPosterior->isGreaterThan('0') ? 'parcial' : 'liberada',
+                    'estado' => EstadoReservaMaterialProduccion::calcular(
+                        (string) $reserva->cantidad_reservada,
+                        (string) $consumida,
+                        (string) $mermada,
+                        (string) $liberada,
+                    ),
                     'updated_at' => now(),
                 ]);
             $reserva->refresh();
@@ -283,6 +295,7 @@ class ReservaMaterialProduccionService
     {
         return $this->cantidad((string) $reserva->cantidad_reservada)
             ->minus($this->cantidad((string) ($reserva->cantidad_consumida ?? '0')))
+            ->minus($this->cantidad((string) ($reserva->cantidad_mermada ?? '0')))
             ->minus($this->cantidad((string) $reserva->cantidad_liberada));
     }
 

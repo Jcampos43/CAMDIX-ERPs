@@ -296,6 +296,8 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
         ->whereNumber(['orden', 'reserva']);
     Route::post('/fabricacion/ordenes/{orden}/reservas/{reserva}/consumir', [OrdenProduccionController::class, 'consumirMaterial'])
         ->whereNumber(['orden', 'reserva']);
+    Route::post('/fabricacion/ordenes/{orden}/reservas/{reserva}/mermas', [OrdenProduccionController::class, 'registrarMermaMaterial'])
+        ->whereNumber(['orden', 'reserva']);
     Route::post('/fabricacion/ordenes/{orden}/cancelar', [OrdenProduccionController::class, 'cancelar'])->whereNumber('orden');
 
     Route::get('/compras', [CompraController::class, 'index']);

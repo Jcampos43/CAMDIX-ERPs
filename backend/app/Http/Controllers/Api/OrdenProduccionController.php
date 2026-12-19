@@ -12,6 +12,7 @@ use App\Models\OrdenProduccionComponente;
 use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
 use App\Services\ConsumoMaterialProduccionService;
+use App\Services\MermaMaterialProduccionService;
 use App\Services\ReservaMaterialProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -332,6 +333,44 @@ class OrdenProduccionController extends Controller
         ], $resultado['repetida'] ? 200 : 201);
     }
 
+    public function registrarMermaMaterial(Request $request, string $orden, string $reserva, MermaMaterialProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.registrar_mermas');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'motivo' => ['required', 'string', 'max:500'],
+            'clave_idempotencia' => ['required', 'string', 'min:1', 'max:90'],
+        ]);
+        $datos['motivo'] = trim($datos['motivo']);
+        if ($datos['motivo'] === '') {
+            throw ValidationException::withMessages(['motivo' => 'Indica el motivo de la merma.']);
+        }
+
+        $resultado = $servicio->registrar($empresa, $actor, (int) $orden, (int) $reserva, $datos);
+        $merma = $resultado['merma'];
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La merma ya habia sido registrada.' : 'Merma de material registrada en el kardex.',
+            'repetida' => $resultado['repetida'],
+            'merma' => [
+                'id' => (int) $merma->getKey(),
+                'orden_produccion_id' => (int) $merma->orden_produccion_id,
+                'reserva_material_id' => (int) $merma->reserva_material_id,
+                'movimiento_id' => (int) $merma->movimiento_id,
+                'cantidad' => (string) $merma->cantidad,
+                'motivo' => $merma->motivo,
+                'costo_unitario_snapshot' => (string) $merma->costo_unitario_snapshot,
+                'costo_total_snapshot' => (string) $merma->costo_total_snapshot,
+                'tipo_movimiento' => $merma->movimiento?->tipo,
+                'created_at' => $merma->created_at,
+            ],
+        ], $resultado['repetida'] ? 200 : 201);
+    }
+
     public function cancelar(Request $request, string $orden): JsonResponse
     {
         $this->authorize('fabricacion.ordenes.cancelar');
@@ -474,8 +513,10 @@ class OrdenProduccionController extends Controller
             'cantidad_reservada' => (string) $reserva->cantidad_reservada,
             'cantidad_liberada' => (string) $reserva->cantidad_liberada,
             'cantidad_consumida' => (string) $reserva->cantidad_consumida,
+            'cantidad_mermada' => (string) ($reserva->cantidad_mermada ?? '0.000000'),
             'cantidad_activa' => (string) BigDecimal::of((string) $reserva->cantidad_reservada)
                 ->minus((string) $reserva->cantidad_consumida)
+                ->minus((string) ($reserva->cantidad_mermada ?? '0'))
                 ->minus((string) $reserva->cantidad_liberada)->toScale(6, RoundingMode::Unnecessary),
             'estado' => $reserva->estado,
             'eventos' => $reserva->relationLoaded('eventos') ? $reserva->eventos->map(fn (object $evento): array => [
