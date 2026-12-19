@@ -164,13 +164,12 @@ class ReservaInventarioService
     public function validarSalida(Empresa $empresa, User $usuario, int $operacionId, int $almacenId, int $productoId, BigDecimal $cantidad, BigDecimal $fisico, ?array $pedido = null): void
     {
         $empresaId = (int) $empresa->getKey();
+        $total = $this->sumarReservas($empresaId, $almacenId, $productoId);
         $reservas = DB::table('inventario_reservas')->where('empresa_id', $empresaId)->where('almacen_id', $almacenId)
             ->where('producto_id', $productoId)->whereIn('estado', self::ESTADOS_ACTIVOS)->orderBy('id')->lockForUpdate()->get();
-        $total = BigDecimal::zero();
         $propias = [];
         foreach ($reservas as $reserva) {
             $restante = $this->restante($reserva);
-            $total = $total->plus($restante);
             if ($pedido !== null && (int) $reserva->pedido_venta_id === $pedido['pedido_venta_id'] && (int) $reserva->pedido_venta_detalle_id === $pedido['detalle_id']) {
                 $propias[] = [$reserva, $restante];
             }
@@ -384,7 +383,8 @@ class ReservaInventarioService
 
     public function sumarReservas(int $empresaId, ?int $almacenId, ?int $productoId, ?int $detalleId = null): BigDecimal
     {
-        $query = DB::table('inventario_reservas')->where('empresa_id', $empresaId)->whereIn('estado', self::ESTADOS_ACTIVOS);
+        $query = DB::table('inventario_reservas')->where('empresa_id', $empresaId)->whereIn('estado', self::ESTADOS_ACTIVOS)
+            ->orderBy('id')->lockForUpdate();
         if ($almacenId !== null) {
             $query->where('almacen_id', $almacenId);
         }
@@ -397,6 +397,20 @@ class ReservaInventarioService
         $sum = BigDecimal::zero();
         foreach ($query->orderBy('id')->get() as $row) {
             $sum = $sum->plus($this->restante($row));
+        }
+
+        if ($detalleId === null && Schema::hasTable('reservas_materiales_produccion')) {
+            $produccion = DB::table('reservas_materiales_produccion')
+                ->where('empresa_id', $empresaId)
+                ->whereIn('estado', ['activa', 'parcial'])
+                ->when($almacenId !== null, fn ($consulta) => $consulta->where('almacen_id', $almacenId))
+                ->when($productoId !== null, fn ($consulta) => $consulta->where('producto_id', $productoId))
+                ->lockForUpdate()
+                ->get();
+            foreach ($produccion as $reserva) {
+                $sum = $sum->plus($this->cantidad((string) $reserva->cantidad_reservada)
+                    ->minus($this->cantidad((string) $reserva->cantidad_liberada)));
+            }
         }
 
         return $sum;

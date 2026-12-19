@@ -11,6 +11,76 @@
   min-width: 0;
 }
 
+.formula-reservation-panel {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.formula-reservation-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.formula-reservation-heading h2,
+.formula-reservation-component h3 {
+  margin: 0.2rem 0;
+}
+
+.formula-reservation-components {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.formula-reservation-component {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 0.65rem;
+}
+
+.formula-reservation-component p {
+  margin: 0.4rem 0 0;
+  color: var(--text-muted, #64748b);
+  font-size: 0.86rem;
+}
+
+.formula-reservation-events {
+  padding-top: 0.4rem;
+  border-top: 1px solid var(--border, #dbe3ec);
+}
+
+.formula-reservation-events summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.formula-reservation-events ul {
+  display: grid;
+  gap: 0.35rem;
+  padding-left: 1.25rem;
+  color: var(--text-muted, #64748b);
+  font-size: 0.82rem;
+}
+
+.formula-permission-note {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #e2cf8b;
+  border-radius: 0.6rem;
+  background: #fff9e7;
+  color: #624b0a;
+  font-size: 0.85rem;
+}
+
+.reservation-warehouse-selector {
+  margin: 0.5rem 0 0.85rem;
+}
+
 .formula-page-header,
 .formula-detail-heading,
 .formula-component-title,
@@ -405,7 +475,9 @@
 
 @media (max-width: 650px) {
   .formula-page-header,
-  .formula-component-title {
+  .formula-component-title,
+  .formula-reservation-component,
+  .formula-reservation-heading {
     flex-direction: column;
     align-items: stretch;
   }

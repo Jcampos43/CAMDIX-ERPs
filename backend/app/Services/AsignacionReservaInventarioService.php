@@ -14,6 +14,7 @@ use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 /** Selección física bloqueada para reservas y despachos de productos trazables. */
@@ -499,7 +500,80 @@ class AsignacionReservaInventarioService
         }
         abort_unless($reservado->isEqualTo($asignado), 409, 'Existen reservas sin identidades físicas asignadas para este producto. Libérelas y vuelva a reservar antes de continuar.');
 
-        return ['lotes' => $lotes, 'series_ids' => array_values(array_unique($series)), 'cantidad' => $asignado];
+        $produccionPendiente = BigDecimal::zero()->toScale(6);
+        if (Schema::hasTable('reservas_materiales_produccion')) {
+            $reservasProduccion = DB::table('reservas_materiales_produccion')
+                ->where('empresa_id', $empresa->getKey())
+                ->where('almacen_id', $almacen->getKey())
+                ->where('producto_id', $producto->getKey())
+                ->whereIn('estado', ['activa', 'parcial'])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            foreach ($reservasProduccion as $reserva) {
+                $produccionPendiente = $produccionPendiente->plus(
+                    $this->cantidad((string) $reserva->cantidad_reservada)
+                        ->minus($this->cantidad((string) $reserva->cantidad_liberada)),
+                );
+            }
+        }
+
+        if ($produccionPendiente->isGreaterThan('0')) {
+            if ($producto->controla_lotes) {
+                $pendiente = $produccionPendiente;
+                foreach ($this->lotesFisicosDisponibles($empresa, $producto, $almacen) as $loteFisico) {
+                    if (! $pendiente->isGreaterThan('0')) {
+                        break;
+                    }
+                    $loteId = (int) $loteFisico->lote_id;
+                    $saldoLote = $this->cantidad((string) $loteFisico->cantidad)
+                        ->minus($lotes[$loteId] ?? BigDecimal::zero());
+                    if (! $saldoLote->isGreaterThan('0')) {
+                        continue;
+                    }
+
+                    if ($producto->controla_series) {
+                        $seriesDisponibles = $this->seriesDisponibles($empresa, $producto, $almacen, $loteId, $series);
+                        $capacidad = BigDecimal::of((string) min(
+                            $seriesDisponibles->count(),
+                            max(0, $saldoLote->toScale(0, RoundingMode::Down)->toInt()),
+                        ));
+                        $tomar = $capacidad->isLessThan($pendiente) ? $capacidad : $pendiente;
+                        $tomar = $tomar->toScale(0, RoundingMode::Down);
+                        if ($tomar->isGreaterThan('0')) {
+                            foreach ($seriesDisponibles->take($tomar->toInt()) as $serie) {
+                                $series[] = (int) $serie->getKey();
+                            }
+                        }
+                    } else {
+                        $tomar = $saldoLote->isLessThan($pendiente) ? $saldoLote : $pendiente;
+                    }
+
+                    if (! $tomar->isGreaterThan('0')) {
+                        continue;
+                    }
+                    $lotes[$loteId] = ($lotes[$loteId] ?? BigDecimal::zero())->plus($tomar);
+                    $pendiente = $pendiente->minus($tomar);
+                }
+                abort_if($pendiente->isGreaterThan('0'), 409, 'Las reservas de produccion exceden el saldo de lotes fisicos disponibles.');
+            } elseif ($producto->controla_series) {
+                $cantidadEntera = $produccionPendiente->toScale(0, RoundingMode::Down);
+                abort_unless($cantidadEntera->isEqualTo($produccionPendiente), 409, 'La reserva de un producto serializado tiene una fraccion de unidad.');
+                $seriesDisponibles = $this->seriesDisponibles($empresa, $producto, $almacen, null, $series);
+                abort_if($seriesDisponibles->count() < $cantidadEntera->toInt(), 409, 'Las reservas de produccion exceden las series fisicas disponibles.');
+                foreach ($seriesDisponibles->take($cantidadEntera->toInt()) as $serie) {
+                    $series[] = (int) $serie->getKey();
+                }
+            } else {
+                abort(409, 'La reserva trazable de produccion no coincide con la configuracion de lotes o series del producto.');
+            }
+        }
+
+        return [
+            'lotes' => $lotes,
+            'series_ids' => array_values(array_unique($series)),
+            'cantidad' => $asignado->plus($produccionPendiente),
+        ];
     }
 
     /** @return list<object> */

@@ -76,7 +76,7 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   await expect(page.getByRole('cell', { name: /Requerido estimado 2\.100000/ })).toBeVisible();
   expect(state.payload).toEqual({ codigo: 'OP-001', formula_produccion_id: 710, version_id: 2101, cantidad_objetivo: '25.000000', fecha_programada: '2026-12-19' });
   expect(state.payload).not.toHaveProperty('empresa_id');
-  await expect(page.getByText(/no reserva ni mueve existencias/i)).toBeVisible();
+  await expect(page.getByText(/La planificacion no reserva materiales automaticamente/i)).toBeVisible();
 
   await page.getByRole('button', { name: 'Cancelar orden' }).click();
   const cancelDialog = page.getByRole('dialog', { name: 'Cancelar OP-001' });

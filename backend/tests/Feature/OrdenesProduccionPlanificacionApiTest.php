@@ -10,8 +10,12 @@ use App\Models\Producto;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -293,6 +297,270 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         $this->solicitudConToken($token)->getJson('/api/fabricacion/ordenes')->assertOk()->assertJsonCount(1, 'ordenes.data');
     }
 
+    public function test_reservas_de_material_reducen_disponible_sin_mover_existencias_y_admiten_liberacion_idempotente(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000011');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-RES-MAT', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create([
+            'codigo' => 'ALM-RES-MAT', 'nombre' => 'Almacen de produccion', 'activo' => true,
+        ]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '12.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RES-MAT', '10.000000');
+        $orden = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId);
+        $componenteId = $orden->componentes()->firstOrFail()->getKey();
+        $payload = [
+            'componente_id' => $componenteId,
+            'almacen_id' => $almacen->id,
+            'cantidad' => '6.000000',
+            'clave_idempotencia' => 'op-reserva-001',
+        ];
+        $movimientosAntes = $empresa->movimientosInventario()->count();
+
+        $primera = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", $payload)
+            ->assertCreated()->assertJsonPath('repetida', false)->json('reserva.id');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", $payload)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('reserva.id', $primera);
+        $this->solicitudConToken($token)->getJson("/api/fabricacion/ordenes/{$ordenId}/reservas")
+            ->assertOk()->assertJsonCount(1, 'reservas')->assertJsonPath('reservas.0.cantidad_activa', '6.000000');
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '12.000000',
+        ]);
+        $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 1);
+
+        $cliente = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC', 'numero_documento' => 'CLI-RES-MAT',
+            'razon_social' => 'Cliente prueba', 'es_cliente' => true, 'activo' => true,
+        ]);
+        $pedido = $this->solicitudConToken($token)->postJson('/api/ventas', [
+            'tercero_id' => $cliente->id,
+            'fecha' => now()->toDateString(),
+            'detalles' => [['producto_id' => $materiaPrima->id, 'cantidad' => '10.000000']],
+        ])->assertCreated();
+        $pedidoId = $pedido->json('pedido.id');
+        $detalleId = $pedido->json('pedido.detalles.0.id');
+        $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/aprobar")->assertOk();
+        $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/detalles/{$detalleId}/reservas", [
+            'almacen_id' => $almacen->id, 'cantidad' => '7.000000', 'clave_idempotencia' => 'venta-tras-op-001',
+        ])->assertStatus(409);
+
+        $liberar = [
+            'cantidad' => '2.000000', 'motivo' => 'Ajuste de planificacion',
+            'clave_idempotencia' => 'op-liberacion-001',
+        ];
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$primera}/liberar", $liberar)
+            ->assertOk()->assertJsonPath('repetida', false)->assertJsonPath('reserva.cantidad_activa', '4.000000');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$primera}/liberar", $liberar)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('reserva.cantidad_activa', '4.000000');
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 2);
+
+        $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/detalles/{$detalleId}/reservas", [
+            'almacen_id' => $almacen->id, 'cantidad' => '9.000000', 'clave_idempotencia' => 'venta-tras-liberacion-001',
+        ])->assertStatus(409);
+        $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/detalles/{$detalleId}/reservas", [
+            'almacen_id' => $almacen->id, 'cantidad' => '8.000000', 'clave_idempotencia' => 'venta-tras-liberacion-002',
+        ])->assertCreated();
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '12.000000',
+        ]);
+        $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
+    }
+
+    public function test_reserva_insuficiente_no_crea_registros_y_fallo_del_evento_revierte_la_liberacion(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000012');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-RES-ROLLBACK', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create([
+            'codigo' => 'ALM-RES-ROLLBACK', 'nombre' => 'Almacen de produccion', 'activo' => true,
+        ]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '5.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RES-ROLLBACK', '4.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '6.000000', 'clave_idempotencia' => 'op-insuficiente-001',
+        ])->assertStatus(409);
+        $this->assertDatabaseCount('reservas_materiales_produccion', 0);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 0);
+
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000', 'clave_idempotencia' => 'op-reserva-rollback-001',
+        ])->assertCreated()->json('reserva.id');
+        DB::statement("CREATE TRIGGER forzar_fallo_evento_reserva BEFORE INSERT ON reservas_materiales_produccion_eventos BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END");
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/liberar", [
+            'cantidad' => '1.000000', 'motivo' => 'Prueba de rollback',
+            'clave_idempotencia' => 'op-liberacion-rollback-001',
+        ])->assertServerError();
+
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_reservada' => '3.000000', 'cantidad_liberada' => '0.000000', 'estado' => 'activa',
+        ]);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 1);
+    }
+
+    public function test_reserva_virtual_de_produccion_respeta_fefo_ante_reservas_de_venta(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000016');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-RES-FEFO', 'Producto final', 'Material con vencimiento', '1.000000', '1.000000', '0.0000',
+        );
+        $materiaPrima->forceFill(['controla_lotes' => true, 'controla_vencimientos' => true])->save();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-RES-FEFO', 'nombre' => 'FEFO', 'activo' => true]);
+        $this->registrarSaldoConLotes($token, $materiaPrima->id, $almacen->id, '10.000000', [
+            ['codigo_lote' => 'LOTE-TARDIO', 'cantidad' => '6.000000', 'fecha_vencimiento' => '2099-02-01'],
+            ['codigo_lote' => 'LOTE-TEMPRANO', 'cantidad' => '4.000000', 'fecha_vencimiento' => '2099-01-01'],
+        ]);
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RES-FEFO', '3.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000', 'clave_idempotencia' => 'op-reserva-fefo-001',
+        ])->assertCreated();
+
+        $cliente = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC', 'numero_documento' => 'CLI-RES-FEFO',
+            'razon_social' => 'Cliente FEFO', 'es_cliente' => true, 'activo' => true,
+        ]);
+        $pedido = $this->solicitudConToken($token)->postJson('/api/ventas', [
+            'tercero_id' => $cliente->id,
+            'fecha' => now()->toDateString(),
+            'detalles' => [['producto_id' => $materiaPrima->id, 'cantidad' => '5.000000']],
+        ])->assertCreated();
+        $pedidoId = $pedido->json('pedido.id');
+        $detalleId = $pedido->json('pedido.detalles.0.id');
+        $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/aprobar")->assertOk();
+        $ventaReservaId = $this->solicitudConToken($token)->postJson("/api/ventas/{$pedidoId}/detalles/{$detalleId}/reservas", [
+            'almacen_id' => $almacen->id, 'cantidad' => '5.000000', 'clave_idempotencia' => 'venta-reserva-fefo-001',
+        ])->assertCreated()->json('reserva.id');
+
+        $asignaciones = DB::table('inventario_reserva_asignaciones as a')
+            ->join('inventario_lotes as l', function ($join): void {
+                $join->on('l.empresa_id', '=', 'a.empresa_id')->on('l.id', '=', 'a.lote_id');
+            })
+            ->where('a.empresa_id', $empresa->id)
+            ->where('a.reserva_id', $ventaReservaId)
+            ->orderBy('l.codigo_lote')
+            ->get(['l.codigo_lote', 'a.cantidad_reservada']);
+        $this->assertSame([
+            'LOTE-TARDIO' => '4.000000',
+            'LOTE-TEMPRANO' => '1.000000',
+        ], $asignaciones->mapWithKeys(fn (object $fila): array => [
+            $fila->codigo_lote => (string) BigDecimal::of((string) $fila->cantidad_reservada)->toScale(6, RoundingMode::Unnecessary),
+        ])->all());
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '10.000000',
+        ]);
+    }
+
+    public function test_clave_foranea_compuesta_impide_vincular_componente_de_otra_orden_de_la_misma_empresa(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000017');
+        [$formulaA, $versionA] = $this->crearFormulaPublicada($empresa, $token, 'FORM-FK-A');
+        [$formulaB, $versionB, , $productoB] = $this->crearFormulaPublicada($empresa, $token, 'FORM-FK-B');
+        $ordenA = $this->crearOrden($token, $formulaA, $versionA, 'OP-FK-A', '2.000000');
+        $ordenB = $this->crearOrden($token, $formulaB, $versionB, 'OP-FK-B', '2.000000');
+        $componenteB = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenB)->componentes()->firstOrFail();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-FK', 'nombre' => 'Almacen FK', 'activo' => true]);
+
+        try {
+            DB::table('reservas_materiales_produccion')->insert([
+                'empresa_id' => $empresa->id,
+                'orden_produccion_id' => $ordenA,
+                'componente_id' => $componenteB->id,
+                'producto_id' => $productoB->id,
+                'almacen_id' => $almacen->id,
+                'usuario_id' => $usuario->id,
+                'cantidad_reservada' => '1.000000',
+                'cantidad_liberada' => '0.000000',
+                'estado' => 'activa',
+                'clave_idempotencia' => 'fk-orden-componente-invalida',
+                'hash_solicitud' => str_repeat('a', 64),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } catch (QueryException) {
+            // La FK compuesta debe rechazar la combinación de la orden A con el componente B.
+        }
+
+        $this->assertDatabaseCount('reservas_materiales_produccion', 0);
+    }
+
+    public function test_reservas_de_produccion_estan_aisladas_por_empresa_y_bloquean_cancelacion_hasta_liberarse(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000013');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000014');
+        [$formulaA, $versionA, , $materiaPrimaA] = $this->crearFormulaPublicada(
+            $empresaA, $tokenA, 'FORM-RES-A', 'Producto final A', 'Material A', '1.000000', '1.000000', '0.0000',
+        );
+        [$formulaB, $versionB] = $this->crearFormulaPublicada(
+            $empresaB, $tokenB, 'FORM-RES-B', 'Producto final B', 'Material B', '1.000000', '1.000000', '0.0000',
+        );
+        $almacenA = $empresaA->almacenes()->create(['codigo' => 'ALM-RES-A', 'nombre' => 'A', 'activo' => true]);
+        $this->registrarSaldo($tokenA, $materiaPrimaA->id, $almacenA->id, '10.000000');
+        $ordenA = $this->crearOrden($tokenA, $formulaA, $versionA, 'OP-RES-A', '5.000000');
+        $ordenB = $this->crearOrden($tokenB, $formulaB, $versionB, 'OP-RES-B', '5.000000');
+        $componenteA = OrdenProduccion::query()->where('empresa_id', $empresaA->id)->findOrFail($ordenA)->componentes()->firstOrFail();
+        $reservaId = $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/reservas", [
+            'componente_id' => $componenteA->id, 'almacen_id' => $almacenA->id,
+            'cantidad' => '2.000000', 'clave_idempotencia' => 'op-aislamiento-001',
+        ])->assertCreated()->json('reserva.id');
+
+        $this->solicitudConToken($tokenB)->getJson("/api/fabricacion/ordenes/{$ordenA}/reservas")->assertNotFound();
+        $this->solicitudConToken($tokenB)->postJson("/api/fabricacion/ordenes/{$ordenA}/reservas", [
+            'componente_id' => $componenteA->id, 'almacen_id' => $almacenA->id,
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-cruzada-001',
+        ])->assertNotFound();
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenB}/reservas", [
+            'componente_id' => $componenteA->id, 'almacen_id' => $almacenA->id,
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-orden-ajena-001',
+        ])->assertNotFound();
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/reservas", [
+            'componente_id' => $componenteA->id, 'almacen_id' => $almacenA->id,
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-empresa-body-001', 'empresa_id' => $empresaB->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/cancelar", [
+            'motivo' => 'Reserva aun activa',
+        ])->assertStatus(409);
+        $this->assertSame(OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::query()->where('empresa_id', $empresaA->id)->findOrFail($ordenA)->estado);
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresaA->id, 'id' => $reservaId, 'cantidad_liberada' => '0.000000', 'estado' => 'activa',
+        ]);
+
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/reservas/{$reservaId}/liberar", [
+            'cantidad' => '2.000000', 'motivo' => 'Cancelar la planificacion', 'clave_idempotencia' => 'op-aislamiento-lib-001',
+        ])->assertOk()->assertJsonPath('reserva.estado', 'liberada');
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/cancelar", [
+            'motivo' => 'Plan cancelado tras liberar materiales',
+        ])->assertOk()->assertJsonPath('orden.estado', OrdenProduccion::ESTADO_CANCELADA);
+    }
+
+    public function test_consultar_reservas_y_reservar_materiales_exigen_permisos_explicitos(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador('94811000015');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $tokenAdmin, 'FORM-RES-PERM');
+        $ordenId = $this->crearOrden($tokenAdmin, $formula, $version, 'OP-RES-PERM', '1.000000');
+        $lector = User::factory()->create();
+        $empresa->usuarios()->attach($lector->id, ['rol' => 'usuario', 'activo' => true]);
+        $tokenLector = $this->crearToken($lector, $empresa, 'lector-reservas-produccion');
+
+        $this->solicitudConToken($tokenLector)->getJson("/api/fabricacion/ordenes/{$ordenId}/reservas")->assertForbidden();
+        $this->solicitudConToken($tokenLector)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => 1, 'almacen_id' => 1, 'cantidad' => '1', 'clave_idempotencia' => 'sin-permiso-001',
+        ])->assertForbidden();
+    }
+
     /** @return array{FormulaProduccion, FormulaProduccionVersion, Producto, Producto} */
     private function crearFormulaPublicada(
         Empresa $empresa,
@@ -366,6 +634,37 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             'controla_existencias' => true,
             'activo' => true,
         ]);
+    }
+
+    private function crearOrden(string $token, FormulaProduccion $formula, FormulaProduccionVersion $version, string $codigo, string $cantidad): int
+    {
+        return (int) $this->solicitudConToken($token)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => $codigo,
+            'formula_produccion_id' => $formula->getKey(),
+            'version_id' => $version->getKey(),
+            'cantidad_objetivo' => $cantidad,
+        ])->assertCreated()->json('orden.id');
+    }
+
+    private function registrarSaldo(string $token, int $productoId, int $almacenId, string $cantidad): void
+    {
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacenId,
+            'producto_id' => $productoId,
+            'cantidad' => $cantidad,
+            'costo_unitario' => '1.000000',
+        ])->assertCreated();
+    }
+
+    private function registrarSaldoConLotes(string $token, int $productoId, int $almacenId, string $cantidad, array $lotes): void
+    {
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacenId,
+            'producto_id' => $productoId,
+            'cantidad' => $cantidad,
+            'costo_unitario' => '1.000000',
+            'lotes' => $lotes,
+        ])->assertCreated();
     }
 
     private function crearToken(User $usuario, Empresa $empresa, string $nombre): string

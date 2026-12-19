@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import SelectorRemoto from './SelectorRemoto.jsx';
 import './fabricacion-formulas.css';
 
 const FORMULARIO_VACIO = { codigo: '', formula_produccion_id: '', version_id: '', cantidad_objetivo: '', fecha_programada: '' };
@@ -7,6 +8,28 @@ const FORMULARIO_VACIO = { codigo: '', formula_produccion_id: '', version_id: ''
 function cantidadPositiva(valor) {
   const texto = String(valor).trim();
   return /^\d{1,16}(?:\.\d{1,6})?$/.test(texto) && /[1-9]/.test(texto);
+}
+
+function claveSegura() {
+  if (!globalThis.crypto?.randomUUID) throw new Error('El navegador no pudo generar una clave segura para esta operaciÃ³n.');
+  return globalThis.crypto.randomUUID();
+}
+
+function clavePara(referencia, datos) {
+  const firma = JSON.stringify(datos);
+  if (referencia.current?.firma !== firma) referencia.current = { firma, clave: claveSegura() };
+  return referencia.current.clave;
+}
+
+function aMicros(valor) {
+  const [entero, fraccion = ''] = String(valor ?? '0').split('.');
+  if (!/^\d+$/.test(entero) || !/^\d{0,6}$/.test(fraccion)) return 0n;
+  return (BigInt(entero) * 1_000_000n) + BigInt(fraccion.padEnd(6, '0') || '0');
+}
+
+function deMicros(valor) {
+  const unidades = valor < 0n ? 0n : valor;
+  return `${unidades / 1_000_000n}.${String(unidades % 1_000_000n).padStart(6, '0')}`;
 }
 
 function ErrorApi({ error, onRetry }) {
@@ -35,11 +58,30 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [motivoCancelacion, setMotivoCancelacion] = useState('');
   const [cancelando, setCancelando] = useState(false);
   const [errorCancelacion, setErrorCancelacion] = useState('');
-  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0 });
+  const [reservas, setReservas] = useState([]);
+  const [cargandoReservas, setCargandoReservas] = useState(false);
+  const [errorReservas, setErrorReservas] = useState('');
+  const [formularioReserva, setFormularioReserva] = useState(null);
+  const [cantidadReserva, setCantidadReserva] = useState('');
+  const [almacenReservaId, setAlmacenReservaId] = useState('');
+  const [guardandoReserva, setGuardandoReserva] = useState(false);
+  const [errorFormularioReserva, setErrorFormularioReserva] = useState('');
+  const [formularioLiberacion, setFormularioLiberacion] = useState(null);
+  const [cantidadLiberacion, setCantidadLiberacion] = useState('');
+  const [motivoLiberacion, setMotivoLiberacion] = useState('');
+  const [guardandoLiberacion, setGuardandoLiberacion] = useState(false);
+  const [errorFormularioLiberacion, setErrorFormularioLiberacion] = useState('');
+  const claveReserva = useRef(null);
+  const claveLiberacion = useRef(null);
+  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
   const puedePlanificar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('fabricacion.formulas.ver');
   const puedeCancelar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.cancelar');
+  const puedeReservar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.crear');
+  const puedeLiberarReserva = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.liberar');
+  const puedePlanificarOrdenes = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar');
+  const puedeConsultarAlmacenes = permissions.includes('inventario.almacenes.ver');
 
   const cargar = useCallback(async (paginaSolicitada = pagina, termino = buscarAplicado) => {
     if (!puedeVer) { setCargando(false); return; }
@@ -100,20 +142,39 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     }
   }, [token]);
 
+  const cargarReservas = useCallback(async (ordenId) => {
+    const actual = ++solicitudes.current.reservas;
+    setCargandoReservas(true);
+    setErrorReservas('');
+    try {
+      const respuesta = await apiRequest(`/fabricacion/ordenes/${ordenId}/reservas`, { token });
+      if (actual === solicitudes.current.reservas) setReservas(Array.isArray(respuesta.reservas) ? respuesta.reservas : []);
+    } catch (fallo) {
+      if (actual === solicitudes.current.reservas) setErrorReservas(fallo.message || 'No se pudieron cargar las reservas de materiales.');
+    } finally {
+      if (actual === solicitudes.current.reservas) setCargandoReservas(false);
+    }
+  }, [token]);
+
   const abrirDetalle = useCallback(async (id) => {
     const actual = ++solicitudes.current.detalle;
     setDetalle(null);
+    setReservas([]);
+    setErrorReservas('');
     setCargandoDetalle(true);
     setError('');
     try {
       const respuesta = await apiRequest(`/fabricacion/ordenes/${id}`, { token });
-      if (actual === solicitudes.current.detalle) setDetalle(respuesta.orden);
+      if (actual === solicitudes.current.detalle) {
+        setDetalle(respuesta.orden);
+        await cargarReservas(id);
+      }
     } catch (fallo) {
       if (actual === solicitudes.current.detalle) setError(fallo.message || 'No se pudo consultar la orden.');
     } finally {
       if (actual === solicitudes.current.detalle) setCargandoDetalle(false);
     }
-  }, [token]);
+  }, [cargarReservas, token]);
 
   async function crear(event) {
     event.preventDefault();
@@ -142,6 +203,72 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       setErrorFormulario(fallo.message || 'No se pudo planificar la orden.');
     } finally {
       setGuardando(false);
+    }
+  }
+
+  async function reservar(event) {
+    event.preventDefault();
+    setErrorFormularioReserva('');
+    if (!formularioReserva || !almacenReservaId || !cantidadPositiva(cantidadReserva)) {
+      setErrorFormularioReserva('Selecciona un almacÃ©n e indica una cantidad positiva de hasta seis decimales.');
+      return;
+    }
+    setGuardandoReserva(true);
+    const datos = {
+      componente_id: Number(formularioReserva.id),
+      almacen_id: Number(almacenReservaId),
+      cantidad: cantidadReserva.trim(),
+    };
+    try {
+      const clave = clavePara(claveReserva, datos);
+      const respuesta = await apiRequest(`/fabricacion/ordenes/${detalle.id}/reservas`, {
+        token,
+        method: 'POST',
+        body: { ...datos, clave_idempotencia: clave },
+      });
+      claveReserva.current = null;
+      setFormularioReserva(null);
+      setCantidadReserva('');
+      setAlmacenReservaId('');
+      await cargarReservas(detalle.id);
+      onNotice?.({ type: 'success', text: respuesta.message || 'Material reservado para la orden.' });
+    } catch (fallo) {
+      setErrorFormularioReserva(fallo.message || 'No se pudo reservar el material. Puedes reintentar sin cambiar los datos para conservar la misma clave.');
+    } finally {
+      setGuardandoReserva(false);
+    }
+  }
+
+  async function liberarReserva(event) {
+    event.preventDefault();
+    setErrorFormularioLiberacion('');
+    if (!formularioLiberacion || !cantidadPositiva(cantidadLiberacion) || !motivoLiberacion.trim()) {
+      setErrorFormularioLiberacion('Indica una cantidad positiva y el motivo de liberaciÃ³n.');
+      return;
+    }
+    setGuardandoLiberacion(true);
+    const datos = {
+      reserva_id: Number(formularioLiberacion.id),
+      cantidad: cantidadLiberacion.trim(),
+      motivo: motivoLiberacion.trim(),
+    };
+    try {
+      const clave = clavePara(claveLiberacion, datos);
+      const respuesta = await apiRequest(`/fabricacion/ordenes/${detalle.id}/reservas/${formularioLiberacion.id}/liberar`, {
+        token,
+        method: 'POST',
+        body: { cantidad: datos.cantidad, motivo: datos.motivo, clave_idempotencia: clave },
+      });
+      claveLiberacion.current = null;
+      setFormularioLiberacion(null);
+      setCantidadLiberacion('');
+      setMotivoLiberacion('');
+      await cargarReservas(detalle.id);
+      onNotice?.({ type: 'success', text: respuesta.message || 'Reserva de material liberada.' });
+    } catch (fallo) {
+      setErrorFormularioLiberacion(fallo.message || 'No se pudo liberar el material. Puedes reintentar sin cambiar los datos para conservar la misma clave.');
+    } finally {
+      setGuardandoLiberacion(false);
     }
   }
 
@@ -174,10 +301,21 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
 
   if (!puedeVer) return <section className="formula-page"><div className="empty-state"><strong>No tienes permiso para consultar órdenes de producción</strong><p>Solicita acceso a un administrador de la empresa.</p></div></section>;
   const componentes = detalle?.version?.componentes ?? [];
+  const resumenComponente = (componente) => {
+    const reservasComponente = reservas.filter((reserva) => Number(reserva.componente?.id) === Number(componente.id));
+    const cantidadActiva = reservasComponente.reduce((total, reserva) => total + aMicros(reserva.cantidad_activa ?? '0'), 0n);
+    const requerida = aMicros(componente.cantidad_requerida ?? '0');
+
+    return {
+      reservas: reservasComponente,
+      activa: deMicros(cantidadActiva),
+      pendiente: deMicros(requerida > cantidadActiva ? requerida - cantidadActiva : 0n),
+    };
+  };
 
   return <section className="formula-page" aria-labelledby="ordenes-produccion-title">
     <header className="formula-page-header">
-      <div><span className="eyebrow">FABRICACIÓN · {company?.nombre_comercial || company?.razon_social || 'EMPRESA ACTIVA'}</span><h1 id="ordenes-produccion-title">Órdenes de producción</h1><p>Planifica cantidades a partir de fórmulas publicadas. Esta etapa no reserva ni mueve existencias.</p></div>
+      <div><span className="eyebrow">FABRICACIÓN · {company?.nombre_comercial || company?.razon_social || 'EMPRESA ACTIVA'}</span><h1 id="ordenes-produccion-title">Órdenes de producción</h1><p>Planifica cantidades a partir de fórmulas publicadas. La planificacion no reserva materiales automaticamente. Las reservas manuales reducen la disponibilidad, sin mover el stock fisico ni registrar movimientos de kardex.</p></div>
       {puedePlanificar && <button type="button" className="primary-button" onClick={() => { setErrorFormulario(''); setFormulario({ ...FORMULARIO_VACIO }); cargarFormulas(); }} disabled={cargandoFormulas}>Planificar producción</button>}
     </header>
     <ErrorApi error={error} onRetry={() => cargar()} />
@@ -196,7 +334,32 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       {cargandoDetalle && <aside className="formula-detail-panel" role="status" aria-live="polite">Cargando planificación…</aside>}
       {!cargandoDetalle && detalle && <aside className="formula-detail-panel" aria-labelledby="orden-produccion-detail-title"><header><div><span className="eyebrow">PLANIFICACIÓN INMUTABLE</span><h2 id="orden-produccion-detail-title">{detalle.codigo}</h2></div><div className="formula-inline-actions">{puedeCancelar && detalle.estado === 'planificada' && <button type="button" className="secondary-button" onClick={() => { setErrorCancelacion(''); setMotivoCancelacion(''); setOrdenParaCancelar(detalle); }}>Cancelar orden</button>}<button type="button" className="text-button" onClick={() => setDetalle(null)} aria-label="Cerrar detalle">Cerrar</button></div></header><p><strong>{detalle.formula?.nombre}</strong> · versión {detalle.version?.numero_version}</p><p>Cantidad objetivo: <strong>{detalle.cantidad_objetivo} {detalle.version?.unidad_medida?.simbolo ?? ''}</strong></p><p>Estado: {detalle.estado}{detalle.fecha_programada ? ` · Programada para ${detalle.fecha_programada}` : ''}</p>{detalle.cancelacion && <p className="formula-help">Motivo de cancelación: {detalle.cancelacion.motivo} · {detalle.cancelacion.cancelada_at}</p>}<p className="formula-help">El requerimiento es una estimación guardada al planificar. El consumo real y los movimientos de inventario se registrarán en una fase posterior.</p><h3>Componentes previstos</h3>{componentes.length === 0 ? <p>No se recibieron componentes en el snapshot.</p> : <div className="formula-table-scroll"><table className="formula-table" aria-label="Componentes previstos de la orden"><thead><tr><th scope="col">Componente</th><th scope="col">Base por rendimiento</th><th scope="col">Merma prevista</th><th scope="col">Requerido estimado</th></tr></thead><tbody>{componentes.map((item) => <tr key={item.id ?? `${item.producto_id}-${item.numero_linea}`}><td data-label="Componente">{item.producto?.codigo} · {item.producto?.nombre}</td><td data-label="Base por rendimiento">{item.cantidad_base ?? item.cantidad}</td><td data-label="Merma prevista">{item.merma_porcentaje}%</td><td data-label="Requerido estimado">{item.cantidad_requerida ?? '—'}</td></tr>)}</tbody></table></div>}</aside>}
     </div>
-    {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardando) setFormulario(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-form-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-form-title">Planificar orden</h2></div><button className="text-button" type="button" onClick={() => setFormulario(null)} disabled={guardando}>Cerrar</button></header>{errorFormulario && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormulario}</p>}<form onSubmit={crear}>
+    {!cargandoDetalle && detalle && <section className="formula-detail-panel formula-reservation-panel" aria-labelledby="reservas-materiales-title">
+      <header className="formula-reservation-heading"><div><span className="eyebrow">ORDEN {detalle.codigo}</span><h2 id="reservas-materiales-title">Reservas de materiales</h2></div><div className="formula-inline-actions"><span>{cargandoReservas ? 'Actualizando...' : `${reservas.length} reservas`}</span><button type="button" className="secondary-button" onClick={() => cargarReservas(detalle.id)} disabled={cargandoReservas}>Actualizar</button></div></header>
+      <p className="formula-help">La planificacion no reserva automaticamente. Las reservas explicitas reducen la disponibilidad, no el stock fisico ni el kardex; la API valida el saldo del almacen al confirmar.</p>
+      {puedePlanificarOrdenes && !puedeConsultarAlmacenes && <p className="formula-permission-note" role="status">Tu rol puede planificar, pero no consultar el catálogo de almacenes. Solicita el permiso de consulta de almacenes para seleccionar el destino de una reserva.</p>}
+      {errorReservas && <ErrorApi error={errorReservas} onRetry={() => cargarReservas(detalle.id)} />}
+      {componentes.length === 0 ? <p>La orden no contiene componentes reservables.</p> : <div className="formula-reservation-components">
+        {componentes.map((componente) => {
+          const resumen = resumenComponente(componente);
+          const unidad = componente.unidad_medida?.simbolo || componente.unidad_medida?.codigo || '';
+          const puedeCrearEnComponente = puedeReservar && puedeConsultarAlmacenes && detalle.estado === 'planificada' && aMicros(resumen.pendiente) > 0n;
+
+          return <article className="formula-reservation-component" key={componente.id}>
+            <div><h3>{componente.producto?.codigo} · {componente.producto?.nombre}</h3><p>Requerido: <strong>{componente.cantidad_requerida} {unidad}</strong> · Activo en esta orden: <strong>{resumen.activa} {unidad}</strong> · Pendiente de reservar: <strong>{resumen.pendiente} {unidad}</strong></p></div>
+            {puedeCrearEnComponente && <button type="button" className="secondary-button" onClick={() => { setFormularioReserva(componente); setAlmacenReservaId(''); setCantidadReserva(resumen.pendiente); setErrorFormularioReserva(''); }}>Reservar material</button>}
+          </article>;
+        })}
+      </div>}
+      <h3>Historial de reservas</h3>
+      {cargandoReservas && reservas.length === 0 ? <p className="formula-loading" role="status" aria-live="polite">Consultando reservas...</p>
+        : reservas.length === 0 ? <p className="formula-empty-version">Esta orden todavia no tiene reservas de materiales.</p>
+          : <div className="formula-table-scroll"><table className="formula-table" aria-label={`Reservas de materiales de ${detalle.codigo}`}><thead><tr><th scope="col">Componente</th><th scope="col">Almacen</th><th scope="col">Reservada</th><th scope="col">Activa</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody>{reservas.map((reserva) => <tr key={reserva.id}>
+            <td data-label="Componente">{reserva.producto_codigo} · {reserva.producto_nombre}</td><td data-label="Almacen">{reserva.almacen?.codigo} · {reserva.almacen?.nombre}</td><td data-label="Reservada">{reserva.cantidad_reservada}</td><td data-label="Activa">{reserva.cantidad_activa}</td><td data-label="Estado"><span className={`formula-status ${reserva.estado === 'activa' || reserva.estado === 'parcial' ? 'is-active' : 'is-inactive'}`}>{reserva.estado}</span></td>
+            <td data-label="Acciones">{puedeLiberarReserva && detalle.estado === 'planificada' && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioLiberacion(reserva); setCantidadLiberacion(reserva.cantidad_activa); setMotivoLiberacion(''); setErrorFormularioLiberacion(''); }}>Liberar</button>}</td>
+          </tr>)}</tbody></table></div>}
+      {reservas.some((reserva) => Array.isArray(reserva.eventos) && reserva.eventos.length > 0) && <details className="formula-reservation-events"><summary>Ver trazabilidad de eventos</summary><ul>{reservas.flatMap((reserva) => (reserva.eventos ?? []).map((evento, indice) => <li key={`${reserva.id}-${indice}`}><strong>{reserva.producto_codigo}</strong> · {evento.tipo} {evento.cantidad} · {evento.motivo || 'sin motivo'} · {evento.created_at}</li>))}</ul></details>}
+    </section>}    {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardando) setFormulario(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-form-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-form-title">Planificar orden</h2></div><button className="text-button" type="button" onClick={() => setFormulario(null)} disabled={guardando}>Cerrar</button></header>{errorFormulario && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormulario}</p>}<form onSubmit={crear}>
       <label>Código de orden<input required maxLength={50} value={formulario.codigo} onChange={(event) => setFormulario((actual) => ({ ...actual, codigo: event.target.value }))} /></label>
       <label>Fórmula<select required value={formulario.formula_produccion_id} onChange={(event) => seleccionarFormula(event.target.value)} disabled={cargandoFormulas}><option value="">Selecciona una fórmula activa</option>{formulas.map((formula) => <option key={formula.id} value={formula.id}>{formula.codigo} · {formula.nombre}</option>)}</select></label>
       {cargandoFormulas && <p role="status" aria-live="polite">Cargando fórmulas…</p>}
@@ -206,6 +369,17 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       <label>Fecha programada<input type="date" value={formulario.fecha_programada} onChange={(event) => setFormulario((actual) => ({ ...actual, fecha_programada: event.target.value }))} /></label>
       <p className="formula-help">Planificar no reserva inventario ni registra consumos o costos. Solo guarda una previsión basada en la versión seleccionada.</p><footer><button type="button" className="secondary-button" onClick={() => setFormulario(null)} disabled={guardando}>Cancelar</button><button type="submit" className="primary-button" disabled={guardando || cargandoFormulas || cargandoVersiones}>{guardando ? 'Planificando…' : 'Guardar planificación'}</button></footer>
     </form></section></div>}
-    {ordenParaCancelar && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelando) setOrdenParaCancelar(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-cancel-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-cancel-title">Cancelar {ordenParaCancelar.codigo}</h2></div><button className="text-button" type="button" onClick={() => setOrdenParaCancelar(null)} disabled={cancelando}>Cerrar</button></header>{errorCancelacion && <p className="formula-alert" role="alert" aria-live="assertive">{errorCancelacion}</p>}<form onSubmit={cancelar}><label>Motivo de cancelación<textarea required maxLength={500} rows={4} value={motivoCancelacion} onChange={(event) => setMotivoCancelacion(event.target.value)} /></label><p className="formula-help">Solo se pueden cancelar órdenes planificadas. Esta acción no mueve ni elimina existencias.</p><footer><button type="button" className="secondary-button" onClick={() => setOrdenParaCancelar(null)} disabled={cancelando}>Volver</button><button type="submit" className="primary-button" disabled={cancelando || !motivoCancelacion.trim()}>{cancelando ? 'Cancelando…' : 'Confirmar cancelación'}</button></footer></form></section></div>}
+    {formularioReserva && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoReserva) setFormularioReserva(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="reserva-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="reserva-material-title">Reservar material</h2></div><button type="button" className="text-button" onClick={() => setFormularioReserva(null)} disabled={guardandoReserva}>Cerrar</button></header>{errorFormularioReserva && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioReserva}</p>}<form onSubmit={reservar}>
+      <p><strong>{formularioReserva.producto?.codigo} · {formularioReserva.producto?.nombre}</strong></p><p>Requerimiento pendiente: {resumenComponente(formularioReserva).pendiente} {formularioReserva.unidad_medida?.simbolo || formularioReserva.unidad_medida?.codigo || ''}</p>
+      <div className="reservation-warehouse-selector"><SelectorRemoto id="reserva-material-almacen" token={token} endpoint="/almacenes?activo=1" collectionKey="almacenes" optionLabel="nombre" label="Almacen activo" value={almacenReservaId} required disabled={guardandoReserva} onChange={setAlmacenReservaId} /></div>
+      <label>Cantidad a reservar<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadReserva} onChange={(event) => setCantidadReserva(event.target.value)} required disabled={guardandoReserva} /></label>
+      <p className="formula-help">La cantidad disponible se vuelve a validar en el servidor. El saldo fisico no se modifica.</p><footer><button type="button" className="secondary-button" onClick={() => setFormularioReserva(null)} disabled={guardandoReserva}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoReserva || !almacenReservaId || !cantidadPositiva(cantidadReserva)}>{guardandoReserva ? 'Reservando...' : 'Confirmar reserva'}</button></footer>
+    </form></section></div>}
+    {formularioLiberacion && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoLiberacion) setFormularioLiberacion(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="liberar-reserva-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="liberar-reserva-title">Liberar reserva</h2></div><button type="button" className="text-button" onClick={() => setFormularioLiberacion(null)} disabled={guardandoLiberacion}>Cerrar</button></header>{errorFormularioLiberacion && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioLiberacion}</p>}<form onSubmit={liberarReserva}>
+      <p><strong>{formularioLiberacion.producto_codigo} · {formularioLiberacion.producto_nombre}</strong></p><p>Almacen: {formularioLiberacion.almacen?.codigo} · {formularioLiberacion.almacen?.nombre} · Saldo activo: {formularioLiberacion.cantidad_activa}</p>
+      <label>Cantidad a liberar<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadLiberacion} onChange={(event) => setCantidadLiberacion(event.target.value)} required disabled={guardandoLiberacion} /></label>
+      <label>Motivo<textarea maxLength={500} rows={3} value={motivoLiberacion} onChange={(event) => setMotivoLiberacion(event.target.value)} required disabled={guardandoLiberacion} /></label>
+      <footer><button type="button" className="secondary-button" onClick={() => setFormularioLiberacion(null)} disabled={guardandoLiberacion}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoLiberacion || !cantidadPositiva(cantidadLiberacion) || !motivoLiberacion.trim()}>{guardandoLiberacion ? 'Liberando...' : 'Confirmar liberacion'}</button></footer>
+    </form></section></div>}    {ordenParaCancelar && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelando) setOrdenParaCancelar(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-cancel-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-cancel-title">Cancelar {ordenParaCancelar.codigo}</h2></div><button className="text-button" type="button" onClick={() => setOrdenParaCancelar(null)} disabled={cancelando}>Cerrar</button></header>{errorCancelacion && <p className="formula-alert" role="alert" aria-live="assertive">{errorCancelacion}</p>}<form onSubmit={cancelar}><label>Motivo de cancelación<textarea required maxLength={500} rows={4} value={motivoCancelacion} onChange={(event) => setMotivoCancelacion(event.target.value)} /></label><p className="formula-help">Solo se pueden cancelar órdenes planificadas. Esta acción no mueve ni elimina existencias.</p><footer><button type="button" className="secondary-button" onClick={() => setOrdenParaCancelar(null)} disabled={cancelando}>Volver</button><button type="submit" className="primary-button" disabled={cancelando || !motivoCancelacion.trim()}>{cancelando ? 'Cancelando…' : 'Confirmar cancelación'}</button></footer></form></section></div>}
   </section>;
 }

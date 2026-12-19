@@ -9,13 +9,16 @@ use App\Models\FormulaProduccionVersion;
 use App\Models\OrdenProduccion;
 use App\Models\OrdenProduccionCancelacion;
 use App\Models\OrdenProduccionComponente;
+use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
+use App\Services\ReservaMaterialProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -230,6 +233,72 @@ class OrdenProduccionController extends Controller
         return response()->json(['orden' => $this->representarOrden($registro)]);
     }
 
+    public function reservas(Request $request, string $orden, ReservaMaterialProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+        $empresa = $this->empresaDelContexto($request);
+        $registro = OrdenProduccion::query()->where('empresa_id', $empresa->getKey())->whereKey($orden)->firstOrFail();
+
+        return response()->json([
+            'reservas' => array_map(fn (ReservaMaterialProduccion $reserva): array => $this->representarReserva($reserva),
+                $servicio->listar($empresa, (int) $registro->getKey())),
+        ]);
+    }
+
+    public function reservarMateriales(Request $request, string $orden, ReservaMaterialProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.planificar');
+        $this->authorize('inventario.reservas.crear');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'componente_id' => ['required', 'integer', 'min:1'],
+            'almacen_id' => ['required', 'integer', 'min:1'],
+            'cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'clave_idempotencia' => ['required', 'string', 'min:1', 'max:100'],
+        ]);
+
+        $resultado = $servicio->reservar($empresa, $actor, (int) $orden, $datos);
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La reserva ya habia sido registrada.' : 'Material reservado para la orden de produccion.',
+            'repetida' => $resultado['repetida'],
+            'reserva' => $this->representarReserva($resultado['reserva']),
+        ], $resultado['repetida'] ? 200 : 201);
+    }
+
+    public function liberarReservaMateriales(Request $request, string $orden, string $reserva, ReservaMaterialProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.planificar');
+        $this->authorize('inventario.reservas.liberar');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'motivo' => ['required', 'string', 'min:3', 'max:500'],
+            'clave_idempotencia' => ['required', 'string', 'min:1', 'max:100'],
+        ]);
+        $datos['motivo'] = trim($datos['motivo']);
+        if ($datos['motivo'] === '') {
+            throw ValidationException::withMessages(['motivo' => 'Indica un motivo para liberar material reservado.']);
+        }
+
+        $resultado = $servicio->liberar($empresa, $actor, (int) $orden, (int) $reserva, $datos);
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La liberacion ya habia sido registrada.' : 'Reserva de materiales liberada.',
+            'repetida' => $resultado['repetida'],
+            'reserva' => $this->representarReserva($resultado['reserva']),
+        ]);
+    }
+
     public function cancelar(Request $request, string $orden): JsonResponse
     {
         $this->authorize('fabricacion.ordenes.cancelar');
@@ -272,6 +341,13 @@ class OrdenProduccionController extends Controller
             }
 
             abort_unless($registro->estado === OrdenProduccion::ESTADO_PLANIFICADA, 409, 'Solo se pueden cancelar ordenes que siguen planificadas.');
+
+            if (Schema::hasTable('reservas_materiales_produccion') && DB::table('reservas_materiales_produccion')->where('empresa_id', $bloqueada->getKey())
+                ->where('orden_produccion_id', $registro->getKey())
+                ->whereIn('estado', ['activa', 'parcial'])
+                ->exists()) {
+                abort(409, 'Libera las reservas activas de materiales antes de cancelar la orden.');
+            }
 
             $cancelacion = new OrdenProduccionCancelacion;
             $cancelacion->empresa_id = $bloqueada->getKey();
@@ -339,6 +415,40 @@ class OrdenProduccionController extends Controller
             ],
             'componentes' => $this->representarComponentes($orden),
             'created_at' => $orden->created_at?->toISOString(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function representarReserva(ReservaMaterialProduccion $reserva): array
+    {
+        return [
+            'id' => (int) $reserva->getKey(),
+            'orden_produccion_id' => (int) $reserva->orden_produccion_id,
+            'componente' => [
+                'id' => (int) $reserva->componente_id,
+                'producto_codigo' => $reserva->componente?->producto_codigo_snapshot,
+                'producto_nombre' => $reserva->componente?->producto_nombre_snapshot,
+                'cantidad_requerida' => (string) $reserva->componente?->cantidad_requerida,
+            ],
+            'producto_id' => (int) $reserva->producto_id,
+            'producto_codigo' => $reserva->componente?->producto_codigo_snapshot,
+            'producto_nombre' => $reserva->componente?->producto_nombre_snapshot,
+            'almacen' => $reserva->almacen === null ? null : [
+                'id' => (int) $reserva->almacen_id,
+                'codigo' => $reserva->almacen->codigo,
+                'nombre' => $reserva->almacen->nombre,
+            ],
+            'cantidad_reservada' => (string) $reserva->cantidad_reservada,
+            'cantidad_liberada' => (string) $reserva->cantidad_liberada,
+            'cantidad_activa' => (string) BigDecimal::of((string) $reserva->cantidad_reservada)
+                ->minus((string) $reserva->cantidad_liberada)->toScale(6, RoundingMode::Unnecessary),
+            'estado' => $reserva->estado,
+            'eventos' => $reserva->relationLoaded('eventos') ? $reserva->eventos->map(fn (object $evento): array => [
+                'tipo' => $evento->tipo,
+                'cantidad' => (string) $evento->cantidad,
+                'motivo' => $evento->motivo,
+                'created_at' => $evento->created_at,
+            ])->all() : [],
         ];
     }
 
