@@ -2169,3 +2169,21 @@ PHPUnit dirigido: 9 pruebas / 59 aserciones; E2E real: 1/1; MariaDB/InnoDB: cont
 ## Auditoría de advisories de dependencias — 2026-12-19
 
 El script `scripts/auditar-dependencias.ps1` pasó con PHP 8.3.37: `composer audit --locked` no encontró advisories y `npm audit` reportó cero vulnerabilidades en los lockfiles de backend y frontend. No se alteraron dependencias. Repetir esta comprobación antes de publicar una release; este resultado no sustituye la política de expiración de PAT ni la revisión de seguridad operativa para producción.
+
+## Continuidad de compras y fabricacion — 2026-12-19
+
+- [x] Agregar historial de anulacion de ordenes de compra con actor autenticado y motivo obligatorio, dentro de transaccion; conservar no-borrado, validar ordenes recibidas y mantener aislamiento por empresa.
+- [x] Exponer snapshots operativos de consumos y mermas de materiales por orden. No llamarlos costo de producto terminado, no recibir producto terminado en inventario y no crear WIP/asientos sin la politica contable pendiente.
+- [x] Incorporar permiso especifico para consultar costos operativos de fabricacion y su interfaz React; ocultar la consulta a otros roles.
+- [x] Aplicar las seis migraciones aditivas de consumo, mermas, auditoria de compras y permiso de reporte exclusivamente en la demo sintetica tras respaldo y restauracion comprobados. La base principal `camdix_erp` y los esquemas de concurrencia no fueron modificados en esta etapa.
+- Verificacion final de etapa: PHPUnit **482/482**, **5.996** aserciones; Playwright **198 aprobadas / 12 omitidas**; pruebas frontend **26/26**; ESLint, Vite build, Pint y diff check aprobados. El SQL de las seis migraciones se inspecciono con `migrate --pretend` antes de su aplicacion a la demo.
+
+### Orden activo de trabajo
+
+1. Revisar el ciclo existente de facturas de proveedor, recepciones y ordenes para identificar e implementar brechas demostrables de importacion documental que no calculen tributos ni costos capitalizables sin criterio validado.
+2. Completar el expediente operativo de fabricacion hasta el limite seguro. La recepcion/capitalizacion de producto terminado y su asiento permanecen bloqueados por politica contable especializada sobre WIP, costos directos e indirectos, mermas y variaciones.
+3. Preparar matriz de cuentas y reglas de contabilizacion como propuesta tecnica, sin generar asientos productivos hasta contar con validacion contable profesional.
+4. Mantener emision fiscal deshabilitada hasta validar artefactos vigentes oficiales de SUNAT; el frontend puede preparar/consultar documentos no fiscales sin duplicar obligaciones.
+5. Continuar con integraciones opt-in, accesibilidad manual, endurecimiento y preparacion de produccion sin efectuar despliegues externos.
+
+El porcentaje global no se eleva por la incorporacion de reportes operativos que no sustituyen un modulo contable. Avance conservador vigente: ERP **79%** y MVP navegable **98%**; la aceptacion manual y la preparacion para produccion siguen pendientes.
