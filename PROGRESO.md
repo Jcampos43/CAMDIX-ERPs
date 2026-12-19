@@ -3159,4 +3159,14 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] Laravel Pint, `route:list --path=api/fabricacion/mermas -v`, ESLint, build Vite y `git diff --check` pasaron; Git solo reporto avisos de conversion LF/CRLF en dos archivos frontend.
 - No se agregaron migraciones ni se ejecutaron cambios de esquema. La ruta responde 503 de forma controlada si el esquema del entorno aun no contiene la tabla de mermas.
 - Avance conservador: ERP **79%** / MVP navegable **98%**; expresa amplitud funcional, no aceptacion manual ni preparacion para produccion.
-- Siguiente tarea concreta: revisar y completar las pruebas pendientes de niveles/umbrales de stock y su uso real en disponibilidad. Despues continuar lotes, series y vencimientos que falten segun el estado del codigo; mantener bloqueada la valoracion de producto terminado hasta obtener politica contable especializada.
+- Siguiente tarea concreta: revisar la cobertura de lotes, series, vencimientos y transicion historica trazable; mantener bloqueada la valoracion de producto terminado hasta obtener politica contable especializada.
+
+## Niveles de stock: limites, aislamiento y concurrencia — 2026-12-19
+
+- [x] Se ampliaron las pruebas de `InventarioNivelesStockApiTest` para verificar el estado bajo, sobre maximo y exactamente en el limite inclusivo, el caso sin saldo (cero fisico) y aislamiento contra una configuracion ya existente de otra empresa. Se comprueba que no se puede listar, actualizar ni retirar la fila ajena, ni enviar `empresa_id` por query/body.
+- [x] Las nuevas pruebas detectaron una diferencia de serializacion entre SQLite y MariaDB para limites enteros. `GET /api/inventario/niveles` ahora normaliza `cantidad_minima`, `cantidad_maxima` y `cantidad_actual` como decimales de seis posiciones sin redondeo ni `float`.
+- [x] `InventarioNivelesStockApiTest`: **6/6, 59 aserciones**; suite completa PHP 8.3 **478/478, 5.936 aserciones**. Frontend unitario **26/26**, ESLint y build Vite aprobados; Pint y `git diff --check` aprobados.
+- [x] E2E real React/Laravel/MariaDB del CRUD de niveles **1/1 aprobada** contra el esquema sintetico existente `camdix_erp_concurrency_test_20261207_102010`; se probaron alta, edicion, consulta y retiro de configuracion ficticia.
+- [x] Concurrencia MariaDB 10.4.32/InnoDB con dos procesos y conexiones independientes **aprobada**: el segundo escritor espero 1.281 ms por el bloqueo; las escrituras quedaron serializadas, una sola fila compuesta persistio con los valores finales de seis decimales. Fixtures sinteticos retenidos y sin limpieza.
+- No se crearon ni ejecutaron migraciones, no se modificaron existencias ni se tocaron `camdix_erp`, demo u otros esquemas. El cambio de backend solo normaliza la representacion del API.
+- Siguiente tarea concreta: revisar cobertura de lotes, series, vencimientos y transicion historica trazable; no inventar saldos para historicos. WIP, costo/capitalizacion de produccion y asientos siguen sujetos a validacion contable especializada; emision fiscal real sigue deshabilitada hasta verificar artefactos SUNAT.

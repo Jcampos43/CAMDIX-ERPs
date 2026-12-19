@@ -62,6 +62,15 @@ class InventarioNivelesStockApiTest extends TestCase
             ->assertJsonPath('niveles_stock.data.0.producto_codigo', 'PROD-CENTRAL');
 
         $this->solicitudConToken($token)->putJson($ruta, [
+            'cantidad_minima' => '4.125000',
+            'cantidad_maxima' => '4.125000',
+        ])->assertOk();
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/niveles')
+            ->assertOk()
+            ->assertJsonPath('niveles_stock.data.0.estado_nivel', 'normal');
+
+        $this->solicitudConToken($token)->putJson($ruta, [
             'cantidad_minima' => null,
             'cantidad_maxima' => '3',
         ])->assertOk();
@@ -108,14 +117,28 @@ class InventarioNivelesStockApiTest extends TestCase
     public function test_no_cruza_empresas_ni_acepta_empresa_en_el_body(): void
     {
         [$usuarioA, $empresaA, $tokenA] = $this->prepararAdministrador();
-        [$empresaB, $almacenB, $productoB] = $this->prepararEmpresaConArticulo('AJENA');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        [$almacenB, $productoB] = $this->prepararArticulo($empresaB, 'AJENA');
         $rutaAjena = "/api/inventario/niveles/{$almacenB->id}/{$productoB->id}";
+
+        $this->solicitudConToken($tokenB)->putJson($rutaAjena, [
+            'cantidad_minima' => '2',
+            'cantidad_maxima' => '8',
+        ])->assertOk();
 
         $this->solicitudConToken($tokenA)->getJson('/api/inventario/niveles?almacen_id='.$almacenB->id)
             ->assertOk()->assertJsonCount(0, 'niveles_stock.data');
+        $this->solicitudConToken($tokenA)->getJson('/api/inventario/niveles?empresa_id='.$empresaB->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
         $this->solicitudConToken($tokenA)->putJson($rutaAjena, [
             'cantidad_minima' => '1', 'cantidad_maxima' => null,
         ])->assertNotFound();
+        $this->solicitudConToken($tokenA)->deleteJson($rutaAjena)->assertNotFound();
+
+        $this->solicitudConToken($tokenB)->getJson('/api/inventario/niveles')
+            ->assertOk()
+            ->assertJsonCount(1, 'niveles_stock.data')
+            ->assertJsonPath('niveles_stock.data.0.cantidad_minima', '2.000000');
 
         [$almacenA, $productoA] = $this->prepararArticulo($empresaA, 'PROPIO');
         $this->solicitudConToken($tokenA)->putJson("/api/inventario/niveles/{$almacenA->id}/{$productoA->id}", [
@@ -124,8 +147,29 @@ class InventarioNivelesStockApiTest extends TestCase
             'cantidad_maxima' => null,
         ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
 
-        $this->assertDatabaseCount('inventario_niveles_stock', 0);
+        $this->assertDatabaseCount('inventario_niveles_stock', 1);
+        $this->assertDatabaseMissing('inventario_niveles_stock', [
+            'empresa_id' => $empresaA->id,
+            'almacen_id' => $almacenA->id,
+            'producto_id' => $productoA->id,
+        ]);
         $this->assertDatabaseHas('empresa_usuario', ['empresa_id' => $empresaA->id, 'user_id' => $usuarioA->id, 'activo' => true]);
+    }
+
+    public function test_stock_ausente_se_interpreta_como_cero_para_un_minimo(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'SIN-SALDO');
+
+        $this->solicitudConToken($token)->putJson("/api/inventario/niveles/{$almacen->id}/{$producto->id}", [
+            'cantidad_minima' => '0.000001',
+            'cantidad_maxima' => null,
+        ])->assertOk();
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/niveles')
+            ->assertOk()
+            ->assertJsonPath('niveles_stock.data.0.cantidad_actual', '0.000000')
+            ->assertJsonPath('niveles_stock.data.0.estado_nivel', 'bajo');
     }
 
     public function test_requiere_permiso_membresia_activa_y_token_autenticado(): void
@@ -187,17 +231,6 @@ class InventarioNivelesStockApiTest extends TestCase
         app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
 
         return [$usuario, $empresa, $this->crearToken($usuario, $empresa, 'admin')];
-    }
-
-    private function prepararEmpresaConArticulo(string $codigo): array
-    {
-        $empresa = Empresa::create([
-            'razon_social' => 'Empresa '.$codigo.' '.$this->documento,
-            'numero_documento' => (string) $this->documento++,
-            'activo' => true,
-        ]);
-
-        return [$empresa, $this->crearAlmacen($empresa, $codigo), $this->crearProducto($empresa, $codigo)];
     }
 
     private function prepararArticulo(Empresa $empresa, string $codigo): array

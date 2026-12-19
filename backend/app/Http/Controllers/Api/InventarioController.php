@@ -102,6 +102,12 @@ class InventarioController extends Controller
         $niveles->getCollection()->transform(function (object $nivel): object {
             $nivel->cantidad_actual = (string) BigDecimal::of((string) $nivel->cantidad_actual)
                 ->toScale(6, RoundingMode::Unnecessary);
+            foreach (['cantidad_minima', 'cantidad_maxima'] as $columna) {
+                if ($nivel->{$columna} !== null) {
+                    $nivel->{$columna} = (string) BigDecimal::of((string) $nivel->{$columna})
+                        ->toScale(6, RoundingMode::Unnecessary);
+                }
+            }
 
             return $nivel;
         });

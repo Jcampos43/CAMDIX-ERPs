@@ -2154,4 +2154,6 @@ La auditoria de ReportesController, ReportesService, AntiguedadSaldosService, ru
 
 La consulta operativa paginada de mermas ya esta implementada: `GET /api/fabricacion/mermas` utiliza la empresa validada, filtra por periodo y pagina motivo, origen, actor y movimiento sin exponer snapshots de costo como resultado contable. Ver PROGRESO.md para pruebas PHP, Playwright y verificacion del servicio en MariaDB.
 
-Siguiente tarea: completar las pruebas pendientes de niveles/umbrales de stock y revisar que alertas y disponibilidad coincidan con existencias, reservas y movimientos. Luego avanzar la cobertura pendiente de lotes, series y vencimientos. No alterar la politica de costo medio movil ni inventar saldos de trazabilidad historicos.
+Los niveles de stock cuentan con cobertura de fronteras, cero fisico, aislamiento multiempresa, E2E real React/Laravel/MariaDB y concurrencia InnoDB; el API normaliza cantidades a seis posiciones decimales en todos los motores. No hubo cambios de esquema. Ver PROGRESO.md para resultados.
+
+Siguiente tarea: auditar las brechas restantes de lotes, series, vencimientos y transicion historica trazable; completar solo flujos verificables sin inventar lotes/series para saldos antiguos. No alterar la politica de costo medio movil ni cerrar valoracion contable de produccion sin validacion especializada.
