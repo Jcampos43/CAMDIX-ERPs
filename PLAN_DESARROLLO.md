@@ -2175,14 +2175,15 @@ El script `scripts/auditar-dependencias.ps1` pasó con PHP 8.3.37: `composer aud
 - [x] Agregar historial de anulacion de ordenes de compra con actor autenticado y motivo obligatorio, dentro de transaccion; conservar no-borrado, validar ordenes recibidas y mantener aislamiento por empresa.
 - [x] Exponer snapshots operativos de consumos y mermas de materiales por orden. No llamarlos costo de producto terminado, no recibir producto terminado en inventario y no crear WIP/asientos sin la politica contable pendiente.
 - [x] Incorporar permiso especifico para consultar costos operativos de fabricacion y su interfaz React; ocultar la consulta a otros roles.
+- [x] Confirmar facturacion consolidada de multiples ordenes del mismo proveedor/moneda, con lineas de recepciones parciales o completas y una sola CxP. Agregar cobertura del caso mixto parcial+completo en `FacturasProveedorApiTest`; no duplicar logica existente.
 - [x] Aplicar las seis migraciones aditivas de consumo, mermas, auditoria de compras y permiso de reporte exclusivamente en la demo sintetica tras respaldo y restauracion comprobados. La base principal `camdix_erp` y los esquemas de concurrencia no fueron modificados en esta etapa.
-- Verificacion final de etapa: PHPUnit **482/482**, **5.996** aserciones; Playwright **198 aprobadas / 12 omitidas**; pruebas frontend **26/26**; ESLint, Vite build, Pint y diff check aprobados. El SQL de las seis migraciones se inspecciono con `migrate --pretend` antes de su aplicacion a la demo.
+- Verificacion final de etapa: PHPUnit **483/483**, **6.005** aserciones; Playwright **198 aprobadas / 12 omitidas**; E2E real React/Laravel/MariaDB **1/1** sobre el esquema de concurrencia ya existente; pruebas frontend **26/26**; ESLint, Vite build, Pint y diff check aprobados. El SQL de las seis migraciones se inspecciono con `migrate --pretend` antes de su aplicacion a la demo; no se aplicaron migraciones al esquema de concurrencia en esta etapa.
 
 ### Orden activo de trabajo
 
-1. Revisar el ciclo existente de facturas de proveedor, recepciones y ordenes para identificar e implementar brechas demostrables de importacion documental que no calculen tributos ni costos capitalizables sin criterio validado.
-2. Completar el expediente operativo de fabricacion hasta el limite seguro. La recepcion/capitalizacion de producto terminado y su asiento permanecen bloqueados por politica contable especializada sobre WIP, costos directos e indirectos, mermas y variaciones.
-3. Preparar matriz de cuentas y reglas de contabilizacion como propuesta tecnica, sin generar asientos productivos hasta contar con validacion contable profesional.
+1. Mantener el flujo local de compras completado para ordenes, recepciones y facturas consolidadas; no inferir requisitos de aduanas ni agregar costos capitalizables sin especificacion contable/legal.
+2. Completar produccion terminada solo despues de validar politica para WIP, componentes directos/indirectos, produccion parcial, mermas y variaciones. El reporte de snapshots actual es operativo y no autoriza recibo de producto terminado.
+3. Definir con profesional contable el plan de cuentas/reglas de contabilizacion antes de crear asientos de produccion, inventario o importacion.
 4. Mantener emision fiscal deshabilitada hasta validar artefactos vigentes oficiales de SUNAT; el frontend puede preparar/consultar documentos no fiscales sin duplicar obligaciones.
 5. Continuar con integraciones opt-in, accesibilidad manual, endurecimiento y preparacion de produccion sin efectuar despliegues externos.
 
