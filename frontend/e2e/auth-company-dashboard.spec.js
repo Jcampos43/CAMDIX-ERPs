@@ -129,6 +129,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     eliminados: [],
   };
   const controlCargaOrdenesFactura = { fallarProximaCarga: false, fallos: 0 };
+  const anulacionCompra = { cuerpo: null };
   const controlDetalleCompraFactura = { fallarProximaConsulta: false, fallos: 0 };
   const controlCargaPedidosDocumentoVenta = { fallarProximaCarga: false, fallos: 0 };
   const controlCargaDocumentosPedidoVenta = { fallarProximaConsulta: false, fallos: 0 };
@@ -409,12 +410,19 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
         controlCargaOrdenesFactura.fallos += 1;
         return responder(503, { message: 'Las órdenes recibidas no están disponibles.' });
       }
-      const ordenes = estado === 'recibida'
+      const ordenes = permisos.includes('test.compras.anular') && !estado
+        ? [{ id: 503, numero: 'OC-00503', estado: 'borrador', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }]
+        : estado === 'recibida'
         ? [{ id: 501, numero: 'OC-00501', estado: 'recibida', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }]
         : estado === 'recepcion_parcial'
           ? [{ id: 502, numero: 'OC-00502', estado: 'recepcion_parcial', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }]
           : [];
       return responder(200, { compras: { data: ordenes, current_page: 1, total: ordenes.length } });
+    }
+
+    if (permisos.includes('test.compras.anular') && path === '/api/compras/503/anular' && metodo === 'POST') {
+      anulacionCompra.cuerpo = request.postDataJSON();
+      return responder(200, { message: 'Orden anulada y auditada.' });
     }
 
     if (path === '/api/compras/501' && metodo === 'GET') {
@@ -1402,7 +1410,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     return responder(200, {});
   });
 
-  return { solicitudes, selecciones, conciliacion, creditos, devolucionesVenta, tesoreria, documentosProveedor, parametrosConfiguracion, controlPerfilEmpresa, controlSeries, controlAfectacionesTributarias, controlIndicadorProductos, controlReporteFinanciero, controlFacturasProveedor, controlSaldosFavor, controlResumenOperativo, controlServiciosDashboard, controlProductosDespachados, controlReporteVentas, controlTerceros, sucursales, controlApiConnection, controlAplicacionAnticipo, controlCargaOrdenesFactura, controlDetalleCompraFactura, controlCargaPedidosDocumentoVenta, controlCargaDocumentosPedidoVenta };
+  return { solicitudes, selecciones, conciliacion, creditos, devolucionesVenta, tesoreria, documentosProveedor, parametrosConfiguracion, controlPerfilEmpresa, controlSeries, controlAfectacionesTributarias, controlIndicadorProductos, controlReporteFinanciero, controlFacturasProveedor, controlSaldosFavor, controlResumenOperativo, controlServiciosDashboard, controlProductosDespachados, controlReporteVentas, controlTerceros, sucursales, controlApiConnection, controlAplicacionAnticipo, controlCargaOrdenesFactura, controlDetalleCompraFactura, controlCargaPedidosDocumentoVenta, controlCargaDocumentosPedidoVenta, anulacionCompra };
 }
 
 async function iniciarSesionYSeleccionarEmpresa(page) {
@@ -7456,4 +7464,23 @@ test('muestra el conflicto retornado al aprobar un conteo pendiente', async ({ p
   await page.getByRole('button', { name: 'Aprobar y aplicar ajuste' }).click();
   await expect(page.getByRole('alert')).toContainText('El saldo cambió desde el conteo.');
   expect(state.aprobaciones).toEqual([{ id: 982, body: {} }]);
+});
+
+test('exige y envía el motivo al anular una orden de compra', async ({ page }) => {
+  const api = await interceptarApi(page, ['compras.ver', 'compras.anular', 'test.compras.anular']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Compras');
+
+  await page.getByRole('button', { name: 'Anular Orden OC-00503' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Anular Orden OC-00503' });
+  const confirmar = dialogo.getByRole('button', { name: 'Confirmar anulación' });
+  await expect(confirmar).toBeDisabled();
+  await dialogo.getByLabel('Motivo de anulación').fill('Orden duplicada por error de registro.');
+  await expect(confirmar).toBeEnabled();
+  await confirmar.click();
+
+  await expect(dialogo).toHaveCount(0);
+  expect(api.anulacionCompra.cuerpo).toEqual({ motivo: 'Orden duplicada por error de registro.' });
+  expect(api.solicitudes.some(({ path, metodo }) => path === '/api/compras/503/anular' && metodo === 'POST')).toBe(true);
+  expect(api.anulacionCompra.cuerpo).not.toHaveProperty('empresa_id');
 });

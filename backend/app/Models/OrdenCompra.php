@@ -24,6 +24,7 @@ class OrdenCompra extends Model
         'tercero_id',
         'usuario_solicita_id',
         'usuario_aprueba_id',
+        'usuario_anula_id',
         'numero',
         'fecha',
         'moneda',
@@ -32,6 +33,7 @@ class OrdenCompra extends Model
         'observacion',
         'aprobado_at',
         'anulado_at',
+        'motivo_anulacion',
     ];
 
     protected function casts(): array
@@ -41,6 +43,7 @@ class OrdenCompra extends Model
             'tercero_id' => 'integer',
             'usuario_solicita_id' => 'integer',
             'usuario_aprueba_id' => 'integer',
+            'usuario_anula_id' => 'integer',
             'fecha' => 'date:Y-m-d',
             'subtotal' => 'decimal:10',
             'aprobado_at' => 'datetime',
@@ -66,6 +69,11 @@ class OrdenCompra extends Model
     public function aprobador(): BelongsTo
     {
         return $this->belongsTo(User::class, 'usuario_aprueba_id');
+    }
+
+    public function anulador(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'usuario_anula_id');
     }
 
     public function detalles(): HasMany

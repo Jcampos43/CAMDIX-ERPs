@@ -8,10 +8,12 @@ use App\Models\Producto;
 use App\Models\RecepcionCompra;
 use App\Models\RecepcionCompraDetalle;
 use App\Models\User;
+use App\Services\CompraService;
 use App\Services\ProvisionarAdministradorInicialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use LogicException;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -466,13 +468,56 @@ class ComprasApiTest extends TestCase
         $this->withToken('token-invalido')->getJson('/api/compras')->assertUnauthorized();
     }
 
-    public function test_no_anula_orden_con_recepcion_y_si_permite_anular_borrador(): void
+    public function test_motivo_y_actor_quedan_auditados_al_anular_una_orden_sin_recepcion(): void
     {
-        [, $empresa, $token] = $this->prepararAdministrador();
+        [$usuario, $empresa, $token] = $this->prepararAdministrador();
         [$proveedor, $producto, $almacen] = $this->prepararProveedorProductoYAlmacen($empresa, 'ANULAR');
         $borrador = $this->crearOrden($token, $proveedor, $producto, 'OC-ANULAR', '1', '2');
+
         $this->solicitudConToken($token)->postJson('/api/compras/'.$borrador->id.'/anular')
-            ->assertOk()->assertJsonPath('compra.estado', 'anulada');
+            ->assertUnprocessable()->assertJsonValidationErrors(['motivo']);
+        $this->solicitudConToken($token)->postJson('/api/compras/'.$borrador->id.'/anular', [
+            'motivo' => '   ',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['motivo']);
+        $this->solicitudConToken($token)->postJson('/api/compras/'.$borrador->id.'/anular', [
+            'motivo' => 'ab',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['motivo']);
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $borrador->id,
+            'estado' => OrdenCompra::ESTADO_BORRADOR,
+            'usuario_anula_id' => null,
+            'motivo_anulacion' => null,
+        ]);
+
+        $this->solicitudConToken($token)->postJson('/api/compras/'.$borrador->id.'/anular', [
+            'empresa_id' => $empresa->id + 100,
+            'usuario_anula_id' => $usuario->id + 100,
+            'motivo' => '  Orden duplicada por error de digitación.  ',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id', 'usuario_anula_id']);
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $borrador->id,
+            'estado' => OrdenCompra::ESTADO_BORRADOR,
+            'usuario_anula_id' => null,
+        ]);
+
+        $this->solicitudConToken($token)->postJson('/api/compras/'.$borrador->id.'/anular', [
+            'motivo' => '  Orden duplicada por error de digitación.  ',
+        ])->assertOk()
+            ->assertJsonPath('compra.estado', OrdenCompra::ESTADO_ANULADA)
+            ->assertJsonPath('compra.usuario_anula_id', $usuario->id)
+            ->assertJsonPath('compra.motivo_anulacion', 'Orden duplicada por error de digitación.')
+            ->assertJsonPath('compra.anulador.id', $usuario->id);
+        $this->solicitudConToken($token)->getJson('/api/compras/'.$borrador->id)
+            ->assertOk()
+            ->assertJsonPath('compra.usuario_anula_id', $usuario->id)
+            ->assertJsonPath('compra.motivo_anulacion', 'Orden duplicada por error de digitación.')
+            ->assertJsonPath('compra.anulador.id', $usuario->id);
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $borrador->id,
+            'empresa_id' => $empresa->id,
+            'usuario_anula_id' => $usuario->id,
+            'motivo_anulacion' => 'Orden duplicada por error de digitación.',
+        ]);
 
         $orden = $this->crearOrden($token, $proveedor, $producto, 'OC-RECIBIDA', '1', '2');
         $this->solicitudConToken($token)->postJson('/api/compras/'.$orden->id.'/aprobar')->assertOk();
@@ -488,8 +533,69 @@ class ComprasApiTest extends TestCase
             ]],
         ])->assertCreated();
 
-        $this->solicitudConToken($token)->postJson('/api/compras/'.$orden->id.'/anular')->assertStatus(409);
-        $this->assertDatabaseHas('ordenes_compra', ['id' => $orden->id, 'estado' => 'recibida']);
+        $this->solicitudConToken($token)->postJson('/api/compras/'.$orden->id.'/anular', [
+            'motivo' => 'Intento inválido después de recibir.',
+        ])->assertStatus(409);
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $orden->id,
+            'estado' => OrdenCompra::ESTADO_RECIBIDA,
+            'usuario_anula_id' => null,
+            'motivo_anulacion' => null,
+            'anulado_at' => null,
+        ]);
+    }
+
+    public function test_anular_orden_de_otra_empresa_devuelve_404_y_no_escribe_auditoria(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        [$proveedorB, $productoB] = $this->prepararProveedorYProducto($empresaB, 'AJENA');
+        $ordenB = $this->crearOrden($tokenB, $proveedorB, $productoB, 'OC-AJENA', '1', '2');
+
+        $this->solicitudConToken($tokenA)->postJson('/api/compras/'.$ordenB->id.'/anular', [
+            'motivo' => 'Intento de anulación cruzada.',
+        ])->assertNotFound();
+
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $ordenB->id,
+            'empresa_id' => $empresaB->id,
+            'estado' => OrdenCompra::ESTADO_BORRADOR,
+            'usuario_anula_id' => null,
+            'motivo_anulacion' => null,
+            'anulado_at' => null,
+        ]);
+        $this->assertDatabaseMissing('ordenes_compra', [
+            'id' => $ordenB->id,
+            'empresa_id' => $empresaA->id,
+        ]);
+    }
+
+    public function test_anulacion_revierte_el_estado_y_la_auditoria_si_falla_despues_del_update(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador();
+        [$proveedor, $producto] = $this->prepararProveedorYProducto($empresa, 'ROLLBACK-ANULAR');
+        $orden = $this->crearOrden($token, $proveedor, $producto, 'OC-ROLLBACK-ANULAR', '1', '2');
+
+        OrdenCompra::updated(static function (OrdenCompra $orden): void {
+            if ($orden->estado === OrdenCompra::ESTADO_ANULADA) {
+                throw new RuntimeException('Fallo simulado al finalizar la anulacion.');
+            }
+        });
+
+        try {
+            app(CompraService::class)->anular($empresa, $usuario, (int) $orden->getKey(), 'Fallo de prueba.');
+            $this->fail('La falla simulada debe propagarse al invocador.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Fallo simulado al finalizar la anulacion.', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('ordenes_compra', [
+            'id' => $orden->id,
+            'estado' => OrdenCompra::ESTADO_BORRADOR,
+            'usuario_anula_id' => null,
+            'motivo_anulacion' => null,
+            'anulado_at' => null,
+        ]);
     }
 
     private function prepararAdministrador(): array

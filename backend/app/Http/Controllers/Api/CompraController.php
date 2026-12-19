@@ -75,6 +75,7 @@ class CompraController extends Controller
                     'proveedor',
                     'solicitante',
                     'aprobador',
+                    'anulador',
                     'detalles.producto',
                     'recepciones.almacen',
                     'recepciones.detalles.operacionInventario.movimientos',
@@ -145,8 +146,17 @@ class CompraController extends Controller
     public function anular(Request $request, string $compra): JsonResponse
     {
         $this->authorize('compras.anular');
-        $request->validate(['empresa_id' => ['prohibited']]);
-        $orden = $this->compras->anular($this->empresaDelContexto($request), $request->user(), (int) $compra);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'usuario_anula_id' => ['prohibited'],
+            'motivo' => ['required', 'string', 'min:3', 'max:1000'],
+        ]);
+        $orden = $this->compras->anular(
+            $this->empresaDelContexto($request),
+            $request->user(),
+            (int) $compra,
+            trim($datos['motivo']),
+        );
 
         return response()->json(['message' => 'Orden de compra anulada.', 'compra' => $orden]);
     }

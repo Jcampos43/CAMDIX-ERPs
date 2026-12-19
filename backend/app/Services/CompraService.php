@@ -200,9 +200,14 @@ class CompraService
         });
     }
 
-    public function anular(Empresa $empresa, User $usuario, int $ordenId): OrdenCompra
+    public function anular(Empresa $empresa, User $usuario, int $ordenId, string $motivo): OrdenCompra
     {
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($ordenId): OrdenCompra {
+        $motivo = trim($motivo);
+        if (mb_strlen($motivo) < 3) {
+            throw ValidationException::withMessages(['motivo' => 'Indique un motivo de anulación de al menos 3 caracteres.']);
+        }
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($ordenId, $usuario, $motivo): OrdenCompra {
             $orden = $empresaBloqueada->ordenesCompra()->whereKey($ordenId)->lockForUpdate()->firstOrFail();
 
             if (! in_array($orden->estado, [OrdenCompra::ESTADO_BORRADOR, OrdenCompra::ESTADO_APROBADA], true)
@@ -212,7 +217,9 @@ class CompraService
 
             $orden->forceFill([
                 'estado' => OrdenCompra::ESTADO_ANULADA,
+                'usuario_anula_id' => $usuario->getKey(),
                 'anulado_at' => now(),
+                'motivo_anulacion' => $motivo,
             ])->save();
 
             return $this->cargarOrden($empresaBloqueada, (int) $orden->getKey());
@@ -344,6 +351,7 @@ class CompraService
                 'proveedor',
                 'solicitante',
                 'aprobador',
+                'anulador',
                 'detalles.producto',
                 'recepciones.almacen',
                 'recepciones.detalles.operacionInventario.movimientos',

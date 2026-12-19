@@ -1957,6 +1957,10 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const [dateRanges, setDateRanges] = useState({});
   const [activeFilter, setActiveFilter] = useState('');
   const [modal, setModal] = useState(null);
+  const [actionToConfirm, setActionToConfirm] = useState(null);
+  const [actionReason, setActionReason] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionBusy, setActionBusy] = useState(false);
   const [selected, setSelected] = useState(null);
   const [workflow, setWorkflow] = useState(null);
   const may = (permission) => Boolean(permission && permissions?.includes(permission));
@@ -2018,7 +2022,39 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
     load();
   }
 
+  async function confirmarAnulacionCompra(event) {
+    event.preventDefault();
+    const motivo = actionReason.trim();
+    if (!actionToConfirm || motivo.length < 3) {
+      setActionError('Escribe un motivo de al menos 3 caracteres.');
+      return;
+    }
+    setActionBusy(true);
+    setActionError('');
+    try {
+      const result = await apiRequest(`${module.endpoint}/${actionToConfirm.id}/anular`, {
+        token,
+        method: 'POST',
+        body: { motivo },
+      });
+      setActionToConfirm(null);
+      setActionReason('');
+      onNotice({ type: 'success', text: result?.message || 'Orden de compra anulada.' });
+      load();
+    } catch (requestError) {
+      setActionError(requestError.message || 'No se pudo anular la orden de compra.');
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   async function recordAction(row, action) {
+    if (module.id === 'compras' && action === 'anular') {
+      setActionToConfirm(row);
+      setActionReason('');
+      setActionError('');
+      return;
+    }
     const id = row.id;
     const prompts = {
       aprobar: '¿Aprobar este documento?',
@@ -2123,6 +2159,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
       : workflow && <DocumentMovementModal key={`${workflow.kind}-${workflow.row.id}`} workflow={workflow} token={token} company={company} permissions={permissions} onClose={() => { setWorkflow(null); load(); }} onNotice={onNotice} onComplete={load} />}
     {selected && module.id === 'roles' && <RolePermissions role={selected} token={token} canEdit={may('roles.permisos.gestionar')} canUpdate={may('roles.editar')} onClose={() => setSelected(null)} onNotice={onNotice} />}
     {selected && module.id === 'usuarios' && <MemberRoles row={selected} token={token} canManage={may('usuarios.roles.gestionar')} onClose={() => setSelected(null)} onNotice={onNotice} />}
+    {actionToConfirm && module.id === 'compras' && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="purchase-cancel-title"><header className="modal-head"><div><span className="eyebrow">ANULACIÓN AUDITADA</span><h2 id="purchase-cancel-title">Anular {resourceRowTarget(module, actionToConfirm)}</h2></div><button type="button" className="icon-button" onClick={() => setActionToConfirm(null)} aria-label="Cerrar" disabled={actionBusy}>×</button></header>{actionError && <div className="form-error" role="alert">{actionError}</div>}<form className="stack-form" onSubmit={confirmarAnulacionCompra}><label>Motivo de anulación<textarea value={actionReason} onChange={(event) => setActionReason(event.target.value)} minLength={3} maxLength={1000} rows={4} required disabled={actionBusy} aria-describedby="purchase-cancel-help" /></label><small id="purchase-cancel-help">El motivo y tu usuario quedarán guardados en la auditoría de la orden. No se puede anular una orden con recepciones.</small><div className="form-actions"><button type="button" className="secondary-button" onClick={() => setActionToConfirm(null)} disabled={actionBusy}>Volver</button><button type="submit" className="primary-button danger-button" disabled={actionBusy || actionReason.trim().length < 3}>{actionBusy ? 'Anulando…' : 'Confirmar anulación'}</button></div></form></section></div>}
      {selected && module.id === 'compras' && <CompraDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('compras.devoluciones.ver')} canRegisterReturns={may('compras.devoluciones.registrar')} canRevertReturns={may('compras.devoluciones.revertir')} onClose={() => setSelected(null)} onNotice={onNotice} />}
      {selected && module.id === 'ventas' && <PedidoVentaDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('ventas.devoluciones.ver')} canRegisterReturns={may('ventas.devoluciones.registrar')} canRevertReturns={may('ventas.devoluciones.revertir')} canIssueCredit={may('cuentas_por_cobrar.registrar_ajustes')} canReverseCredit={may('cuentas_por_cobrar.anular_ajustes')} onClose={() => setSelected(null)} onNotice={onNotice} />}
     {selected && module.id === 'notas_venta' && <NotaVentaDetailModal note={selected} token={token} onClose={() => setSelected(null)} />}
