@@ -13,6 +13,7 @@ use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
 use App\Services\ConsumoMaterialProduccionService;
 use App\Services\MermaMaterialProduccionService;
+use App\Services\ReporteMermasProduccionService;
 use App\Services\ReservaMaterialProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -245,6 +246,30 @@ class OrdenProduccionController extends Controller
         return response()->json([
             'reservas' => array_map(fn (ReservaMaterialProduccion $reserva): array => $this->representarReserva($reserva),
                 $servicio->listar($empresa, (int) $registro->getKey())),
+        ]);
+    }
+
+    public function mermas(Request $request, ReporteMermasProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'pagina' => ['sometimes', 'integer', 'min:1'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+        $servicio->validarPeriodo($filtros['desde'], $filtros['hasta']);
+
+        return response()->json([
+            'reporte' => $servicio->consultar(
+                $empresa,
+                $filtros['desde'],
+                $filtros['hasta'],
+                $filtros['pagina'] ?? 1,
+                $filtros['por_pagina'] ?? 20,
+            ),
         ]);
     }
 

@@ -487,6 +487,71 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ]);
     }
 
+    public function test_historial_de_mermas_se_pagina_filtra_por_empresa_y_no_expone_costos(): void
+    {
+        $crearMermas = function (string $documento, string $sufijo, array $motivos): array {
+            [, $empresa, $token] = $this->prepararAdministrador($documento);
+            [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+                $empresa, $token, 'FORM-REPORTE-MERMA-'.$sufijo, 'Producto final '.$sufijo, 'Material '.$sufijo,
+                '1.000000', '1.000000', '0.0000',
+            );
+            $almacen = $empresa->almacenes()->create([
+                'codigo' => 'ALM-REPORTE-MERMA-'.$sufijo,
+                'nombre' => 'Almacen reporte '.$sufijo,
+                'activo' => true,
+            ]);
+            $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '5.000000');
+            $ordenId = $this->crearOrden($token, $formula, $version, 'OP-REPORTE-MERMA-'.$sufijo, '4.000000');
+            $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)
+                ->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+            $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+                'componente_id' => $componenteId,
+                'almacen_id' => $almacen->id,
+                'cantidad' => '3.000000',
+                'clave_idempotencia' => 'reporte-merma-reserva-'.$sufijo,
+            ])->assertCreated()->json('reserva.id');
+
+            foreach ($motivos as $indice => $motivo) {
+                $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas", [
+                    'cantidad' => '0.500000',
+                    'motivo' => $motivo,
+                    'clave_idempotencia' => 'reporte-merma-'.$sufijo.'-'.$indice,
+                ])->assertCreated();
+            }
+
+            return [$empresa, $token];
+        };
+
+        [, $tokenA] = $crearMermas('94811000027', 'A', ['Dano A primero', 'Dano A segundo']);
+        [, $tokenB] = $crearMermas('94811000028', 'B', ['Dato privado empresa B']);
+        $desde = now()->toDateString();
+        $hasta = $desde;
+
+        $paginaUno = $this->solicitudConToken($tokenA)
+            ->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}&pagina=1&por_pagina=1")
+            ->assertOk()
+            ->assertJsonPath('reporte.paginacion.total', 2)
+            ->assertJsonPath('reporte.paginacion.pagina', 1)
+            ->assertJsonPath('reporte.datos.0.tipo_movimiento', 'merma_produccion')
+            ->assertJsonPath('reporte.datos.0.cantidad', '0.500000')
+            ->assertJsonMissingPath('reporte.datos.0.costo_total_snapshot');
+        $this->assertStringNotContainsString('Dato privado empresa B', $paginaUno->getContent());
+        $this->assertStringNotContainsString('Material B', $paginaUno->getContent());
+
+        $this->solicitudConToken($tokenA)
+            ->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}&pagina=2&por_pagina=1")
+            ->assertOk()
+            ->assertJsonPath('reporte.paginacion.pagina', 2)
+            ->assertJsonPath('reporte.datos.0.orden_codigo', 'OP-REPORTE-MERMA-A');
+
+        $this->solicitudConToken($tokenA)
+            ->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}&empresa_id=2")
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+        Auth::forgetGuards();
+        $this->withToken('')->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}")->assertUnauthorized();
+    }
+
     public function test_merma_mayor_al_saldo_activo_se_rechaza_y_falla_el_kardex_sin_perder_la_reserva(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador('94811000025');

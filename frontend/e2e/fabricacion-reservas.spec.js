@@ -241,3 +241,46 @@ test('fabricacion: registra merma autorizada con motivo y clave idempotente', as
   expect(mermas[0].clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   expect(mermas[0]).not.toHaveProperty('empresa_id');
 });
+
+test('fabricacion: consulta historial paginado de mermas sin exponer costos ni empresa_id', async ({ page }) => {
+  const permisos = ['fabricacion.ordenes.ver'];
+  const consultas = [];
+  const prepararOrden = async () => {
+    await page.route('**/api/fabricacion/mermas**', async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      consultas.push({ method: request.method(), params: Object.fromEntries(url.searchParams.entries()) });
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        reporte: {
+          periodo: { desde: url.searchParams.get('desde'), hasta: url.searchParams.get('hasta') },
+          paginacion: { pagina: Number(url.searchParams.get('pagina') || 1), por_pagina: 20, total: 1, ultima_pagina: 1 },
+          datos: [{
+            id: 21,
+            orden_codigo: orden.codigo,
+            producto_codigo: 'MAT-BASE',
+            producto_nombre: 'Material base demo',
+            almacen_codigo: almacen.codigo,
+            almacen_nombre: almacen.nombre,
+            cantidad: '0.500000',
+            motivo: 'Daño documentado en preparación',
+            usuario_nombre: usuario.name,
+            movimiento_id: 88,
+            tipo_movimiento: 'merma_produccion',
+            registrada_at: '2026-12-19T10:30:00-05:00',
+          }],
+        },
+      }) });
+    });
+  };
+
+  await iniciarEmpresa(page, permisos, { prepararOrden });
+  await page.getByRole('button', { name: 'Historial de mermas' }).click();
+  await expect(page.getByRole('heading', { name: 'Historial de mermas de producción' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Historial de mermas de producción' })).toContainText('Daño documentado en preparación');
+  await expect(page.getByRole('table', { name: 'Historial de mermas de producción' })).toContainText('0.500000');
+  expect(consultas).toHaveLength(1);
+  expect(consultas[0].method).toBe('GET');
+  expect(consultas[0].params).toMatchObject({ pagina: '1', por_pagina: '20' });
+  expect(consultas[0].params).not.toHaveProperty('empresa_id');
+  await expect(page.getByRole('table', { name: 'Historial de mermas de producción' })).not.toContainText('costo_total_snapshot');
+});

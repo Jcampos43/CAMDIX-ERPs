@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO } from './fechasEmpresa.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './fabricacion-formulas.css';
 
@@ -38,6 +39,7 @@ function ErrorApi({ error, onRetry }) {
 }
 
 export default function FabricacionOrdenesPage({ token, company, permissions = [], readOnly = false, onNotice }) {
+  const hoyEmpresa = fechaISOEnZona(new Date(), company?.zona_horaria);
   const [ordenes, setOrdenes] = useState([]);
   const [paginacion, setPaginacion] = useState(null);
   const [pagina, setPagina] = useState(1);
@@ -80,11 +82,19 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [motivoMerma, setMotivoMerma] = useState('');
   const [guardandoMerma, setGuardandoMerma] = useState(false);
   const [errorFormularioMerma, setErrorFormularioMerma] = useState('');
+  const [mostrarHistorialMermas, setMostrarHistorialMermas] = useState(false);
+  const [mermas, setMermas] = useState([]);
+  const [paginaMermas, setPaginaMermas] = useState(1);
+  const [paginacionMermas, setPaginacionMermas] = useState(null);
+  const [desdeMermas, setDesdeMermas] = useState(() => primerDiaDelMesISO(hoyEmpresa));
+  const [hastaMermas, setHastaMermas] = useState(hoyEmpresa);
+  const [cargandoMermas, setCargandoMermas] = useState(false);
+  const [errorMermas, setErrorMermas] = useState('');
   const claveReserva = useRef(null);
   const claveLiberacion = useRef(null);
   const claveConsumo = useRef(null);
   const claveMerma = useRef(null);
-  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0 });
+  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0, mermas: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
   const puedePlanificar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('fabricacion.formulas.ver');
@@ -95,6 +105,30 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const puedeRegistrarMerma = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.registrar_mermas');
   const puedePlanificarOrdenes = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar');
   const puedeConsultarAlmacenes = permissions.includes('inventario.almacenes.ver');
+
+  const cargarMermas = useCallback(async (paginaSolicitada = paginaMermas) => {
+    if (!puedeVer) { setCargandoMermas(false); return; }
+    const actual = ++solicitudes.current.mermas;
+    setCargandoMermas(true);
+    setErrorMermas('');
+    const parametros = new URLSearchParams({
+      desde: desdeMermas,
+      hasta: hastaMermas,
+      pagina: String(paginaSolicitada),
+      por_pagina: '20',
+    });
+    try {
+      const respuesta = await apiRequest(`/fabricacion/mermas?${parametros.toString()}`, { token });
+      if (actual !== solicitudes.current.mermas) return;
+      setMermas(Array.isArray(respuesta.reporte?.datos) ? respuesta.reporte.datos : []);
+      setPaginacionMermas(respuesta.reporte?.paginacion ?? null);
+      setPaginaMermas(paginaSolicitada);
+    } catch (fallo) {
+      if (actual === solicitudes.current.mermas) setErrorMermas(fallo.message || 'No se pudo cargar el historial de mermas.');
+    } finally {
+      if (actual === solicitudes.current.mermas) setCargandoMermas(false);
+    }
+  }, [desdeMermas, hastaMermas, paginaMermas, puedeVer, token]);
 
   const cargar = useCallback(async (paginaSolicitada = pagina, termino = buscarAplicado) => {
     if (!puedeVer) { setCargando(false); return; }
@@ -393,6 +427,23 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       {puedePlanificar && <button type="button" className="primary-button" onClick={() => { setErrorFormulario(''); setFormulario({ ...FORMULARIO_VACIO }); cargarFormulas(); }} disabled={cargandoFormulas}>Planificar producción</button>}
     </header>
     <ErrorApi error={error} onRetry={() => cargar()} />
+    <div className="formula-inline-actions formula-history-toggle"><button type="button" className="secondary-button" aria-expanded={mostrarHistorialMermas} aria-controls="fabricacion-historial-mermas" onClick={() => { const mostrar = !mostrarHistorialMermas; setMostrarHistorialMermas(mostrar); if (mostrar) cargarMermas(1); }} disabled={cargandoMermas}>Historial de mermas</button></div>
+    {mostrarHistorialMermas && <section id="fabricacion-historial-mermas" className="formula-detail-panel formula-reservation-panel" aria-labelledby="fabricacion-historial-mermas-title">
+      <header className="formula-reservation-heading"><div><span className="eyebrow">TRAZABILIDAD OPERATIVA</span><h2 id="fabricacion-historial-mermas-title">Historial de mermas de producción</h2></div><button type="button" className="secondary-button" onClick={() => cargarMermas()} disabled={cargandoMermas}>{cargandoMermas ? 'Actualizando...' : 'Actualizar'}</button></header>
+      <form className="formula-search" role="search" onSubmit={(event) => { event.preventDefault(); cargarMermas(1); }}>
+        <label htmlFor="mermas-produccion-desde">Desde</label><input id="mermas-produccion-desde" type="date" value={desdeMermas} max={hastaMermas} onChange={(event) => setDesdeMermas(event.target.value)} required />
+        <label htmlFor="mermas-produccion-hasta">Hasta</label><input id="mermas-produccion-hasta" type="date" value={hastaMermas} min={desdeMermas} onChange={(event) => setHastaMermas(event.target.value)} required />
+        <button type="submit" className="secondary-button" disabled={cargandoMermas || !desdeMermas || !hastaMermas}>{cargandoMermas ? 'Consultando...' : 'Consultar'}</button>
+      </form>
+      <p className="formula-help">Consulta cantidades, motivos, orden, almacén y movimiento asociado. Este historial no presenta costos como resultado contable.</p>
+      <ErrorApi error={errorMermas} onRetry={() => cargarMermas()} />
+      {cargandoMermas && mermas.length === 0 ? <p className="formula-loading" role="status" aria-live="polite">Consultando historial de mermas...</p>
+        : mermas.length === 0 ? <p className="formula-empty-version">No hay mermas registradas para el período seleccionado.</p>
+          : <div className="formula-table-scroll"><table className="formula-table" aria-label="Historial de mermas de producción"><thead><tr><th scope="col">Registrada</th><th scope="col">Orden</th><th scope="col">Material</th><th scope="col">Almacén</th><th scope="col">Cantidad</th><th scope="col">Motivo</th><th scope="col">Usuario</th><th scope="col">Movimiento</th></tr></thead><tbody>
+            {mermas.map((merma) => <tr key={merma.id}><td data-label="Registrada">{formatearFechaEnZona(new Date(merma.registrada_at), company?.zona_horaria, { dateStyle: 'short', timeStyle: 'short' })}</td><td data-label="Orden">{merma.orden_codigo}</td><td data-label="Material">{merma.producto_codigo} · {merma.producto_nombre}</td><td data-label="Almacén">{merma.almacen_codigo} · {merma.almacen_nombre}</td><td data-label="Cantidad">{merma.cantidad}</td><td data-label="Motivo">{merma.motivo}</td><td data-label="Usuario">{merma.usuario_nombre}</td><td data-label="Movimiento">#{merma.movimiento_id} · {merma.tipo_movimiento}</td></tr>)}
+          </tbody></table></div>}
+      {paginacionMermas?.ultima_pagina > 1 && <div className="formula-pagination" role="group" aria-label="Paginación del historial de mermas"><button type="button" className="secondary-button" onClick={() => cargarMermas(Math.max(1, paginaMermas - 1))} disabled={cargandoMermas || paginaMermas <= 1}>Anterior</button><span aria-live="polite">Página {paginaMermas} de {paginacionMermas.ultima_pagina} · {paginacionMermas.total} registros</span><button type="button" className="secondary-button" onClick={() => cargarMermas(Math.min(paginacionMermas.ultima_pagina, paginaMermas + 1))} disabled={cargandoMermas || paginaMermas >= paginacionMermas.ultima_pagina}>Siguiente</button></div>}
+    </section>}
     <div className="formula-layout">
       <div className="formula-list-panel">
         <form className="formula-search" role="search" onSubmit={(event) => { event.preventDefault(); setPagina(1); setBuscarAplicado(buscar.trim()); }}>

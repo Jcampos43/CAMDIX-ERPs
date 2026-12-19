@@ -3147,4 +3147,16 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] Los detalles y agregados revisados mantienen joins por empresa; las exportaciones escapan texto con CsvSeguro y los permisos de reporte se combinan con lectura del modulo/cartera. No se mezclan monedas en un total simple y los documentos de venta se describen como comerciales no fiscales.
 - [x] ReportesApiTest: 23/23 pruebas, 383 aserciones. La suite Playwright ordinaria de la etapa anterior: 196 aprobadas y 12 pruebas reales opt-in omitidas; no se activaron estas integraciones en la suite ordinaria.
 - No se modifico codigo de reportes: la auditoria no encontro un defecto comprobable que justificara cambiarlo. No se verifico consistencia de snapshot de reportes multiconsulta durante escrituras concurrentes; es una cobertura de rendimiento/consistencia pendiente, no un fallo reproducido.
-- Siguiente tarea: exponer la trazabilidad operativa de mermas de fabricacion mediante una consulta/reportaje aislado por empresa y permisos existentes, sin presentar snapshots de costo como resultado contable.
+- Siguiente tarea: exponer la trazabilidad operativa de mermas de fabricacion mediante una consulta aislada por empresa y permisos existentes, sin presentar snapshots de costo como resultado contable.
+
+## Historial operativo de mermas de produccion — 2026-12-19
+
+- [x] Se agrego `GET /api/fabricacion/mermas`, protegido por Sanctum, empresa activa y controles SaaS, con el permiso existente `fabricacion.ordenes.ver`. Valida fechas, periodo inclusivo maximo de 366 dias y paginacion acotada; ignora cualquier intento de definir el ambito con `empresa_id`.
+- [x] El servicio une orden, componente, almacen, actor y movimiento con claves de empresa, pagina por fecha/ID y devuelve cantidad exacta a seis decimales. No serializa snapshots de costo ni los presenta como resultado contable.
+- [x] `FabricacionOrdenesPage` permite filtrar el historial por fechas, reintentar y paginarlo; Playwright comprueba los datos visibles y que la UI no envia `empresa_id` ni presenta costos.
+- [x] Cobertura: `OrdenesProduccionPlanificacionApiTest` **22/22, 288 aserciones**; suite completa PHP 8.3 **477/477, 5.920 aserciones**; pruebas frontend **26/26**; Playwright **197 aprobadas / 12 omitidas** (integraciones reales opt-in no activadas).
+- [x] La consulta del servicio se ejecuto contra MariaDB 10.4.32 en el esquema sintetico existente `camdix_erp_concurrency_test_20261207_102010`: devolvio 2 registros de fixture sin exponerlos en consola. No se ejecutaron migraciones ni se modifico otra base.
+- [x] Laravel Pint, `route:list --path=api/fabricacion/mermas -v`, ESLint, build Vite y `git diff --check` pasaron; Git solo reporto avisos de conversion LF/CRLF en dos archivos frontend.
+- No se agregaron migraciones ni se ejecutaron cambios de esquema. La ruta responde 503 de forma controlada si el esquema del entorno aun no contiene la tabla de mermas.
+- Avance conservador: ERP **79%** / MVP navegable **98%**; expresa amplitud funcional, no aceptacion manual ni preparacion para produccion.
+- Siguiente tarea concreta: revisar y completar las pruebas pendientes de niveles/umbrales de stock y su uso real en disponibilidad. Despues continuar lotes, series y vencimientos que falten segun el estado del codigo; mantener bloqueada la valoracion de producto terminado hasta obtener politica contable especializada.

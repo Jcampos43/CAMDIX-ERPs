@@ -2152,4 +2152,6 @@ Siguiente secuencia tecnica:
 
 La auditoria de ReportesController, ReportesService, AntiguedadSaldosService, rutas, CSV, UI y ReportesApiTest no encontro un defecto reproducible que requiera cambios. Las rutas verificadas usan autenticacion Sanctum, contexto empresarial y controles SaaS; las consultas revisadas filtran la empresa y el cliente no puede sustituirla. Las exportaciones neutralizan formulas en los campos de texto relevantes y aplican lectura del modulo/cartera.
 
-Siguiente alcance autonomo y de bajo riesgo: agregar una consulta operativa paginada de mermas de fabricacion con su motivo, origen, actor y movimiento, aislada por empresa. No exponer costo como resultado financiero/contable. La consulta puede reutilizar fabricacion.ordenes.ver y la exportacion requiere reportes.exportar; no crear permisos redundantes salvo que el codigo actual muestre una necesidad real.
+La consulta operativa paginada de mermas ya esta implementada: `GET /api/fabricacion/mermas` utiliza la empresa validada, filtra por periodo y pagina motivo, origen, actor y movimiento sin exponer snapshots de costo como resultado contable. Ver PROGRESO.md para pruebas PHP, Playwright y verificacion del servicio en MariaDB.
+
+Siguiente tarea: completar las pruebas pendientes de niveles/umbrales de stock y revisar que alertas y disponibilidad coincidan con existencias, reservas y movimientos. Luego avanzar la cobertura pendiente de lotes, series y vencimientos. No alterar la politica de costo medio movil ni inventar saldos de trazabilidad historicos.
