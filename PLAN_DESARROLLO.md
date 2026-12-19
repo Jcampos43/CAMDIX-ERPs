@@ -2164,3 +2164,8 @@ Siguiente tarea: auditar las brechas restantes de lotes, series, vencimientos y 
 La transición de lotes y series ya tiene E2E real React/Laravel/MariaDB y una prueba InnoDB reproducible con dos conexiones independientes. La prueba conserva stock y kardex, y comprueba que solicitudes concurrentes con la misma clave de idempotencia comparten una única transición auditada. Ejecutable solo después de su preflight: backend/tests/Support/mariadb_concurrencia_transicion_trazabilidad.php --preflight y luego --run, apuntando a un esquema sintético aislado permitido. No se limpian fixtures.
 
 PHPUnit dirigido: 9 pruebas / 59 aserciones; E2E real: 1/1; MariaDB/InnoDB: contención observada y replay idempotente confirmado. La revisión no justificó cambios de lógica productiva. Próximo bloque: revisar seguridad/rendimiento e integraciones opt-in restantes, sin reabrir módulos cuya cobertura esté vigente salvo defecto reproducible.
+
+
+## Auditoría de advisories de dependencias — 2026-12-19
+
+El script `scripts/auditar-dependencias.ps1` pasó con PHP 8.3.37: `composer audit --locked` no encontró advisories y `npm audit` reportó cero vulnerabilidades en los lockfiles de backend y frontend. No se alteraron dependencias. Repetir esta comprobación antes de publicar una release; este resultado no sustituye la política de expiración de PAT ni la revisión de seguridad operativa para producción.

@@ -3180,3 +3180,10 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Se conservaron los fixtures ficticios. No se ejecutaron migraciones, no se modificaron datos de existencias preexistentes ni se tocó camdix_erp. PHP lint, Pint y el diff check quedaron aprobados.
 - Pendientes de mayor alcance: terminar el inventario de E2E reales opt-in, mantener el tratamiento contable de fabricación sujeto a validación especializada y no habilitar emisión fiscal hasta verificar artefactos oficiales.
 - Siguiente tarea concreta: continuar la auditoría de seguridad/rendimiento de módulos ya implementados y cerrar brechas de integración demostrables; conservar como bloqueos humanos la clasificación de datos de la base principal, la aceptación manual de accesibilidad y las validaciones especializadas.
+
+
+## Auditoría en línea de dependencias — 2026-12-19
+
+- Se ejecutó `scripts/auditar-dependencias.ps1` con PHP 8.3.37: `composer audit --locked` no encontró avisos; `npm audit` encontró 0 vulnerabilidades en los lockfiles de backend y frontend.
+- No se instalaron ni actualizaron dependencias ni se modificaron manifiestos o lockfiles.
+- Es una comprobación puntual contra los advisories disponibles hoy; repetir antes de cada release. Siguen pendientes la política PAT/renovación para producción, revisión manual de accesibilidad y controles externos documentados.
