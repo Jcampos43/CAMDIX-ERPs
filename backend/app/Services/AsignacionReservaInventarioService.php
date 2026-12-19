@@ -513,6 +513,7 @@ class AsignacionReservaInventarioService
             foreach ($reservasProduccion as $reserva) {
                 $produccionPendiente = $produccionPendiente->plus(
                     $this->cantidad((string) $reserva->cantidad_reservada)
+                        ->minus($this->cantidad((string) ($reserva->cantidad_consumida ?? '0')))
                         ->minus($this->cantidad((string) $reserva->cantidad_liberada)),
                 );
             }

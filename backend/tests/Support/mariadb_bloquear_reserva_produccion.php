@@ -28,7 +28,7 @@ $database = DB::connection()->getDatabaseName();
 $version = (string) DB::selectOne('SELECT VERSION() AS version')->version;
 $tablasRequeridas = [
     'empresas', 'empresa_usuario', 'ordenes_produccion', 'orden_produccion_componentes',
-    'reservas_materiales_produccion', 'reservas_materiales_produccion_eventos',
+    'reservas_materiales_produccion', 'reservas_materiales_produccion_eventos', 'consumos_materiales_produccion',
     'existencias_almacen', 'movimientos_inventario',
 ];
 $tablasInnoDb = DB::table('information_schema.TABLES')
@@ -40,16 +40,18 @@ $migracionesRequeridas = [
     '2026_12_17_170000_create_fabricacion_formula_tables',
     '2026_12_17_180000_create_ordenes_produccion_tables',
     '2026_12_18_120000_create_reservas_materiales_produccion_tables',
+    '2026_12_19_100000_add_consumo_a_reservas_materiales_produccion',
+    '2026_12_19_101000_grant_fabricacion_consumo_permission',
 ];
 $migracionesAplicadas = DB::table('migrations')->whereIn('migration', $migracionesRequeridas)->count();
 
 if (app()->environment() !== 'local' || PHP_VERSION !== '8.3.37'
     || config('database.default') !== 'mariadb'
-    || ! str_starts_with($database, 'camdix_erp_demo_')
+    || (! str_starts_with($database, 'camdix_erp_demo_') && ! str_starts_with($database, 'camdix_erp_concurrency_test_'))
     || ! str_contains($version, '10.4.32-MariaDB')
     || $tablasInnoDb !== count($tablasRequeridas)
     || $migracionesAplicadas !== count($migracionesRequeridas)) {
-    fwrite(STDERR, "Preflight refused: only the verified local MariaDB demo with the required InnoDB schema is allowed.\n");
+    fwrite(STDERR, "Preflight refused: only a verified local demo or concurrency-test MariaDB schema with required InnoDB migrations is allowed.\n");
     exit(3);
 }
 

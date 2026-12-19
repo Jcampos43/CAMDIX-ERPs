@@ -370,6 +370,80 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
     }
 
+    public function test_consumo_real_descuenta_reserva_y_existencia_con_kardex_idempotente(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000021');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-CONS-MAT', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-CONS-MAT', 'nombre' => 'Almacen de produccion', 'activo' => true]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '12.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-CONS-MAT', '10.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '6.000000', 'clave_idempotencia' => 'op-cons-res-001',
+        ])->assertCreated()->json('reserva.id');
+        $cantidadMovimientos = $empresa->movimientosInventario()->count();
+        $payload = ['cantidad' => '3.000000', 'clave_idempotencia' => 'op-cons-001'];
+
+        $primero = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", $payload)
+            ->assertCreated()->assertJsonPath('repetida', false)->assertJsonPath('consumo.cantidad', '3.000000')
+            ->assertJsonPath('consumo.tipo_movimiento', 'consumo_produccion')->json('consumo.id');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", $payload)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('consumo.id', $primero);
+
+        $this->assertSame($cantidadMovimientos + 1, $empresa->movimientosInventario()->count());
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '9.000000',
+        ]);
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_consumida' => '3.000000', 'estado' => 'parcial',
+        ]);
+        $this->assertDatabaseHas('ordenes_produccion', ['empresa_id' => $empresa->id, 'id' => $ordenId, 'estado' => 'en_proceso']);
+        $this->assertDatabaseCount('consumos_materiales_produccion', 1);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 2);
+        $this->assertDatabaseHas('movimientos_inventario', [
+            'empresa_id' => $empresa->id, 'producto_id' => $materiaPrima->id,
+            'tipo' => 'consumo_produccion', 'cantidad' => '3.000000',
+        ]);
+    }
+
+    public function test_fallo_al_registrar_kardex_revierte_consumo_y_conserva_la_reserva(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000022');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-CONS-ROLLBACK', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-CONS-ROLLBACK', 'nombre' => 'Almacen de produccion', 'activo' => true]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '5.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-CONS-ROLLBACK', '4.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000', 'clave_idempotencia' => 'op-cons-res-rollback',
+        ])->assertCreated()->json('reserva.id');
+        DB::statement("CREATE TRIGGER forzar_fallo_movimiento_cons_prod BEFORE INSERT ON movimientos_inventario BEGIN SELECT RAISE(ABORT, 'fallo de prueba'); END");
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", [
+            'cantidad' => '2.000000', 'clave_idempotencia' => 'op-cons-fallo-001',
+        ])->assertServerError();
+
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_consumida' => '0.000000', 'estado' => 'activa',
+        ]);
+        $this->assertDatabaseHas('ordenes_produccion', ['empresa_id' => $empresa->id, 'id' => $ordenId, 'estado' => 'planificada']);
+        $this->assertDatabaseCount('consumos_materiales_produccion', 0);
+        $this->assertDatabaseCount('reservas_materiales_produccion_eventos', 1);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '5.000000',
+        ]);
+    }
+
     public function test_reserva_insuficiente_no_crea_registros_y_fallo_del_evento_revierte_la_liberacion(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador('94811000012');
@@ -422,10 +496,28 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ]);
         $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RES-FEFO', '3.000000');
         $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
-        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+        $reservaProduccion = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
             'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
             'cantidad' => '3.000000', 'clave_idempotencia' => 'op-reserva-fefo-001',
-        ])->assertCreated();
+        ])->assertCreated()->json('reserva');
+
+        $consumo = $this->solicitudConToken($token)->postJson(
+            "/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaProduccion['id']}/consumir",
+            ['cantidad' => '2.000000', 'clave_idempotencia' => 'op-consumo-fefo-001'],
+        )->assertCreated()->assertJsonPath('consumo.tipo_movimiento', 'consumo_produccion')->json('consumo');
+        $lotesConsumidos = DB::table('movimiento_inventario_lotes as ml')
+            ->join('inventario_lotes as l', function ($join): void {
+                $join->on('l.empresa_id', '=', 'ml.empresa_id')->on('l.id', '=', 'ml.lote_id');
+            })
+            ->where('ml.empresa_id', $empresa->id)
+            ->where('ml.movimiento_id', $consumo['movimiento_id'])
+            ->orderBy('ml.id')
+            ->get(['l.codigo_lote', 'ml.cantidad'])
+            ->map(fn (object $fila): array => [
+                'codigo_lote' => $fila->codigo_lote,
+                'cantidad' => (string) BigDecimal::of((string) $fila->cantidad)->toScale(6, RoundingMode::Unnecessary),
+            ])->all();
+        $this->assertSame([['codigo_lote' => 'LOTE-TEMPRANO', 'cantidad' => '2.000000']], $lotesConsumidos);
 
         $cliente = $empresa->terceros()->create([
             'tipo_documento' => 'RUC', 'numero_documento' => 'CLI-RES-FEFO',
@@ -459,8 +551,47 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ])->all());
         $this->assertDatabaseHas('existencias_almacen', [
             'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
-            'producto_id' => $materiaPrima->id, 'cantidad' => '10.000000',
+            'producto_id' => $materiaPrima->id, 'cantidad' => '8.000000',
         ]);
+    }
+
+    public function test_consumo_real_rechaza_lote_que_vencio_despues_de_reservarse(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000023');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-RES-VENCIDO', 'Producto final', 'Material con vencimiento', '1.000000', '1.000000', '0.0000',
+        );
+        $materiaPrima->forceFill(['controla_lotes' => true, 'controla_vencimientos' => true])->save();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-RES-VENCIDO', 'nombre' => 'Vencimientos', 'activo' => true]);
+        $this->registrarSaldoConLotes($token, $materiaPrima->id, $almacen->id, '5.000000', [
+            ['codigo_lote' => 'LOTE-RESERVA-VENCE', 'cantidad' => '5.000000', 'fecha_vencimiento' => '2099-01-01'],
+        ]);
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RES-VENCIDO', '2.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '2.000000', 'clave_idempotencia' => 'op-reserva-vence-001',
+        ])->assertCreated()->json('reserva.id');
+        $movimientosIniciales = $empresa->movimientosInventario()->count();
+
+        $empresa->lotesInventario()->where('codigo_lote', 'LOTE-RESERVA-VENCE')->update([
+            'fecha_vencimiento' => now($empresa->zona_horaria ?: 'UTC')->subDay()->toDateString(),
+        ]);
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", [
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-consumo-vencido-001',
+        ])->assertStatus(409);
+
+        $this->assertSame($movimientosIniciales, $empresa->movimientosInventario()->count());
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_consumida' => '0.000000', 'estado' => 'activa',
+        ]);
+        $this->assertDatabaseHas('existencias_almacen', [
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id,
+            'producto_id' => $materiaPrima->id, 'cantidad' => '5.000000',
+        ]);
+        $this->assertDatabaseCount('consumos_materiales_produccion', 0);
     }
 
     public function test_clave_foranea_compuesta_impide_vincular_componente_de_otra_orden_de_la_misma_empresa(): void

@@ -13,6 +13,8 @@ class OrdenProduccion extends Model
 
     public const ESTADO_CANCELADA = 'cancelada';
 
+    public const ESTADO_EN_PROCESO = 'en_proceso';
+
     protected $table = 'ordenes_produccion';
 
     protected $fillable = [

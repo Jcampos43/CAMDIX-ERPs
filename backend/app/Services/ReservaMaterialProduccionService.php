@@ -69,7 +69,7 @@ class ReservaMaterialProduccionService
                 ->whereKey($ordenId)
                 ->lockForUpdate()
                 ->firstOrFail();
-            abort_unless($orden->estado === OrdenProduccion::ESTADO_PLANIFICADA, 409, 'Solo se pueden reservar materiales de una orden planificada.');
+            abort_unless(in_array($orden->estado, [OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::ESTADO_EN_PROCESO], true), 409, 'La orden no admite reservas de materiales.');
 
             $componente = OrdenProduccionComponente::query()
                 ->where('empresa_id', $bloqueada->getKey())
@@ -135,6 +135,7 @@ class ReservaMaterialProduccionService
                 'almacen_id' => $almacen->getKey(),
                 'usuario_id' => $usuario->getKey(),
                 'cantidad_reservada' => (string) $cantidad,
+                'cantidad_consumida' => '0.000000',
                 'cantidad_liberada' => '0.000000',
                 'estado' => 'activa',
                 'clave_idempotencia' => $clave,
@@ -201,7 +202,7 @@ class ReservaMaterialProduccionService
                 ->whereKey($ordenId)
                 ->lockForUpdate()
                 ->firstOrFail();
-            abort_unless($orden->estado === OrdenProduccion::ESTADO_PLANIFICADA, 409, 'Solo se pueden liberar materiales de una orden planificada.');
+            abort_unless(in_array($orden->estado, [OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::ESTADO_EN_PROCESO], true), 409, 'La orden no admite liberar reservas de materiales.');
 
             $reserva = ReservaMaterialProduccion::query()
                 ->where('empresa_id', $bloqueada->getKey())
@@ -281,6 +282,7 @@ class ReservaMaterialProduccionService
     private function restante(object $reserva): BigDecimal
     {
         return $this->cantidad((string) $reserva->cantidad_reservada)
+            ->minus($this->cantidad((string) ($reserva->cantidad_consumida ?? '0')))
             ->minus($this->cantidad((string) $reserva->cantidad_liberada));
     }
 

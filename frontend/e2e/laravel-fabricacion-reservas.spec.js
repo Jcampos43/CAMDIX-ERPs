@@ -29,7 +29,7 @@ async function esperarArchivo(ruta, proceso, timeoutMs = 30_000) {
 
 async function esperarContencionInnoDb({ transactionId, directorio, coordinador, timeoutMs = 20_000 }) {
   const database = process.env.DB_DATABASE || '';
-  if (!/^camdix_erp_demo_[a-z0-9_]+$/i.test(database) || !/^\d+$/.test(transactionId)) {
+  if (!/^(camdix_erp_demo_[a-z0-9_]+|camdix_erp_concurrency_test_[a-z0-9_]+)$/i.test(database) || !/^\d+$/.test(transactionId)) {
     throw new Error('El observador requiere el ID de transaccion y el esquema demo local verificados.');
   }
 
@@ -53,7 +53,7 @@ async function esperarContencionInnoDb({ transactionId, directorio, coordinador,
   throw new Error(`MariaDB solo mostró ${lastWaiters} solicitudes esperando el bloqueo de empresa.`);
 }
 
-async function reservarConContencionInnoDb({ request, headers, empresaId, ordenes, almacenId }) {
+async function ejecutarConContencionInnoDb({ empresaId, crearSolicitudes }) {
   if (!apiBaseAlterna) throw new Error('La E2E concurrente requiere dos servidores API independientes.');
 
   const tempRoot = path.resolve(os.tmpdir());
@@ -70,23 +70,12 @@ async function reservarConContencionInnoDb({ request, headers, empresaId, ordene
     String(empresaId),
     directorioResuelto,
   ], { cwd: backendRoot, stdio: 'ignore' });
-  const payload = (orden) => ({
-    componente_id: orden.componentes[0].id,
-    almacen_id: almacenId,
-    cantidad: '8.000000',
-    clave_idempotencia: randomUUID(),
-  });
   const solicitudes = [];
 
   try {
     await esperarArchivo(path.join(directorioResuelto, 'locked'), coordinador);
     const transactionId = (await readFile(path.join(directorioResuelto, 'locked'), 'utf8')).trim();
-    const urlA = `${apiBase}/fabricacion/ordenes/${ordenes[0].id}/reservas`;
-    const urlB = `${apiBaseAlterna}/fabricacion/ordenes/${ordenes[1].id}/reservas`;
-    solicitudes.push(
-      request.post(urlA, { headers, data: payload(ordenes[0]), timeout: 40_000 }),
-      request.post(urlB, { headers, data: payload(ordenes[1]), timeout: 40_000 }),
-    );
+    solicitudes.push(...crearSolicitudes());
 
     const waiters = await esperarContencionInnoDb({ transactionId, directorio: directorioResuelto, coordinador });
     await writeFile(path.join(directorioResuelto, 'release'), '1');
@@ -106,7 +95,36 @@ async function reservarConContencionInnoDb({ request, headers, empresaId, ordene
   }
 }
 
-test('fabricación real: React reserva materiales y dos solicitudes no sobreasignan stock InnoDB', async ({ page, request }) => {
+async function reservarConContencionInnoDb({ request, headers, empresaId, ordenes, almacenId }) {
+  const payload = (orden) => ({
+    componente_id: orden.componentes[0].id,
+    almacen_id: almacenId,
+    cantidad: '8.000000',
+    clave_idempotencia: randomUUID(),
+  });
+
+  return ejecutarConContencionInnoDb({
+    empresaId,
+    crearSolicitudes: () => [
+      request.post(`${apiBase}/fabricacion/ordenes/${ordenes[0].id}/reservas`, { headers, data: payload(ordenes[0]), timeout: 40_000 }),
+      request.post(`${apiBaseAlterna}/fabricacion/ordenes/${ordenes[1].id}/reservas`, { headers, data: payload(ordenes[1]), timeout: 40_000 }),
+    ],
+  });
+}
+
+async function consumirConContencionInnoDb({ request, headers, empresaId, ordenId, reservaId }) {
+  const payload = () => ({ cantidad: '2.000000', clave_idempotencia: randomUUID() });
+
+  return ejecutarConContencionInnoDb({
+    empresaId,
+    crearSolicitudes: () => [
+      request.post(`${apiBase}/fabricacion/ordenes/${ordenId}/reservas/${reservaId}/consumir`, { headers, data: payload(), timeout: 40_000 }),
+      request.post(`${apiBaseAlterna}/fabricacion/ordenes/${ordenId}/reservas/${reservaId}/consumir`, { headers, data: payload(), timeout: 40_000 }),
+    ],
+  });
+}
+
+test('fabricación real: React reserva y consume materiales con contención InnoDB', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere Laravel y un esquema MariaDB demo local preparado.');
   test.skip(!apiBaseAlterna, 'La prueba de concurrencia requiere un segundo servidor API independiente.');
   test.setTimeout(240_000);
@@ -254,6 +272,59 @@ test('fabricación real: React reserva materiales y dos solicitudes no sobreasig
   expect(fisicoDespues.existencias.data[0].cantidad).toBe('20.000000');
   expect(kardexDespues.movimientos.data).toHaveLength(kardexAntes.movimientos.data.length);
 
+  const filaReservaUi = panel.getByRole('table', { name: /Reservas de materiales/ })
+    .getByRole('row')
+    .filter({ hasText: material.producto.codigo });
+  await filaReservaUi.getByRole('button', { name: 'Consumir', exact: true }).click();
+  const dialogoConsumo = page.getByRole('dialog', { name: 'Registrar consumo real' });
+  await dialogoConsumo.getByLabel('Cantidad consumida').fill('2.000000');
+  const solicitudConsumo = page.waitForRequest((solicitud) => (
+    solicitud.url().endsWith(`/api/fabricacion/ordenes/${ordenUi.id}/reservas/${reservasUi.reservas[0].id}/consumir`)
+    && solicitud.method() === 'POST'
+  ));
+  const respuestaConsumo = page.waitForResponse((respuesta) => (
+    respuesta.url().includes('/consumir') && respuesta.request().method() === 'POST'
+  ));
+  await dialogoConsumo.getByRole('button', { name: 'Confirmar consumo' }).click();
+  expect((await respuestaConsumo).status()).toBe(201);
+  const cuerpoConsumo = (await solicitudConsumo).postDataJSON();
+  expect(cuerpoConsumo).not.toHaveProperty('empresa_id');
+  expect(cuerpoConsumo).toMatchObject({ cantidad: '2.000000' });
+  expect(cuerpoConsumo.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  await expect(panel.locator('tbody tr').filter({ hasText: material.producto.codigo })).toContainText('2.000000');
+
+  const repeticionConsumo = await request.post(
+    `${apiBase}/fabricacion/ordenes/${ordenUi.id}/reservas/${reservasUi.reservas[0].id}/consumir`,
+    { headers, data: cuerpoConsumo },
+  );
+  expect(repeticionConsumo.status()).toBe(200);
+  expect((await repeticionConsumo.json()).repetida).toBe(true);
+  const consumos = await getJson(`/fabricacion/ordenes/${ordenUi.id}/reservas`);
+  expect(consumos.reservas[0]).toMatchObject({ cantidad_consumida: '2.000000', cantidad_activa: '3.062500' });
+  const fisicoConsumido = await getJson(`/inventario/existencias?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  const kardexConsumido = await getJson(`/inventario/kardex?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  expect(fisicoConsumido.existencias.data[0].cantidad).toBe('18.000000');
+  expect(kardexConsumido.movimientos.data).toHaveLength(kardexAntes.movimientos.data.length + 1);
+  expect(kardexConsumido.movimientos.data.at(-1).tipo).toBe('consumo_produccion');
+
+  const empresaActiva = await getJson('/empresa-activa');
+  const carreraConsumo = await consumirConContencionInnoDb({
+    request,
+    headers,
+    empresaId: empresaActiva.empresa.id,
+    ordenId: ordenUi.id,
+    reservaId: reservasUi.reservas[0].id,
+  });
+  expect(carreraConsumo.waiters).toBeGreaterThanOrEqual(2);
+  expect(carreraConsumo.respuestas.map((respuesta) => respuesta.status()).sort()).toEqual([201, 409]);
+  const consumoConcurrido = await getJson(`/fabricacion/ordenes/${ordenUi.id}/reservas`);
+  expect(consumoConcurrido.reservas[0]).toMatchObject({ cantidad_consumida: '4.000000', cantidad_activa: '1.062500' });
+  const fisicoConcurrido = await getJson(`/inventario/existencias?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  const kardexConcurrido = await getJson(`/inventario/kardex?almacen_id=${almacenUi.almacen.id}&producto_id=${material.producto.id}`);
+  expect(fisicoConcurrido.existencias.data[0].cantidad).toBe('16.000000');
+  expect(kardexConcurrido.movimientos.data).toHaveLength(kardexAntes.movimientos.data.length + 2);
+  expect(kardexConcurrido.movimientos.data.at(-1).tipo).toBe('consumo_produccion');
+
   const ordenesCarrera = [];
   for (const lado of ['A', 'B']) {
     const creada = await post('/fabricacion/ordenes', {
@@ -264,7 +335,6 @@ test('fabricación real: React reserva materiales y dos solicitudes no sobreasig
     });
     ordenesCarrera.push(creada.orden);
   }
-  const empresaActiva = await getJson('/empresa-activa');
   const carrera = await reservarConContencionInnoDb({
     request,
     headers,

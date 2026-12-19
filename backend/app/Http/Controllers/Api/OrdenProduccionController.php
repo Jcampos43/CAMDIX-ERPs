@@ -11,6 +11,7 @@ use App\Models\OrdenProduccionCancelacion;
 use App\Models\OrdenProduccionComponente;
 use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
+use App\Services\ConsumoMaterialProduccionService;
 use App\Services\ReservaMaterialProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -33,7 +34,7 @@ class OrdenProduccionController extends Controller
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
             'buscar' => ['sometimes', 'string', 'max:100'],
-            'estado' => ['sometimes', Rule::in([OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::ESTADO_CANCELADA])],
+            'estado' => ['sometimes', Rule::in([OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::ESTADO_EN_PROCESO, OrdenProduccion::ESTADO_CANCELADA])],
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
@@ -299,6 +300,38 @@ class OrdenProduccionController extends Controller
         ]);
     }
 
+    public function consumirMaterial(Request $request, string $orden, string $reserva, ConsumoMaterialProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.consumir');
+        $empresa = $this->empresaDelContexto($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'clave_idempotencia' => ['required', 'string', 'min:1', 'max:90'],
+        ]);
+
+        $resultado = $servicio->consumir($empresa, $actor, (int) $orden, (int) $reserva, $datos);
+        $consumo = $resultado['consumo'];
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'El consumo ya habia sido registrado.' : 'Consumo de material registrado en el kardex.',
+            'repetida' => $resultado['repetida'],
+            'consumo' => [
+                'id' => (int) $consumo->getKey(),
+                'orden_produccion_id' => (int) $consumo->orden_produccion_id,
+                'reserva_material_id' => (int) $consumo->reserva_material_id,
+                'movimiento_id' => (int) $consumo->movimiento_id,
+                'cantidad' => (string) $consumo->cantidad,
+                'costo_unitario_snapshot' => (string) $consumo->costo_unitario_snapshot,
+                'costo_total_snapshot' => (string) $consumo->costo_total_snapshot,
+                'tipo_movimiento' => $consumo->movimiento?->tipo,
+                'created_at' => $consumo->created_at,
+            ],
+        ], $resultado['repetida'] ? 200 : 201);
+    }
+
     public function cancelar(Request $request, string $orden): JsonResponse
     {
         $this->authorize('fabricacion.ordenes.cancelar');
@@ -440,7 +473,9 @@ class OrdenProduccionController extends Controller
             ],
             'cantidad_reservada' => (string) $reserva->cantidad_reservada,
             'cantidad_liberada' => (string) $reserva->cantidad_liberada,
+            'cantidad_consumida' => (string) $reserva->cantidad_consumida,
             'cantidad_activa' => (string) BigDecimal::of((string) $reserva->cantidad_reservada)
+                ->minus((string) $reserva->cantidad_consumida)
                 ->minus((string) $reserva->cantidad_liberada)->toScale(6, RoundingMode::Unnecessary),
             'estado' => $reserva->estado,
             'eventos' => $reserva->relationLoaded('eventos') ? $reserva->eventos->map(fn (object $evento): array => [

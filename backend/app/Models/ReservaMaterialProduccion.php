@@ -23,6 +23,7 @@ class ReservaMaterialProduccion extends Model
             'almacen_id' => 'integer',
             'usuario_id' => 'integer',
             'cantidad_reservada' => 'decimal:6',
+            'cantidad_consumida' => 'decimal:6',
             'cantidad_liberada' => 'decimal:6',
         ];
     }
