@@ -2148,3 +2148,8 @@ Siguiente secuencia tecnica:
 2. Corregir solo defectos observables con pruebas, sin presentar indicadores operativos como resultados contables.
 3. Mantener como bloque contable para produccion terminada: WIP, costos directos/indirectos, variaciones, capitalizacion y tratamiento contable de mermas.
 4. Continuar con seguridad, rendimiento e integracion frontend en tareas independientes. La emision fiscal sigue deshabilitada hasta verificar artefactos oficiales vigentes.
+## Auditoria de reportes — 2026-12-19
+
+La auditoria de ReportesController, ReportesService, AntiguedadSaldosService, rutas, CSV, UI y ReportesApiTest no encontro un defecto reproducible que requiera cambios. Las rutas verificadas usan autenticacion Sanctum, contexto empresarial y controles SaaS; las consultas revisadas filtran la empresa y el cliente no puede sustituirla. Las exportaciones neutralizan formulas en los campos de texto relevantes y aplican lectura del modulo/cartera.
+
+Siguiente alcance autonomo y de bajo riesgo: agregar una consulta operativa paginada de mermas de fabricacion con su motivo, origen, actor y movimiento, aislada por empresa. No exponer costo como resultado financiero/contable. La consulta puede reutilizar fabricacion.ordenes.ver y la exportacion requiere reportes.exportar; no crear permisos redundantes salvo que el codigo actual muestre una necesidad real.
