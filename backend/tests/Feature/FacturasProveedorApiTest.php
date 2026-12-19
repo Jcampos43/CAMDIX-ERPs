@@ -150,6 +150,60 @@ class FacturasProveedorApiTest extends TestCase
         $this->assertDatabaseCount('factura_proveedor_detalles', 2);
     }
 
+    public function test_factura_consolida_una_recepcion_parcial_y_otra_completa_de_ordenes_distintas(): void
+    {
+        [$empresa, $token, $proveedor, $ordenCompleta, $recepcionCompleta, $detalleCompleto, $usuario] = $this->prepararCompra('CONSOLIDADA-MIXTA');
+        $compras = app(CompraService::class);
+        $ordenParcial = $compras->crear($empresa, $usuario, [
+            'tercero_id' => $proveedor->getKey(),
+            'numero' => 'OC-CONSOLIDADA-PARCIAL',
+            'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $detalleCompleto->detalleCompra->producto_id, 'cantidad' => '5', 'precio_unitario' => '20.00']],
+        ]);
+        $compras->aprobar($empresa, $usuario, (int) $ordenParcial->getKey());
+        $detalleOrdenParcial = $ordenParcial->detalles()->firstOrFail();
+        $recepcionParcial = $compras->registrarRecepcion($empresa, $usuario, (int) $ordenParcial->getKey(), [
+            'numero' => 'REC-CONSOLIDADA-PARCIAL',
+            'almacen_id' => $recepcionCompleta->almacen_id,
+            'fecha' => '2026-12-07',
+            'detalles' => [[
+                'detalle_id' => $detalleOrdenParcial->getKey(),
+                'cantidad' => '2',
+                'costo_unitario' => '20.00',
+            ]],
+        ]);
+
+        $datos = $this->datosFactura($proveedor, $ordenCompleta, $recepcionCompleta, $detalleCompleto, '5', '100.00');
+        $datos['ordenes_compra_ids'] = [$ordenCompleta->getKey(), $ordenParcial->getKey()];
+        $datos['total'] = '140.00';
+        $datos['detalles'][] = [
+            'recepcion_compra_id' => $recepcionParcial->getKey(),
+            'compra_detalle_id' => $detalleOrdenParcial->getKey(),
+            'cantidad' => '2',
+            'importe' => '40.00',
+        ];
+
+        $creada = $this->solicitudConToken($token)->postJson('/api/facturas-proveedor', $datos)
+            ->assertCreated()
+            ->assertJsonCount(2, 'factura.detalles')
+            ->assertJsonPath('factura.detalles.0.recepcion.orden_compra_id', $ordenCompleta->getKey())
+            ->assertJsonPath('factura.detalles.1.recepcion.orden_compra_id', $ordenParcial->getKey());
+        $facturaId = $creada->json('factura.id');
+
+        $this->solicitudConToken($token)->postJson('/api/facturas-proveedor/'.$facturaId.'/confirmar')
+            ->assertCreated()
+            ->assertJsonPath('cuenta_por_pagar.total', '140.00');
+
+        $this->assertDatabaseCount('factura_proveedor_detalles', 2);
+        $this->assertDatabaseCount('cuentas_por_pagar', 1);
+        $this->assertDatabaseHas('facturas_proveedor', [
+            'id' => $facturaId,
+            'empresa_id' => $empresa->getKey(),
+            'orden_compra_id' => $ordenCompleta->getKey(),
+            'estado' => FacturaProveedor::ESTADO_CONFIRMADA,
+        ]);
+    }
+
     public function test_factura_consolidada_rechaza_orden_de_otro_proveedor(): void
     {
         [$empresa, $token, $proveedor, $orden, $recepcion, $detalle, $usuario] = $this->prepararCompra('CONSOLIDADA-PROV');

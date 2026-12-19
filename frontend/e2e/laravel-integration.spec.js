@@ -358,7 +358,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const detalleVenta = page.getByRole('dialog').last();
   await expect(detalleVenta.getByRole('heading', { name: pedidoCreado.numero })).toBeVisible();
   const despachoParaDevolver = detalleVenta.locator('.return-origin-card');
-  await expect(despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' })).toBeVisible();
+  await expect(despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' })).toBeVisible({ timeout: 30_000 });
   await despachoParaDevolver.getByRole('button', { name: 'Registrar devolución' }).click();
   await despachoParaDevolver.getByLabel(`Cantidad a devolver de Producto E2E ${sufijoCodigo}`).fill('1');
   const devolucionCreadaPromise = page.waitForResponse((response) => response.url().endsWith(`/api/ventas/${pedidoId}/despachos/${despachoE2E.id}/devoluciones`) && response.request().method() === 'POST');
@@ -610,9 +610,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await navegarA(page, /Inicio/);
   await expect(page.getByRole('heading', { name: new RegExp(`Hola, ${nombreUsuario.split(' ')[0]}`) })).toBeVisible({ timeout: 30_000 });
   const tarjetaVencimientosProximos = page.locator('.upcoming-due-summary');
+  await expect(tarjetaVencimientosProximos.getByText('Por cobrar', { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(tarjetaVencimientosProximos.getByText('Por pagar', { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(tarjetaVencimientosProximos.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
-  await expect(tarjetaVencimientosProximos.getByText('Por cobrar', { exact: true })).toBeVisible();
-  await expect(tarjetaVencimientosProximos.getByText('Por pagar', { exact: true })).toBeVisible();
   await expect(tarjetaVencimientosProximos).not.toContainText('No se pudieron consultar');
   const tarjetaFacturasProveedor = page.locator('.supplier-invoice-summary');
   await expect(tarjetaFacturasProveedor.locator('.table-loading')).toHaveCount(0, { timeout: 30_000 });
