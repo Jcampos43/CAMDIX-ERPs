@@ -2157,3 +2157,10 @@ La consulta operativa paginada de mermas ya esta implementada: `GET /api/fabrica
 Los niveles de stock cuentan con cobertura de fronteras, cero fisico, aislamiento multiempresa, E2E real React/Laravel/MariaDB y concurrencia InnoDB; el API normaliza cantidades a seis posiciones decimales en todos los motores. No hubo cambios de esquema. Ver PROGRESO.md para resultados.
 
 Siguiente tarea: auditar las brechas restantes de lotes, series, vencimientos y transicion historica trazable; completar solo flujos verificables sin inventar lotes/series para saldos antiguos. No alterar la politica de costo medio movil ni cerrar valoracion contable de produccion sin validacion especializada.
+
+
+## Concurrencia de transición histórica de trazabilidad — 2026-12-19
+
+La transición de lotes y series ya tiene E2E real React/Laravel/MariaDB y una prueba InnoDB reproducible con dos conexiones independientes. La prueba conserva stock y kardex, y comprueba que solicitudes concurrentes con la misma clave de idempotencia comparten una única transición auditada. Ejecutable solo después de su preflight: backend/tests/Support/mariadb_concurrencia_transicion_trazabilidad.php --preflight y luego --run, apuntando a un esquema sintético aislado permitido. No se limpian fixtures.
+
+PHPUnit dirigido: 9 pruebas / 59 aserciones; E2E real: 1/1; MariaDB/InnoDB: contención observada y replay idempotente confirmado. La revisión no justificó cambios de lógica productiva. Próximo bloque: revisar seguridad/rendimiento e integraciones opt-in restantes, sin reabrir módulos cuya cobertura esté vigente salvo defecto reproducible.

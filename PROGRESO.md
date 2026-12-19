@@ -3170,3 +3170,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] Concurrencia MariaDB 10.4.32/InnoDB con dos procesos y conexiones independientes **aprobada**: el segundo escritor espero 1.281 ms por el bloqueo; las escrituras quedaron serializadas, una sola fila compuesta persistio con los valores finales de seis decimales. Fixtures sinteticos retenidos y sin limpieza.
 - No se crearon ni ejecutaron migraciones, no se modificaron existencias ni se tocaron `camdix_erp`, demo u otros esquemas. El cambio de backend solo normaliza la representacion del API.
 - Siguiente tarea concreta: revisar cobertura de lotes, series, vencimientos y transicion historica trazable; no inventar saldos para historicos. WIP, costo/capitalizacion de produccion y asientos siguen sujetos a validacion contable especializada; emision fiscal real sigue deshabilitada hasta verificar artefactos SUNAT.
+
+
+## Auditoría y concurrencia de transición de trazabilidad — 2026-12-19
+
+- Revisados el servicio de transición histórica, los servicios de lotes/series, la API y las pruebas existentes. La operación valida todos los almacenes con saldo, exige conteo físico, rechaza identidades duplicadas y conserva stock/kardex; no se encontró una brecha reproducible que requiera cambiar lógica de producción.
+- PHPUnit dirigido: InventarioTrazabilidadApiTest **7/7, 51 aserciones** y InventarioTrazabilidadEsquemaTest **2/2, 8 aserciones**. E2E React/Laravel/MariaDB de transición histórica **1/1 aprobada**; el servidor temporal fue detenido.
+- Se agregó backend/tests/Support/mariadb_concurrencia_transicion_trazabilidad.php. El preflight verificó PHP 8.3.37, MariaDB 10.4.32, el esquema sintético aislado camdix_erp_concurrency_test_20261207_102010, migraciones requeridas y tablas InnoDB. Dos procesos y conexiones distintas contuvieron sobre la fila de empresa; el reintento con la misma clave devolvió la transición existente y quedó una sola transición, saldo de lote y detalle. Existencias y kardex no cambiaron.
+- Se conservaron los fixtures ficticios. No se ejecutaron migraciones, no se modificaron datos de existencias preexistentes ni se tocó camdix_erp. PHP lint, Pint y el diff check quedaron aprobados.
+- Pendientes de mayor alcance: terminar el inventario de E2E reales opt-in, mantener el tratamiento contable de fabricación sujeto a validación especializada y no habilitar emisión fiscal hasta verificar artefactos oficiales.
+- Siguiente tarea concreta: continuar la auditoría de seguridad/rendimiento de módulos ya implementados y cerrar brechas de integración demostrables; conservar como bloqueos humanos la clasificación de datos de la base principal, la aceptación manual de accesibilidad y las validaciones especializadas.
