@@ -290,6 +290,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/fabricacion/ordenes', [OrdenProduccionController::class, 'index']);
     Route::post('/fabricacion/ordenes', [OrdenProduccionController::class, 'store']);
     Route::get('/fabricacion/ordenes/{orden}', [OrdenProduccionController::class, 'show'])->whereNumber('orden');
+    Route::get('/fabricacion/ordenes/{orden}/costos-operativos', [OrdenProduccionController::class, 'costosOperativos'])->whereNumber('orden');
     Route::get('/fabricacion/ordenes/{orden}/reservas', [OrdenProduccionController::class, 'reservas'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/reservas', [OrdenProduccionController::class, 'reservarMateriales'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/reservas/{reserva}/liberar', [OrdenProduccionController::class, 'liberarReservaMateriales'])

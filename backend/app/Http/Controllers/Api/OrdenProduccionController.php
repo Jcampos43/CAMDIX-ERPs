@@ -13,6 +13,7 @@ use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
 use App\Services\ConsumoMaterialProduccionService;
 use App\Services\MermaMaterialProduccionService;
+use App\Services\ReporteCostosMaterialesProduccionService;
 use App\Services\ReporteMermasProduccionService;
 use App\Services\ReservaMaterialProduccionService;
 use Brick\Math\BigDecimal;
@@ -270,6 +271,18 @@ class OrdenProduccionController extends Controller
                 $filtros['pagina'] ?? 1,
                 $filtros['por_pagina'] ?? 20,
             ),
+        ]);
+    }
+
+    public function costosOperativos(Request $request, string $orden, ReporteCostosMaterialesProduccionService $servicio): JsonResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $this->authorize('fabricacion.ordenes.costos.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+        $empresa = $this->empresaDelContexto($request);
+
+        return response()->json([
+            'reporte' => $servicio->consultar($empresa, (int) $orden),
         ]);
     }
 

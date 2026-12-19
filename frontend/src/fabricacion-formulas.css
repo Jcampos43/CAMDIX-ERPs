@@ -28,6 +28,34 @@
   margin: 0.2rem 0;
 }
 
+.formula-cost-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.formula-cost-summary > div {
+  min-width: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 0.6rem;
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.formula-cost-summary dt {
+  color: var(--text-muted, #64748b);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.formula-cost-summary dd {
+  margin: 0.25rem 0 0;
+  color: var(--text, #172033);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .formula-reservation-components {
   display: grid;
   gap: 0.55rem;

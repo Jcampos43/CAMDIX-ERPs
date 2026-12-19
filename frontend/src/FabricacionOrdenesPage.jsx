@@ -56,6 +56,9 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [cargandoVersiones, setCargandoVersiones] = useState(false);
   const [detalle, setDetalle] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [reporteCostos, setReporteCostos] = useState(null);
+  const [cargandoCostos, setCargandoCostos] = useState(false);
+  const [errorCostos, setErrorCostos] = useState('');
   const [ordenParaCancelar, setOrdenParaCancelar] = useState(null);
   const [motivoCancelacion, setMotivoCancelacion] = useState('');
   const [cancelando, setCancelando] = useState(false);
@@ -94,9 +97,10 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const claveLiberacion = useRef(null);
   const claveConsumo = useRef(null);
   const claveMerma = useRef(null);
-  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0, mermas: 0 });
+  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0, mermas: 0, costos: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
+  const puedeVerCostos = puedeVer && permissions.includes('fabricacion.ordenes.costos.ver');
   const puedePlanificar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('fabricacion.formulas.ver');
   const puedeCancelar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.cancelar');
   const puedeReservar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.crear');
@@ -158,6 +162,17 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     };
   }, [cargar]);
 
+  useEffect(() => {
+    solicitudes.current.detalle += 1;
+    solicitudes.current.reservas += 1;
+    solicitudes.current.costos += 1;
+    setDetalle(null);
+    setReservas([]);
+    setReporteCostos(null);
+    setCargandoCostos(false);
+    setErrorCostos('');
+  }, [company?.id, token]);
+
   const cargarFormulas = useCallback(async () => {
     const actual = ++solicitudes.current.formulas;
     setCargandoFormulas(true);
@@ -203,25 +218,45 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     }
   }, [token]);
 
+  const cargarCostosOperativos = useCallback(async (ordenId) => {
+    if (!puedeVerCostos) { setCargandoCostos(false); return; }
+    const actual = ++solicitudes.current.costos;
+    setCargandoCostos(true);
+    setErrorCostos('');
+    try {
+      const respuesta = await apiRequest(`/fabricacion/ordenes/${ordenId}/costos-operativos`, { token });
+      if (actual === solicitudes.current.costos) setReporteCostos(respuesta.reporte ?? null);
+    } catch (fallo) {
+      if (actual === solicitudes.current.costos) setErrorCostos(fallo.message || 'No se pudo consultar el costo operativo de materiales.');
+    } finally {
+      if (actual === solicitudes.current.costos) setCargandoCostos(false);
+    }
+  }, [puedeVerCostos, token]);
+
   const abrirDetalle = useCallback(async (id) => {
     const actual = ++solicitudes.current.detalle;
     setDetalle(null);
+    setReporteCostos(null);
     setReservas([]);
     setErrorReservas('');
+    setErrorCostos('');
     setCargandoDetalle(true);
     setError('');
     try {
       const respuesta = await apiRequest(`/fabricacion/ordenes/${id}`, { token });
       if (actual === solicitudes.current.detalle) {
         setDetalle(respuesta.orden);
-        await cargarReservas(id);
+        await Promise.all([
+          cargarReservas(id),
+          puedeVerCostos ? cargarCostosOperativos(id) : Promise.resolve(),
+        ]);
       }
     } catch (fallo) {
       if (actual === solicitudes.current.detalle) setError(fallo.message || 'No se pudo consultar la orden.');
     } finally {
       if (actual === solicitudes.current.detalle) setCargandoDetalle(false);
     }
-  }, [cargarReservas, token]);
+  }, [cargarCostosOperativos, cargarReservas, puedeVerCostos, token]);
 
   async function crear(event) {
     event.preventDefault();
@@ -459,6 +494,21 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       {cargandoDetalle && <aside className="formula-detail-panel" role="status" aria-live="polite">Cargando planificación…</aside>}
       {!cargandoDetalle && detalle && <aside className="formula-detail-panel" aria-labelledby="orden-produccion-detail-title"><header><div><span className="eyebrow">PLANIFICACIÓN INMUTABLE</span><h2 id="orden-produccion-detail-title">{detalle.codigo}</h2></div><div className="formula-inline-actions">{puedeCancelar && detalle.estado === 'planificada' && <button type="button" className="secondary-button" onClick={() => { setErrorCancelacion(''); setMotivoCancelacion(''); setOrdenParaCancelar(detalle); }}>Cancelar orden</button>}<button type="button" className="text-button" onClick={() => setDetalle(null)} aria-label="Cerrar detalle">Cerrar</button></div></header><p><strong>{detalle.formula?.nombre}</strong> · versión {detalle.version?.numero_version}</p><p>Cantidad objetivo: <strong>{detalle.cantidad_objetivo} {detalle.version?.unidad_medida?.simbolo ?? ''}</strong></p><p>Estado: {detalle.estado}{detalle.fecha_programada ? ` · Programada para ${detalle.fecha_programada}` : ''}</p>{detalle.cancelacion && <p className="formula-help">Motivo de cancelación: {detalle.cancelacion.motivo} · {detalle.cancelacion.cancelada_at}</p>}<p className="formula-help">El requerimiento es una estimación guardada al planificar. Registra los consumos reales desde las reservas de materiales.</p><h3>Componentes previstos</h3>{componentes.length === 0 ? <p>No se recibieron componentes en el snapshot.</p> : <div className="formula-table-scroll"><table className="formula-table" aria-label="Componentes previstos de la orden"><thead><tr><th scope="col">Componente</th><th scope="col">Base por rendimiento</th><th scope="col">Merma prevista</th><th scope="col">Requerido estimado</th></tr></thead><tbody>{componentes.map((item) => <tr key={item.id ?? `${item.producto_id}-${item.numero_linea}`}><td data-label="Componente">{item.producto?.codigo} · {item.producto?.nombre}</td><td data-label="Base por rendimiento">{item.cantidad_base ?? item.cantidad}</td><td data-label="Merma prevista">{item.merma_porcentaje}%</td><td data-label="Requerido estimado">{item.cantidad_requerida ?? '—'}</td></tr>)}</tbody></table></div>}</aside>}
     </div>
+    {!cargandoDetalle && detalle && puedeVerCostos && <section className="formula-detail-panel formula-reservation-panel" aria-labelledby="costos-operativos-title" aria-live="polite">
+      <header className="formula-reservation-heading"><div><span className="eyebrow">TRAZABILIDAD DE COSTOS</span><h2 id="costos-operativos-title">Costo operativo de materiales</h2></div><button type="button" className="secondary-button" onClick={() => cargarCostosOperativos(detalle.id)} disabled={cargandoCostos}>{cargandoCostos ? 'Actualizando...' : 'Actualizar'}</button></header>
+      {cargandoCostos && !reporteCostos && <p className="formula-loading" role="status">Consultando snapshots de materiales...</p>}
+      {errorCostos && <ErrorApi error={errorCostos} onRetry={() => cargarCostosOperativos(detalle.id)} />}
+      {reporteCostos && <>
+        <dl className="formula-cost-summary">
+          <div><dt>Material consumido</dt><dd>{reporteCostos.cantidad_consumida} · {reporteCostos.costo_snapshot_consumido} {reporteCostos.moneda}</dd></div>
+          <div><dt>Merma de material</dt><dd>{reporteCostos.cantidad_mermada} · {reporteCostos.costo_snapshot_merma} {reporteCostos.moneda}</dd></div>
+        </dl>
+        <div className="formula-table-scroll"><table className="formula-table" aria-label={`Costo operativo de materiales de ${reporteCostos.orden.codigo}`}><thead><tr><th scope="col">Material</th><th scope="col">Consumido</th><th scope="col">Snapshot consumido</th><th scope="col">Mermado</th><th scope="col">Snapshot merma</th></tr></thead><tbody>
+          {reporteCostos.componentes.map((componente) => <tr key={componente.componente_id}><td data-label="Material">{componente.codigo_producto} · {componente.producto}<small>{componente.unidad}</small></td><td data-label="Consumido">{componente.cantidad_consumida}</td><td data-label="Snapshot consumido">{componente.costo_snapshot_consumido} {reporteCostos.moneda}</td><td data-label="Mermado">{componente.cantidad_mermada}</td><td data-label="Snapshot merma">{componente.costo_snapshot_merma} {reporteCostos.moneda}</td></tr>)}
+        </tbody></table></div>
+        <p className="formula-help">{reporteCostos.alcance}</p>
+      </>}
+    </section>}
     {!cargandoDetalle && detalle && <section className="formula-detail-panel formula-reservation-panel" aria-labelledby="reservas-materiales-title">
       <header className="formula-reservation-heading"><div><span className="eyebrow">ORDEN {detalle.codigo}</span><h2 id="reservas-materiales-title">Reservas de materiales</h2></div><div className="formula-inline-actions"><span>{cargandoReservas ? 'Actualizando...' : `${reservas.length} reservas`}</span><button type="button" className="secondary-button" onClick={() => cargarReservas(detalle.id)} disabled={cargandoReservas}>Actualizar</button></div></header>
       <p className="formula-help">La planificacion no reserva automaticamente. Las reservas explicitas reducen la disponibilidad, no el stock fisico ni el kardex; la API valida el saldo del almacen al confirmar.</p>

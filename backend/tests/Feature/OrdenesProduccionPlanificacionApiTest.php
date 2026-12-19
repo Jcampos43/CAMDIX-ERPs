@@ -16,6 +16,8 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -618,6 +620,84 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             'clave_idempotencia' => 'op-merma-empresa-id',
         ])->assertUnprocessable();
         $this->assertDatabaseCount('mermas_materiales_produccion', 0);
+    }
+
+    public function test_reporte_de_costos_operativos_suma_snapshots_sin_modificar_inventario(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000991');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-COSTOS-OPERATIVOS', 'Producto final', 'Material', '1.000000', '1.000000', '0.0000',
+        );
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-COSTOS-OPERATIVOS', 'nombre' => 'Almacen', 'activo' => true]);
+        $this->registrarSaldo($token, $materiaPrima->id, $almacen->id, '12.000000');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-COSTOS-OPERATIVOS', '4.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId,
+            'almacen_id' => $almacen->id,
+            'cantidad' => '3.000000',
+            'clave_idempotencia' => 'op-costos-reserva',
+        ])->assertCreated()->json('reserva.id');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", [
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-costos-consumo',
+        ])->assertCreated();
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/mermas", [
+            'cantidad' => '2.000000',
+            'motivo' => 'Prueba de suma de snapshots',
+            'clave_idempotencia' => 'op-costos-merma',
+        ])->assertCreated();
+
+        $movimientosAntes = DB::table('movimientos_inventario')->where('empresa_id', $empresa->id)->count();
+        $existenciaAntes = DB::table('existencias_almacen')->where('empresa_id', $empresa->id)
+            ->where('almacen_id', $almacen->id)->where('producto_id', $materiaPrima->id)->value('cantidad');
+
+        $respuesta = $this->solicitudConToken($token)->getJson("/api/fabricacion/ordenes/{$ordenId}/costos-operativos")
+            ->assertOk()
+            ->assertJsonPath('reporte.orden.codigo', 'OP-COSTOS-OPERATIVOS')
+            ->assertJsonPath('reporte.moneda', 'PEN')
+            ->assertJsonPath('reporte.cantidad_consumida', '1.000000')
+            ->assertJsonPath('reporte.costo_snapshot_consumido', '1.0000000000')
+            ->assertJsonPath('reporte.cantidad_mermada', '2.000000')
+            ->assertJsonPath('reporte.costo_snapshot_merma', '2.0000000000')
+            ->assertJsonPath('reporte.componentes.0.componente_id', $componenteId)
+            ->assertJsonPath('reporte.componentes.0.codigo_producto', $materiaPrima->codigo);
+
+        $this->assertStringContainsString('No son costo de producto terminado', $respuesta->json('reporte.alcance'));
+        $this->assertSame($movimientosAntes, DB::table('movimientos_inventario')->where('empresa_id', $empresa->id)->count());
+        $this->assertSame($existenciaAntes, DB::table('existencias_almacen')->where('empresa_id', $empresa->id)
+            ->where('almacen_id', $almacen->id)->where('producto_id', $materiaPrima->id)->value('cantidad'));
+    }
+
+    public function test_reporte_de_costos_operativos_exige_permiso_especifico_y_oculta_ordenes_ajenas(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000992');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000993');
+        [$formulaB, $versionB] = $this->crearFormulaPublicada($empresaB, $tokenB, 'FORM-COSTO-AJENO');
+        $ordenB = $this->crearOrden($tokenB, $formulaB, $versionB, 'OP-COSTO-AJENO', '1.000000');
+
+        $lector = User::factory()->create();
+        $empresaA->usuarios()->attach($lector->id, ['rol' => 'consulta', 'activo' => true]);
+        Permission::findOrCreate('fabricacion.ordenes.ver', 'web');
+        $rolLector = Role::query()->create([
+            'empresa_id' => $empresaA->id,
+            'name' => 'lector-costos-operativos',
+            'guard_name' => 'web',
+        ]);
+        $rolLector->givePermissionTo('fabricacion.ordenes.ver');
+        $this->registrar->setPermissionsTeamId($empresaA->id);
+        try {
+            $lector->assignRole($rolLector);
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+            $lector->unsetRelation('roles')->unsetRelation('permissions');
+        }
+        $tokenLector = $this->crearToken($lector, $empresaA, 'lector-sin-permiso-costos');
+
+        $this->solicitudConToken($tokenLector)->getJson("/api/fabricacion/ordenes/{$ordenB}/costos-operativos")->assertForbidden();
+        $this->solicitudConToken($tokenA)->getJson("/api/fabricacion/ordenes/{$ordenB}/costos-operativos")->assertNotFound();
+        $this->solicitudConToken($tokenA)->getJson("/api/fabricacion/ordenes/{$ordenB}/costos-operativos?empresa_id={$empresaB->id}")->assertUnprocessable();
+        Auth::forgetGuards();
+        $this->withHeaders(['Authorization' => ''])->getJson("/api/fabricacion/ordenes/{$ordenB}/costos-operativos")->assertUnauthorized();
     }
 
     public function test_reserva_insuficiente_no_crea_registros_y_fallo_del_evento_revierte_la_liberacion(): void
