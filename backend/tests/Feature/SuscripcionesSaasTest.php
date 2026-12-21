@@ -201,6 +201,39 @@ class SuscripcionesSaasTest extends TestCase
         $this->assertSame(1, $empresaB->empresaUsuarios()->where('activo', true)->count());
     }
 
+    public function test_reduccion_del_limite_conserva_membresia_inactiva_y_bloquea_su_reactivacion(): void
+    {
+        $empresa = $this->crearEmpresa('20512345673');
+        $administrador = User::factory()->create();
+        $miembro = User::factory()->create();
+        $empresa->usuarios()->attach($administrador->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        $empresa->usuarios()->attach($miembro->getKey(), ['rol' => 'usuario', 'activo' => true]);
+        app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $administrador);
+        $token = $this->tokenEmpresa($administrador, $empresa);
+        $this->withToken($token)->putJson('/api/empresa-activa', ['empresa_id' => $empresa->getKey()])->assertOk();
+
+        $this->withToken($token)
+            ->patchJson('/api/usuarios/'.$miembro->getKey().'/membresia', ['activo' => false])
+            ->assertOk()
+            ->assertJsonPath('membresia.membresia.activa', false);
+
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'limites' => ['usuarios' => 1],
+        ])->save();
+
+        $this->withToken($token)
+            ->patchJson('/api/usuarios/'.$miembro->getKey().'/membresia', ['activo' => true])
+            ->assertConflict()
+            ->assertJsonPath('message', 'Se alcanzó el límite de usuarios del plan. Conserva los datos actuales y solicita una ampliación o renovación.');
+
+        $this->assertDatabaseHas('empresa_usuario', [
+            'empresa_id' => $empresa->getKey(),
+            'user_id' => $miembro->getKey(),
+            'activo' => false,
+        ]);
+        $this->assertSame(1, $empresa->empresaUsuarios()->where('activo', true)->count());
+    }
+
     public function test_limite_mensual_respeta_el_fin_de_mes_local_al_iniciar_el_horario_de_verano(): void
     {
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-03-15 12:00:00', 'UTC'));

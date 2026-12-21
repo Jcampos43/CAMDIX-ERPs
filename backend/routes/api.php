@@ -32,6 +32,8 @@ use App\Http\Controllers\Api\OrdenProduccionController;
 use App\Http\Controllers\Api\PagoController;
 use App\Http\Controllers\Api\PermisoController;
 use App\Http\Controllers\Api\PlataformaController;
+use App\Http\Controllers\Api\PoliticaContableController;
+use App\Http\Controllers\Api\PrevisualizacionCostosContablesController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\ReportesController;
 use App\Http\Controllers\Api\ReversionDevolucionCompraController;
@@ -167,6 +169,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::put('/facturas-proveedor/{factura}', [FacturaProveedorController::class, 'update']);
     Route::patch('/facturas-proveedor/{factura}', [FacturaProveedorController::class, 'update']);
     Route::post('/facturas-proveedor/{factura}/confirmar', [FacturaProveedorController::class, 'confirmar']);
+    Route::post('/compras/costos-importacion/previsualizar', [PrevisualizacionCostosContablesController::class, 'importacion']);
     Route::get('/documentos-financieros-venta', [DocumentoFinancieroVentaController::class, 'index']);
     Route::get('/documentos-financieros-venta/{documento}/preparacion-electronica', [DocumentoFinancieroVentaController::class, 'preparacionElectronica']);
     Route::get('/documentos-financieros-venta/{documento}', [DocumentoFinancieroVentaController::class, 'show']);
@@ -176,6 +179,8 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/configuracion', [ConfiguracionEmpresaController::class, 'index']);
     Route::get('/configuracion/afectaciones-tributarias', [ConfiguracionEmpresaController::class, 'afectacionesTributarias']);
     Route::put('/configuracion/afectaciones-tributarias', [ConfiguracionEmpresaController::class, 'actualizarAfectacionesTributarias']);
+    Route::get('/configuracion/politica-contable', [PoliticaContableController::class, 'show']);
+    Route::put('/configuracion/politica-contable', [PoliticaContableController::class, 'store']);
     Route::get('/configuracion/{clave}', [ConfiguracionEmpresaController::class, 'show']);
     Route::put('/configuracion/{clave}', [ConfiguracionEmpresaController::class, 'store']);
     Route::delete('/configuracion/{clave}', [ConfiguracionEmpresaController::class, 'destroy']);
@@ -291,6 +296,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/fabricacion/ordenes', [OrdenProduccionController::class, 'store']);
     Route::get('/fabricacion/ordenes/{orden}', [OrdenProduccionController::class, 'show'])->whereNumber('orden');
     Route::get('/fabricacion/ordenes/{orden}/costos-operativos', [OrdenProduccionController::class, 'costosOperativos'])->whereNumber('orden');
+    Route::post('/fabricacion/ordenes/{orden}/costos-preliminares', [PrevisualizacionCostosContablesController::class, 'produccion'])->whereNumber('orden');
     Route::get('/fabricacion/ordenes/{orden}/reservas', [OrdenProduccionController::class, 'reservas'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/reservas', [OrdenProduccionController::class, 'reservarMateriales'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/reservas/{reserva}/liberar', [OrdenProduccionController::class, 'liberarReservaMateriales'])

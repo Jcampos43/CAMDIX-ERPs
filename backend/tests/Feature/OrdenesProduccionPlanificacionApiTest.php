@@ -948,6 +948,55 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ])->assertForbidden();
     }
 
+    public function test_previsualiza_costos_parciales_de_produccion_sin_mover_inventario_ni_contabilizar(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000994');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-COSTO-PREVIO');
+        $ordenId = $this->solicitudConToken($token)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => 'OP-COSTO-PREVIO',
+            'formula_produccion_id' => $formula->id,
+            'version_id' => $version->id,
+            'cantidad_objetivo' => '10.000000',
+        ])->assertCreated()->json('orden.id');
+        $movimientosAntes = $empresa->movimientosInventario()->count();
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/costos-preliminares", [
+            'unidades_procesadas' => '10.000000',
+            'unidades_buenas' => '8.000000',
+            'capacidad_normal_unidades' => '20.000000',
+            'mano_obra_directa_importe' => '100.0000000000',
+            'indirectos_variables_importe' => '20.0000000000',
+            'indirectos_fijos_incurridos_importe' => '50.0000000000',
+            'wip_final_importe' => '20.0000000000',
+        ])->assertOk()
+            ->assertJsonPath('previsualizacion.costos.indirectos_fijos_asignados_por_capacidad_normal', '25.0000000000')
+            ->assertJsonPath('previsualizacion.costos.indirectos_fijos_no_asignados', '25.0000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_produccion_terminada_preliminar', '100.0000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_unitario_terminado_preliminar', '12.5000000000')
+            ->assertJsonPath('previsualizacion.estado', 'preliminar_no_contabilizado')
+            ->assertJsonPath('previsualizacion.asiento_generado', false)
+            ->assertJsonPath('previsualizacion.inventario_actualizado', false);
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/costos-preliminares", [
+            'empresa_id' => $empresa->id,
+            'unidades_procesadas' => '10.000000',
+            'unidades_buenas' => '8.000000',
+            'capacidad_normal_unidades' => '20.000000',
+            'merma_anormal_importe' => '2.0000000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors('empresa_id');
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/costos-preliminares", [
+            'unidades_procesadas' => '10.000000',
+            'unidades_buenas' => '8.000000',
+            'capacidad_normal_unidades' => '20.000000',
+            'merma_anormal_importe' => '2.0000000000',
+        ])->assertStatus(422)
+            ->assertJsonPath('message', 'Clasifica el importe completo de las mermas operativas como normal o anormal antes de calcular la vista previa.');
+
+        $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
+        $this->assertSame('planificada', OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
+    }
+
     /** @return array{FormulaProduccion, FormulaProduccionVersion, Producto, Producto} */
     private function crearFormulaPublicada(
         Empresa $empresa,

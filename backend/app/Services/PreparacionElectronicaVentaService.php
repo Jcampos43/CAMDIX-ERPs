@@ -52,6 +52,10 @@ class PreparacionElectronicaVentaService
             'detalle' => 'El Catálogo SUNAT 03 aplicable no está versionado ni verificado; no se valida que los códigos de unidad pertenezcan a la lista vigente.',
         ];
         $bloqueos[] = [
+            'codigo' => 'reglas_cpe_2027_pendientes_de_validacion',
+            'detalle' => 'SUNAT publicó reglas de validación actualizadas al 17/12/2026 y cambios para 2027 con vigencia desde el 01/01/2027. Los artefactos vigentes no están integrados ni validados por esta preparación; no se confirma cumplimiento fiscal.',
+        ];
+        $bloqueos[] = [
             'codigo' => 'afectacion_sunat_sin_mapeo',
             'detalle' => 'La afectación tributaria actual usa códigos internos y no un mapeo oficial de emisión.',
         ];

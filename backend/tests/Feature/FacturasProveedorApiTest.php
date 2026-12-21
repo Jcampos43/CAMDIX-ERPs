@@ -87,6 +87,33 @@ class FacturasProveedorApiTest extends TestCase
         ]);
     }
 
+    public function test_no_permite_duplicar_comprobante_del_mismo_proveedor(): void
+    {
+        [, $token, $proveedor, $orden, $recepcion, $detalle] = $this->prepararCompra('DUPLICADO');
+        $datos = $this->datosFactura($proveedor, $orden, $recepcion, $detalle, '5.000000', '100.00');
+
+        $primera = $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor', $datos)
+            ->assertCreated();
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor', $datos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['documento_numero']);
+
+        $this->assertDatabaseCount('facturas_proveedor', 1);
+        $this->assertDatabaseCount('factura_proveedor_detalles', 1);
+        $this->assertDatabaseCount('factura_proveedor_cuotas', 1);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+        $this->assertDatabaseHas('facturas_proveedor', [
+            'id' => $primera->json('factura.id'),
+            'proveedor_id' => $proveedor->getKey(),
+            'documento_tipo' => $datos['documento_tipo'],
+            'documento_serie' => $datos['documento_serie'],
+            'documento_numero' => $datos['documento_numero'],
+        ]);
+    }
+
     public function test_http_impide_consultar_facturas_y_cuentas_de_otra_empresa(): void
     {
         [, $tokenA] = $this->prepararAdministrador('A');

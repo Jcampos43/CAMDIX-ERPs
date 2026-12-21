@@ -1,0 +1,277 @@
+import { useEffect, useMemo, useState } from 'react';
+import { apiRequest, collectionFrom } from './api.js';
+import './politica-contable.css';
+
+const BASES = [
+  ['valor', 'Valor'],
+  ['cantidad', 'Cantidad'],
+  ['peso', 'Peso'],
+  ['volumen', 'Volumen'],
+];
+
+const CONCEPTOS = [
+  ['flete', 'Flete'],
+  ['seguro', 'Seguro'],
+  ['derechos_arancelarios', 'Derechos arancelarios'],
+  ['tributo_recuperable', 'Tributo recuperable'],
+  ['tributo_no_recuperable', 'Tributo no recuperable'],
+  ['manipulacion', 'Manipulación'],
+  ['almacenamiento', 'Almacenamiento'],
+  ['administrativo', 'Administrativo'],
+  ['financiero', 'Financiero'],
+  ['venta', 'Venta'],
+  ['diferencia_cambio', 'Diferencia de cambio'],
+  ['otro', 'Otro costo'],
+];
+
+const initialLines = () => [{ referencia: '', base_valor: '', base_cantidad: '', base_peso: '', base_volumen: '' }];
+const initialCosts = (currency) => [{
+  tipo: 'flete', importe: '', moneda: currency || 'PEN', tipo_cambio: '', fecha_reconocimiento: new Date().toISOString().slice(0, 10),
+  base_distribucion: '', directamente_atribuible: true, necesario_para_proceso_siguiente: false,
+}];
+const initialProduction = () => ({
+  unidades_procesadas: '', unidades_buenas: '', capacidad_normal_unidades: '', mano_obra_directa_importe: '0',
+  indirectos_variables_importe: '0', indirectos_fijos_incurridos_importe: '0', merma_normal_importe: '0',
+  merma_anormal_importe: '0', otros_costos_anormales_importe: '0', wip_inicial_importe: '0', wip_final_importe: '0',
+});
+
+function cambiarFila(filas, setFilas, indice, campo, valor) {
+  setFilas((actuales) => actuales.map((fila, i) => (i === indice ? { ...fila, [campo]: valor } : fila)));
+}
+
+function cuerpoDeLineas(lineas) {
+  return lineas.map((linea) => Object.fromEntries(
+    Object.entries(linea).filter(([, valor]) => valor !== '' && valor !== undefined),
+  ));
+}
+
+export default function PoliticaContablePage({ token, company, permissions, readOnly = false, onNotice }) {
+  const [politica, setPolitica] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [policyError, setPolicyError] = useState('');
+  const [baseDistribucion, setBaseDistribucion] = useState('valor');
+  const [almacenamientoNecesario, setAlmacenamientoNecesario] = useState(false);
+  const [lineas, setLineas] = useState(initialLines);
+  const [costos, setCostos] = useState(() => initialCosts(company.codigo_moneda));
+  const [importBusy, setImportBusy] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+  const [importError, setImportError] = useState('');
+  const [orders, setOrders] = useState([]);
+  const [selectedOrder, setSelectedOrder] = useState('');
+  const [production, setProduction] = useState(initialProduction);
+  const [productionBusy, setProductionBusy] = useState(false);
+  const [productionResult, setProductionResult] = useState(null);
+  const [productionError, setProductionError] = useState('');
+
+  const canManage = !readOnly && permissions?.includes('configuracion.gestionar');
+  const canPreviewImport = !readOnly && permissions?.includes('compras.ver') && permissions?.includes('compras.facturas.ver');
+  const canPreviewProduction = !readOnly && permissions?.includes('fabricacion.ordenes.ver') && permissions?.includes('fabricacion.ordenes.costos.ver');
+  const configuration = politica?.configuracion;
+  const accountMap = useMemo(() => configuration?.marco?.mapeo_cuentas ?? [], [configuration]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest('/configuracion/politica-contable', { token, signal: controller.signal })
+      .then((payload) => {
+        const value = payload?.politica_contable ?? null;
+        setPolitica(value);
+        setBaseDistribucion(value?.configuracion?.importaciones?.base_distribucion_por_defecto ?? 'valor');
+        setAlmacenamientoNecesario(value?.configuracion?.importaciones?.almacenamiento_necesario_proceso === true);
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setPolicyError(requestError.message);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
+  }, [token, company.id]);
+
+  useEffect(() => {
+    if (!canPreviewProduction) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    apiRequest('/fabricacion/ordenes?por_pagina=100', { token, signal: controller.signal })
+      .then((payload) => setOrders(collectionFrom(payload, 'ordenes')))
+      .catch((requestError) => {
+        if (!controller.signal.aborted) setProductionError(requestError.message);
+      });
+    return () => controller.abort();
+  }, [token, company.id, canPreviewProduction]);
+
+  async function guardarPolitica(event) {
+    event.preventDefault();
+    setSaving(true);
+    setPolicyError('');
+    try {
+      const payload = await apiRequest('/configuracion/politica-contable', {
+        token,
+        method: 'PUT',
+        body: { configuracion: { importaciones: {
+          base_distribucion_por_defecto: baseDistribucion,
+          almacenamiento_necesario_proceso: almacenamientoNecesario,
+        } } },
+      });
+      setPolitica(payload?.politica_contable ?? null);
+      onNotice?.({ type: 'success', text: payload?.message ?? 'Nueva versión de borrador guardada.' });
+    } catch (requestError) {
+      setPolicyError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function previsualizarImportacion(event) {
+    event.preventDefault();
+    setImportBusy(true);
+    setImportError('');
+    setImportResult(null);
+    try {
+      const body = {
+        lineas_destino: cuerpoDeLineas(lineas),
+        conceptos_costos: cuerpoDeLineas(costos),
+      };
+      const payload = await apiRequest('/compras/costos-importacion/previsualizar', { token, method: 'POST', body });
+      setImportResult(payload?.previsualizacion ?? null);
+    } catch (requestError) {
+      setImportError(requestError.message);
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
+  async function previsualizarProduccion(event) {
+    event.preventDefault();
+    setProductionBusy(true);
+    setProductionError('');
+    setProductionResult(null);
+    try {
+      const payload = await apiRequest(`/fabricacion/ordenes/${selectedOrder}/costos-preliminares`, {
+        token,
+        method: 'POST',
+        body: production,
+      });
+      setProductionResult(payload?.previsualizacion ?? null);
+    } catch (requestError) {
+      setProductionError(requestError.message);
+    } finally {
+      setProductionBusy(false);
+    }
+  }
+
+  return <section className="content-page accounting-policy-page">
+    <div className="page-heading">
+      <div><span className="eyebrow">ADMINISTRACIÓN · PROPUESTA EN BORRADOR</span><h1>Política contable</h1><p>Configuración versionada y cálculos preliminares de esta empresa.</p></div>
+    </div>
+
+    <div className="accounting-policy-alert" role="status">
+      <strong>Contabilización definitiva deshabilitada</strong>
+      <span>Esta propuesta y sus cálculos no crean asientos, WIP persistido, cuentas por pagar ni movimientos de inventario. Requiere revisión y aprobación contable.</span>
+    </div>
+
+    {policyError && <div className="form-error" role="alert"><p>{policyError}</p><button type="button" className="secondary-button" onClick={() => window.location.reload()}>Reintentar</button></div>}
+    {loading ? <div className="table-loading" role="status">Cargando política de la empresa…</div> : !policyError && <>
+      <section className="accounting-policy-card" aria-labelledby="accounting-policy-summary-title">
+        <header><div><span className="eyebrow">MARCO DE REFERENCIA</span><h2 id="accounting-policy-summary-title">Borrador v{politica?.version ?? '—'}</h2></div><span className="badge badge-neutral">{politica?.estado ?? 'borrador'}</span></header>
+        <div className="accounting-policy-grid">
+          <div><span>NIIF considerada</span><strong>{configuration?.marco?.niif_version ?? '2026'}</strong></div>
+          <div><span>PCGE objetivo</span><strong>2026 · vigencia obligatoria 2028</strong></div>
+          <div><span>Moneda funcional</span><strong>{configuration?.moneda_funcional?.codigo ?? 'Pendiente de validación'}</strong></div>
+          <div><span>Mapeo de cuentas</span><strong>{accountMap.length ? 'Pendiente de revisión' : 'No configurado'}</strong></div>
+          <div><span>Costeo de inventario</span><strong>Promedio ponderado móvil</strong></div>
+          <div><span>Costeo de producción propuesto</span><strong>Absorción con costos reales documentados</strong></div>
+        </div>
+        <p className="accounting-policy-note">La fecha de aplicación PCGE y la moneda base operativa no determinan automáticamente la moneda funcional ni autorizan asientos. No se muestran códigos de cuenta sin verificar el catálogo oficial completo.</p>
+      </section>
+
+      <section className="accounting-policy-card" aria-labelledby="accounting-policy-edit-title">
+        <header><div><span className="eyebrow">CONFIGURACIÓN EMPRESARIAL</span><h2 id="accounting-policy-edit-title">Costos de importación</h2></div></header>
+        <form className="accounting-policy-form" onSubmit={guardarPolitica}>
+          <label><span>Base de distribución predeterminada</span><select value={baseDistribucion} onChange={(event) => setBaseDistribucion(event.target.value)} disabled={!canManage || saving}><option value="valor">Valor</option><option value="cantidad">Cantidad</option><option value="peso">Peso</option><option value="volumen">Volumen</option></select></label>
+          <label className="accounting-policy-checkbox"><input type="checkbox" checked={almacenamientoNecesario} onChange={(event) => setAlmacenamientoNecesario(event.target.checked)} disabled={!canManage || saving} /><span>Permitir incluir almacenamiento cuando sea necesario antes de una etapa productiva posterior y esté documentado</span></label>
+          <p>Tributos recuperables se excluyen siempre. Los otros costos deben estar directamente atribuibles. Cada cálculo conserva el tipo de cambio y la fecha ingresados.</p>
+          {canManage ? <button className="primary-button" type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar nueva versión en borrador'}</button> : <p className="accounting-policy-readonly">Tu rol no puede editar la configuración contable de esta empresa.</p>}
+        </form>
+      </section>
+
+      {canPreviewImport && <section className="accounting-policy-card" aria-labelledby="import-preview-title">
+        <header><div><span className="eyebrow">SIMULACIÓN · SIN REGISTRO</span><h2 id="import-preview-title">Previsualizar costos de importación</h2></div><span className="policy-chip">Moneda base: {company.codigo_moneda}</span></header>
+        <p className="accounting-policy-note">Ingresa bases de asignación de las líneas y cargos reales del expediente. Esta pantalla no guarda compras ni actualiza existencias.</p>
+        <form className="accounting-preview-form" onSubmit={previsualizarImportacion}>
+          <fieldset className="accounting-repeatable-fieldset"><legend>Líneas de destino</legend>
+            {lineas.map((linea, index) => <div className="accounting-line-row" key={`linea-${index}`}>
+              <label><span>Referencia</span><input value={linea.referencia} onChange={(event) => cambiarFila(lineas, setLineas, index, 'referencia', event.target.value)} maxLength={80} required /></label>
+              {BASES.map(([key, label]) => <label key={key}><span>Base: {label}</span><input inputMode="decimal" value={linea[`base_${key}`]} onChange={(event) => cambiarFila(lineas, setLineas, index, `base_${key}`, event.target.value)} placeholder="0" /></label>)}
+              {lineas.length > 1 && <button className="secondary-button accounting-remove-button" type="button" onClick={() => setLineas((actuales) => actuales.filter((_, i) => i !== index))} aria-label={`Retirar línea ${index + 1}`}>Retirar</button>}
+            </div>)}
+            <button className="secondary-button" type="button" onClick={() => setLineas((actuales) => [...actuales, { referencia: '', base_valor: '', base_cantidad: '', base_peso: '', base_volumen: '' }])}>Añadir línea de destino</button>
+          </fieldset>
+          <fieldset className="accounting-repeatable-fieldset"><legend>Cargos y tipo de cambio</legend>
+            {costos.map((costo, index) => <div className="accounting-cost-row" key={`costo-${index}`}>
+              <label><span>Concepto</span><select value={costo.tipo} onChange={(event) => cambiarFila(costos, setCostos, index, 'tipo', event.target.value)}>{CONCEPTOS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+              <label><span>Importe</span><input inputMode="decimal" value={costo.importe} onChange={(event) => cambiarFila(costos, setCostos, index, 'importe', event.target.value)} required /></label>
+              <label><span>Moneda</span><input value={costo.moneda} onChange={(event) => cambiarFila(costos, setCostos, index, 'moneda', event.target.value.toUpperCase())} maxLength={3} required /></label>
+              <label><span>Tipo de cambio histórico</span><input inputMode="decimal" value={costo.tipo_cambio} onChange={(event) => cambiarFila(costos, setCostos, index, 'tipo_cambio', event.target.value)} placeholder={company.codigo_moneda} /></label>
+              <label><span>Fecha de reconocimiento</span><input type="date" value={costo.fecha_reconocimiento} onChange={(event) => cambiarFila(costos, setCostos, index, 'fecha_reconocimiento', event.target.value)} required /></label>
+              <label><span>Base</span><select value={costo.base_distribucion} onChange={(event) => cambiarFila(costos, setCostos, index, 'base_distribucion', event.target.value)}><option value="">Predeterminada ({baseDistribucion})</option>{BASES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+              <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.directamente_atribuible} onChange={(event) => cambiarFila(costos, setCostos, index, 'directamente_atribuible', event.target.checked)} /><span>Directamente atribuible</span></label>
+              {costo.tipo === 'almacenamiento' && <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.necesario_para_proceso_siguiente} onChange={(event) => cambiarFila(costos, setCostos, index, 'necesario_para_proceso_siguiente', event.target.checked)} /><span>Necesario antes de siguiente etapa</span></label>}
+              {costos.length > 1 && <button className="secondary-button accounting-remove-button" type="button" onClick={() => setCostos((actuales) => actuales.filter((_, i) => i !== index))} aria-label={`Retirar costo ${index + 1}`}>Retirar</button>}
+            </div>)}
+            <button className="secondary-button" type="button" onClick={() => setCostos((actuales) => [...actuales, ...initialCosts(company.codigo_moneda)])}>Añadir cargo</button>
+          </fieldset>
+          {importError && <div className="form-error" role="alert">{importError}</div>}
+          <button className="primary-button" type="submit" disabled={importBusy}>{importBusy ? 'Calculando…' : 'Calcular vista previa'}</button>
+        </form>
+        {importResult && <ResultadoImportacion resultado={importResult} />}
+      </section>}
+
+      {canPreviewProduction && <section className="accounting-policy-card" aria-labelledby="production-preview-title">
+        <header><div><span className="eyebrow">SIMULACIÓN · SIN LIQUIDACIÓN</span><h2 id="production-preview-title">Previsualizar producción parcial</h2></div></header>
+        <p className="accounting-policy-note">La mano de obra, los indirectos, capacidad y WIP son entradas declaradas. Los materiales provienen del snapshot operativo de la orden seleccionada.</p>
+        <form className="accounting-preview-form" onSubmit={previsualizarProduccion}>
+          <label><span>Orden de producción</span><select value={selectedOrder} onChange={(event) => setSelectedOrder(event.target.value)} required><option value="">Seleccionar orden…</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.codigo} · {order.producto?.nombre ?? order.producto_nombre_snapshot ?? order.estado}</option>)}</select></label>
+          <div className="accounting-line-row accounting-production-grid">
+            {[
+              ['unidades_procesadas', 'Unidades procesadas'], ['unidades_buenas', 'Unidades conformes'], ['capacidad_normal_unidades', 'Capacidad normal'],
+              ['mano_obra_directa_importe', 'Mano de obra directa'], ['indirectos_variables_importe', 'Indirectos variables'], ['indirectos_fijos_incurridos_importe', 'Indirectos fijos incurridos'],
+              ['merma_normal_importe', 'Merma normal (importe)'], ['merma_anormal_importe', 'Merma anormal (importe)'], ['otros_costos_anormales_importe', 'Otros costos anormales'],
+              ['wip_inicial_importe', 'WIP inicial declarado'], ['wip_final_importe', 'WIP final declarado'],
+            ].map(([key, label]) => <label key={key}><span>{label}</span><input inputMode="decimal" value={production[key]} onChange={(event) => setProduction((current) => ({ ...current, [key]: event.target.value }))} required={!key.endsWith('_importe')} /></label>)}
+          </div>
+          {productionError && <div className="form-error" role="alert">{productionError}<button className="text-button" type="button" onClick={() => setProductionError('')}>Cerrar</button></div>}
+          <button className="primary-button" type="submit" disabled={productionBusy || !selectedOrder}>{productionBusy ? 'Calculando…' : 'Calcular vista previa'}</button>
+        </form>
+        {productionResult && <ResultadoProduccion resultado={productionResult} />}
+      </section>}
+    </>}
+  </section>;
+}
+
+function ResultadoImportacion({ resultado }) {
+  return <div className="accounting-result" aria-live="polite">
+    <h3>Resultado · {resultado.estado.replaceAll('_', ' ')}</h3>
+    <p><strong>Total preliminar capitalizable:</strong> {resultado.total_capitalizable_preliminar} {resultado.moneda_base}</p>
+    <div className="table-scroll"><table><caption className="sr-only">Distribución preliminar por línea de destino</caption><thead><tr><th>Referencia</th><th>Costo asignado</th></tr></thead><tbody>{resultado.lineas_destino.map((linea) => <tr key={linea.referencia}><td>{linea.referencia}</td><td>{linea.importe_costos_asignado_preliminar}</td></tr>)}</tbody></table></div>
+    {resultado.costos_excluidos.length > 0 && <ul className="accounting-excluded-list">{resultado.costos_excluidos.map((item, index) => <li key={`${item.tipo}-${index}`}>{item.tipo}: {item.importe_moneda_base} {resultado.moneda_base} · {item.motivo.replaceAll('_', ' ')}</li>)}</ul>}
+    <p className="accounting-policy-note">{resultado.advertencia}</p>
+  </div>;
+}
+
+function ResultadoProduccion({ resultado }) {
+  const datos = resultado.costos;
+  return <div className="accounting-result" aria-live="polite">
+    <h3>Resultado preliminar · {resultado.orden.codigo}</h3>
+    <div className="accounting-policy-grid">
+      <div><span>Costo elegible</span><strong>{datos.costo_elegible_preliminar} {resultado.moneda}</strong></div>
+      <div><span>Costo terminado</span><strong>{datos.costo_produccion_terminada_preliminar} {resultado.moneda}</strong></div>
+      <div><span>WIP final declarado</span><strong>{datos.wip_final_declarado} {resultado.moneda}</strong></div>
+      <div><span>Costo unitario</span><strong>{datos.costo_unitario_terminado_preliminar ?? 'No disponible'} {datos.costo_unitario_terminado_preliminar ? resultado.moneda : ''}</strong></div>
+      <div><span>Fijo asignado</span><strong>{datos.indirectos_fijos_asignados_por_capacidad_normal} {resultado.moneda}</strong></div>
+      <div><span>Fijo no asignado</span><strong>{datos.indirectos_fijos_no_asignados} {resultado.moneda}</strong></div>
+    </div>
+    <p className="accounting-policy-note">{resultado.advertencia}</p>
+  </div>;
+}

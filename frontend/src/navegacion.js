@@ -35,6 +35,7 @@ export const RUTAS_ERP = [
   { key: 'sucursales', page: 'sucursales', label: 'Sucursales', group: 'maestros', route: 'maestros/sucursales', icon: 'building' },
   { key: 'empresa', page: 'empresa', label: 'Empresa', group: 'administracion', route: 'administracion/empresa', icon: 'building' },
   { key: 'configuracion', page: 'configuracion', label: 'Configuración', group: 'administracion', route: 'administracion/configuracion', icon: 'settings' },
+  { key: 'politica_contable', page: 'politica_contable', label: 'Política contable', group: 'administracion', route: 'administracion/politica-contable', icon: 'document' },
   { key: 'usuarios', page: 'usuarios', label: 'Usuarios', group: 'administracion', route: 'administracion/usuarios', icon: 'users' },
   { key: 'roles', page: 'roles', label: 'Roles y permisos', group: 'administracion', route: 'administracion/roles-y-permisos', icon: 'shield' },
   { key: 'sesiones_usuario', page: 'sesiones_usuario', label: 'Sesiones API', group: 'administracion', route: 'administracion/sesiones-api', icon: 'key', hidden: true },

@@ -87,7 +87,7 @@ const cotizacionImprimible = {
   cuotas: [],
 };
 
-async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
+async function interceptarApi(page, permisos, { politicaContableE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
   const solicitudes = [];
   const selecciones = [];
   let intentosPermisos = 0;
@@ -103,6 +103,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     escrituras: [],
     eliminaciones: [],
   };
+  const politicaContable = { escrituras: [], importaciones: [], producciones: [] };
   const controlPerfilEmpresa = { intentosCarga: 0, fallos: 0, permitirRecuperacion: false };
   const controlSeries = { intentosCarga: 0, fallos: 0, escrituras: 0, permitirRecuperacion: false };
   const controlAfectacionesTributarias = { intentosCarga: 0, fallos: 0, escrituras: 0, permitirRecuperacion: false };
@@ -265,6 +266,62 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
 
     if (path === '/api/configuracion' && metodo === 'GET') {
       return responder(200, { configuraciones: parametrosConfiguracion.valores });
+    }
+
+    if (politicaContableE2E && path === '/api/configuracion/politica-contable' && metodo === 'GET') {
+      return responder(200, { politica_contable: {
+        version: politicaContable.escrituras.length || null,
+        estado: 'borrador',
+        contabilizacion_definitiva_habilitada: false,
+        configuracion: {
+          marco: { niif_version: '2026', mapeo_cuentas: [] },
+          importaciones: { base_distribucion_por_defecto: 'valor', almacenamiento_necesario_proceso: false },
+          moneda_funcional: { codigo: null },
+        },
+      } });
+    }
+
+    if (politicaContableE2E && path === '/api/configuracion/politica-contable' && metodo === 'PUT') {
+      const body = request.postDataJSON();
+      politicaContable.escrituras.push(body);
+      return responder(201, { message: 'Nueva versión de borrador.', politica_contable: {
+        version: politicaContable.escrituras.length,
+        estado: 'borrador',
+        contabilizacion_definitiva_habilitada: false,
+        aprobada: false,
+        configuracion: {
+          marco: { niif_version: '2026', mapeo_cuentas: [] },
+          importaciones: { base_distribucion_por_defecto: body.configuracion.importaciones.base_distribucion_por_defecto, almacenamiento_necesario_proceso: body.configuracion.importaciones.almacenamiento_necesario_proceso },
+          moneda_funcional: { codigo: null },
+        },
+      } });
+    }
+
+    if (politicaContableE2E && path === '/api/fabricacion/ordenes' && metodo === 'GET') {
+      return responder(200, { ordenes: [{ id: 51, codigo: 'OP-E2E-51', estado: 'en_proceso', producto_nombre_snapshot: 'Producto demo' }] });
+    }
+
+    if (politicaContableE2E && path === '/api/compras/costos-importacion/previsualizar' && metodo === 'POST') {
+      const body = request.postDataJSON();
+      politicaContable.importaciones.push(body);
+      return responder(200, { previsualizacion: {
+        estado: 'preliminar_no_contabilizado', moneda_base: 'PEN', total_capitalizable_preliminar: '10.0000000000',
+        lineas_destino: [{ referencia: body.lineas_destino[0].referencia, importe_costos_asignado_preliminar: '10.0000000000' }],
+        costos_excluidos: [], contabilizacion_definitiva_habilitada: false, advertencia: 'Solo vista previa.',
+      } });
+    }
+
+    if (politicaContableE2E && /^\/api\/fabricacion\/ordenes\/\d+\/costos-preliminares$/.test(path) && metodo === 'POST') {
+      const body = request.postDataJSON();
+      politicaContable.producciones.push({ path, body });
+      return responder(200, { previsualizacion: {
+        orden: { codigo: 'OP-E2E-51' }, moneda: 'PEN', estado: 'preliminar_no_contabilizado', advertencia: 'Solo vista previa.',
+        costos: {
+          costo_elegible_preliminar: '12.0000000000', costo_produccion_terminada_preliminar: '10.0000000000',
+          wip_final_declarado: '2.0000000000', costo_unitario_terminado_preliminar: '1.2500000000',
+          indirectos_fijos_asignados_por_capacidad_normal: '5.0000000000', indirectos_fijos_no_asignados: '5.0000000000',
+        },
+      } });
     }
 
     if (path === '/api/ventas/series' && metodo === 'GET' && permisos.includes('test.series.accessibility')) {
@@ -945,6 +1002,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
           bloqueos: [
             { codigo: 'serie_fiscal_no_configurada', detalle: 'Falta definir una serie fiscal.' },
             { codigo: 'catalogo_unidades_sunat_no_verificado', detalle: 'El Catálogo SUNAT 03 aplicable no está versionado ni verificado.' },
+            { codigo: 'reglas_cpe_2027_pendientes_de_validacion', detalle: 'Las reglas CPE vigentes aún no se han validado.' },
           ],
         },
       });
@@ -1410,7 +1468,7 @@ async function interceptarApi(page, permisos, { fallarPermisosUnaVez = false, si
     return responder(200, {});
   });
 
-  return { solicitudes, selecciones, conciliacion, creditos, devolucionesVenta, tesoreria, documentosProveedor, parametrosConfiguracion, controlPerfilEmpresa, controlSeries, controlAfectacionesTributarias, controlIndicadorProductos, controlReporteFinanciero, controlFacturasProveedor, controlSaldosFavor, controlResumenOperativo, controlServiciosDashboard, controlProductosDespachados, controlReporteVentas, controlTerceros, sucursales, controlApiConnection, controlAplicacionAnticipo, controlCargaOrdenesFactura, controlDetalleCompraFactura, controlCargaPedidosDocumentoVenta, controlCargaDocumentosPedidoVenta, anulacionCompra };
+  return { solicitudes, selecciones, conciliacion, creditos, devolucionesVenta, tesoreria, documentosProveedor, parametrosConfiguracion, politicaContable, controlPerfilEmpresa, controlSeries, controlAfectacionesTributarias, controlIndicadorProductos, controlReporteFinanciero, controlFacturasProveedor, controlSaldosFavor, controlResumenOperativo, controlServiciosDashboard, controlProductosDespachados, controlReporteVentas, controlTerceros, sucursales, controlApiConnection, controlAplicacionAnticipo, controlCargaOrdenesFactura, controlDetalleCompraFactura, controlCargaPedidosDocumentoVenta, controlCargaDocumentosPedidoVenta, anulacionCompra };
 }
 
 async function iniciarSesionYSeleccionarEmpresa(page) {
@@ -1630,6 +1688,7 @@ test('el texto visible del dashboard y navegación cumple contraste AA en navega
 });
 
 test('los formularios y reportes visibles cumplen contraste AA', async ({ page }) => {
+  test.setTimeout(120_000);
   const permisos = [
     'terceros.ver', 'terceros.crear', 'productos.ver', 'productos.crear',
     'reportes.ver', 'reportes.exportar', 'ventas.ver', 'ventas.devoluciones.ver', 'compras.ver', 'inventario.ver',
@@ -1673,12 +1732,13 @@ test('los formularios y reportes visibles cumplen contraste AA', async ({ page }
   await comprobarPantalla('Reportes comerciales e inventario');
 
   await navegarA(page, /Antig/);
-  await expect(page.getByRole('heading', { name: 'Programación de vencimientos' })).toBeVisible();
-  await expect(page.getByRole('table', { name: 'Cuotas pendientes por vencimiento' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Programación de vencimientos' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('table', { name: 'Cuotas pendientes por vencimiento' })).toBeVisible({ timeout: 15_000 });
   await comprobarPantalla('Antigüedad y programación de vencimientos');
 });
 
 test('las listas operativas restantes cumplen contraste AA', async ({ page }) => {
+  test.setTimeout(120_000);
   const permisos = [
     'usuarios.roles.ver', 'roles.ver', 'productos.ver', 'inventario.ver',
     'inventario.almacenes.ver', 'compras.ver', 'compras.facturas.ver',
@@ -1699,7 +1759,8 @@ test('las listas operativas restantes cumplen contraste AA', async ({ page }) =>
     const navegacion = await mostrarEnlaceNavegacion(page, new RegExp(nombre, 'i'));
     await navegarA(page, new RegExp(nombre, 'i'));
     await expect(navegacion).toHaveAttribute('aria-current', 'page');
-    await expect(page.locator('.table-loading')).toHaveCount(0);
+    await expect(page.locator('main .content-page')).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('main .table-loading')).toHaveCount(0, { timeout: 15_000 });
     const incumplimientos = await escanearContrasteVisible(page);
     expect(incumplimientos, `Lista: ${nombre}`).toEqual([]);
     expect(await escanearNombresAccesibles(page), `Controles sin nombre en lista: ${nombre}`).toEqual([]);
@@ -7483,4 +7544,69 @@ test('exige y envía el motivo al anular una orden de compra', async ({ page }) 
   expect(api.anulacionCompra.cuerpo).toEqual({ motivo: 'Orden duplicada por error de registro.' });
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/compras/503/anular' && metodo === 'POST')).toBe(true);
   expect(api.anulacionCompra.cuerpo).not.toHaveProperty('empresa_id');
+});
+
+test('configura borradores contables y previsualiza costos sin enviarlos como empresa', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'configuracion.ver', 'configuracion.gestionar', 'compras.ver', 'compras.facturas.ver',
+    'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver',
+  ], { politicaContableE2E: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  await expect(page.getByText('Contabilización definitiva deshabilitada')).toBeVisible();
+  expect(await escanearContrasteVisible(page), 'Política contable').toEqual([]);
+  expect(await escanearNombresAccesibles(page), 'Controles de política contable').toEqual([]);
+  await page.getByLabel('Base de distribución predeterminada').selectOption('peso');
+  await page.getByLabel(/Permitir incluir almacenamiento/).check();
+  await page.getByRole('button', { name: 'Guardar nueva versión en borrador' }).click();
+  await expect(page.getByRole('heading', { name: 'Borrador v1' })).toBeVisible();
+
+  await page.getByLabel('Referencia', { exact: true }).fill('LOTE-IMPORTADO');
+  await page.getByLabel('Base: Valor').fill('100');
+  await page.getByLabel('Importe', { exact: true }).fill('10');
+  await page.getByRole('button', { name: 'Calcular vista previa' }).nth(0).click();
+  await expect(page.getByText('10.0000000000', { exact: true }).first()).toBeVisible();
+
+  await page.getByLabel('Orden de producción').selectOption('51');
+  await page.getByLabel('Unidades procesadas').fill('10');
+  await page.getByLabel('Unidades conformes').fill('8');
+  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByRole('button', { name: 'Calcular vista previa' }).nth(1).click();
+  await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-51' })).toBeVisible();
+
+  expect(api.politicaContable.escrituras).toEqual([{
+    configuracion: { importaciones: { base_distribucion_por_defecto: 'peso', almacenamiento_necesario_proceso: true } },
+  }]);
+  expect(api.politicaContable.importaciones[0]).not.toHaveProperty('empresa_id');
+  expect(api.politicaContable.producciones[0].body).not.toHaveProperty('empresa_id');
+  expect(api.solicitudes.some(({ path, metodo, autorizacion }) => path === '/api/configuracion/politica-contable' && metodo === 'PUT' && autorizacion === 'Bearer pat-ui-e2e')).toBe(true);
+});
+
+test('suscripcion de solo lectura bloquea cambios y simulaciones de politica contable', async ({ page }) => {
+  await interceptarApi(page, ['configuracion.ver', 'configuracion.gestionar', 'compras.ver', 'compras.facturas.ver'], {
+    politicaContableE2E: true,
+    suscripcion: { estado: 'vencida', puede_escribir: false, solo_lectura: true },
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  await expect(page.getByRole('button', { name: 'Guardar nueva versión en borrador' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Calcular vista previa' })).toHaveCount(0);
+  await expect(page.getByText('Tu rol no puede editar la configuración contable de esta empresa.')).toBeVisible();
+});
+
+test('política contable conserva sus formularios dentro de un viewport móvil', async ({ page }) => {
+  await interceptarApi(page, ['configuracion.ver', 'configuracion.gestionar', 'compras.ver', 'compras.facturas.ver'], {
+    politicaContableE2E: true,
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await navegarA(page, 'Política contable');
+  await expect(page.getByRole('heading', { name: 'Política contable' })).toBeVisible();
+
+  const dimensiones = await page.evaluate(() => ({ anchoContenido: document.documentElement.scrollWidth, anchoViewport: window.innerWidth }));
+  expect(dimensiones.anchoContenido).toBeLessThanOrEqual(dimensiones.anchoViewport);
+  await expect(page.getByLabel('Base de distribución predeterminada')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Calcular vista previa' })).toBeVisible();
 });

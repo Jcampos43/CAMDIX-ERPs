@@ -23,6 +23,7 @@ const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
 const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
 const FabricacionOrdenesPage = lazy(() => import('./FabricacionOrdenesPage.jsx'));
+const PoliticaContablePage = lazy(() => import('./PoliticaContablePage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -155,6 +156,7 @@ const MODULES = [
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
+  { id: 'politica_contable', label: 'Política contable', icon: '▤', permission: 'configuracion.ver' },
   { id: 'fabricacion_formulas', label: 'Fórmulas de producción', icon: '▱', permission: 'fabricacion.formulas.ver', endpoint: '/fabricacion/formulas', key: 'formulas' },
   { id: 'fabricacion_ordenes', label: 'Órdenes de producción', icon: '▧', permission: 'fabricacion.ordenes.ver', endpoint: '/fabricacion/ordenes', key: 'ordenes' },
 ];
@@ -816,6 +818,8 @@ function App() {
           ? <UserSessionsPage key={`${token}-sesiones-usuario`} token={token} onBack={() => setPage('dashboard')} />
           : paginaVisible === 'dashboard'
           ? <Dashboard key={`${company.id}-dashboard`} token={token} company={company} user={user} permissions={permisosVisibles} modulosHabilitados={modulosHabilitados} onNavigate={setPage} />
+          : activeModule?.id === 'politica_contable'
+            ? <PoliticaContablePage key={`${company.id}-politica-contable`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
           : activeModule?.id === 'empresa'
             ? <CompanyProfilePage key={`${company.id}-perfil`} token={token} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'kardex'

@@ -2148,6 +2148,25 @@ Siguiente secuencia tecnica:
 2. Corregir solo defectos observables con pruebas, sin presentar indicadores operativos como resultados contables.
 3. Mantener como bloque contable para produccion terminada: WIP, costos directos/indirectos, variaciones, capitalizacion y tratamiento contable de mermas.
 4. Continuar con seguridad, rendimiento e integracion frontend en tareas independientes. La emision fiscal sigue deshabilitada hasta verificar artefactos oficiales vigentes.
+
+## Continuidad autónoma — 2026-12-19
+
+- Se incorporó una propuesta contable versionada por empresa con estimaciones preliminares de producción e importación. No es una política aprobada y no crea asientos, WIP persistido ni movimientos valorizados. Mantener PCGE sin mapeo hasta verificar el catálogo completo y aprobación contable.
+- La migración `2026_12_19_130000_create_politicas_contables_table` es aditiva; comprobar el estado por esquema antes de instalarla. No asumir que está aplicada a ninguna base MariaDB.
+- Próximas tareas verificables: terminar las suites backend/frontend, ejecutar E2E real de los nuevos endpoints en un esquema sintético MariaDB después de preflight/respaldo autorizados, aplicar únicamente la migración requerida en el destino local confirmado como ficticio y probar versionamiento bajo InnoDB. No usar datos de la base principal para ensayos.
+- Luego continuar con los pendientes operativos de compras/importación y gestión comercial que no contabilicen costos sin aprobación; mantener bloqueado el reconocimiento de WIP, recepción de producto terminado y asientos hasta contar con política aprobada. Continuar integración, reportes y pruebas reales independientes.
+- Conservar el resto de pendientes humanos (aceptación manual de accesibilidad, revisión de lector de pantalla, validación fiscal SUNAT y preparación externa de producción). No publicar ni habilitar emisión fiscal.
+- Estimación conservadora: ERP 79%, MVP navegable 98%. Las cifras miden amplitud funcional estimada; no equivalen a aceptación manual, cierre contable ni preparación para producción.
+
+## Verificación de propuesta contable y continuidad — 2026-12-21
+
+- Se completaron la configuración versionada por empresa, los borradores inmutables, la simulación preliminar de costos de fabricación e importación y la pantalla React. La interfaz presenta valores estimativos y no escribe WIP, existencias, kardex, CxP ni asientos. La contabilización definitiva continúa deshabilitada.
+- La migración aditiva `2026_12_19_130000_create_politicas_contables_table` se aplicó solo en `camdix_erp_demo_20261216_d4388109`; `camdix_erp` conserva la migración pendiente. La autorización para retirar el dump y el clon exactos fue concedida el 2026-12-21, pero la revisión automática rechazó las acciones destructivas antes de ejecutarlas. No se intentó una vía alterna. Los dos artefactos siguen presentes y no deben usarse ni compartirse; hace falta intervención por un canal autorizado para retirarlos. No se tocaron otros esquemas.
+- Fuentes oficiales verificadas hoy: Resoluciones CNC 003-2026-EF/30 (Set NIIF 2026, incluye NIC 2 y NIC 21) y 002-2026-EF/30 (PCGE 2026 obligatorio desde 2028-01-01; adopción anticipada según políticas). No mapear cuentas sin el catálogo íntegro y revisión profesional.
+- Verificación del bloque: backend PHP 8.3 **496 pruebas / 6.114 aserciones**; pruebas frontend **26/26**; Playwright serial **201 aprobadas / 12 optativas omitidas**; ESLint, Vite build, Pint y chequeo de diff aprobados. Las E2E nuevas de política contable usan API simulada; no se consideran una prueba real de API contra MariaDB.
+- Pendientes bloqueados: aprobación contable por empresa, catálogo PCGE verificado, reglas de moneda funcional y tipos de cambio, criterios de WIP/mermas/costos y permisos segregados de aprobación. Pendientes independientes: aceptación manual de accesibilidad y completar verificaciones E2E/concurrencia opt-in que correspondan; SUNAT fiscal permanece deshabilitado.
+- Próximo bloque independiente: completar las pruebas de integración real disponibles en el esquema sintético ya autorizado, sin insertar ensayos en `camdix_erp`; continuar mejoras operativas de compras/importaciones y fabricación que no reconozcan ni capitalicen costos, y revisar resultados reales antes de cerrar funcionalidades.
+- Avance conservador: ERP **79%**, MVP navegable **98%**. Mide amplitud funcional aproximada; no certifica aceptación manual, aprobación contable, cumplimiento fiscal ni preparación productiva.
 ## Auditoria de reportes — 2026-12-19
 
 La auditoria de ReportesController, ReportesService, AntiguedadSaldosService, rutas, CSV, UI y ReportesApiTest no encontro un defecto reproducible que requiera cambios. Las rutas verificadas usan autenticacion Sanctum, contexto empresarial y controles SaaS; las consultas revisadas filtran la empresa y el cliente no puede sustituirla. Las exportaciones neutralizan formulas en los campos de texto relevantes y aplican lectura del modulo/cartera.

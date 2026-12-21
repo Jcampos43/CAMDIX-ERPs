@@ -84,6 +84,11 @@ class Empresa extends Model
         );
     }
 
+    public function politicasContables(): HasMany
+    {
+        return $this->hasMany(PoliticaContable::class, 'empresa_id')->orderBy('version');
+    }
+
     public function suscripciones(): HasMany
     {
         return $this->hasMany(SuscripcionEmpresa::class, 'empresa_id');

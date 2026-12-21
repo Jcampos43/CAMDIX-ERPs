@@ -86,7 +86,8 @@ class DocumentosFinancierosVentaApiTest extends TestCase
             ->assertJsonPath('preparacion.lineas.0.unidad_codigo_sunat', 'NIU')
             ->assertJsonMissing(['codigo' => 'identidades_sin_snapshot_fiscal'])
             ->assertJsonMissing(['codigo' => 'unidad_sunat_sin_snapshot'])
-            ->assertJsonFragment(['codigo' => 'catalogo_unidades_sunat_no_verificado']);
+            ->assertJsonFragment(['codigo' => 'catalogo_unidades_sunat_no_verificado'])
+            ->assertJsonFragment(['codigo' => 'reglas_cpe_2027_pendientes_de_validacion']);
 
         $empresa->forceFill(['razon_social' => 'Emisor modificado después'])->save();
         $cliente->forceFill(['razon_social' => 'Receptor modificado después'])->save();

@@ -36,6 +36,7 @@ const ITEMS = [
   { label: 'Sucursales', route: 'maestros/sucursales', group: 'Maestros', aliases: ['Sucursales'] },
   { label: 'Empresa', route: 'administracion/empresa', group: 'Administración', aliases: ['Perfil de empresa', 'Empresa'] },
   { label: 'Configuración', route: 'administracion/configuracion', group: 'Administración', aliases: ['Configuración'] },
+  { label: 'Política contable', route: 'administracion/politica-contable', group: 'Administración', aliases: ['Política contable'] },
   { label: 'Usuarios', route: 'administracion/usuarios', group: 'Administración', aliases: ['Usuarios'] },
   { label: 'Roles y permisos', route: 'administracion/roles-y-permisos', group: 'Administración', aliases: ['Roles y permisos'] },
 ];
