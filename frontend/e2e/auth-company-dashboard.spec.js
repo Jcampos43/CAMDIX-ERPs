@@ -7127,6 +7127,33 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
   await expect(dialog.getByLabel('Cliente')).toHaveValue('77');
   await expect(dialog.getByLabel('Importe total')).toHaveValue('75.00');
   await expect(dialog.getByLabel('Importe en PEN para cuota 1')).toHaveValue('75.00');
+  for (const [width, height, expectedColumns] of [[1366, 768, 3], [1920, 1080, 4], [2560, 1440, 4]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await dialog.evaluate((element) => ({
+      width: element.getBoundingClientRect().width,
+      viewportWidth: window.innerWidth,
+      columns: getComputedStyle(element.querySelector('.treasury-form-grid')).gridTemplateColumns.split(' ').length,
+      header: getComputedStyle(element.querySelector('.modal-head')).position,
+      actions: getComputedStyle(element.querySelector('.form-actions')).position,
+    }));
+    expect(layout.width / layout.viewportWidth).toBeGreaterThanOrEqual(0.8);
+    expect(layout.width / layout.viewportWidth).toBeLessThanOrEqual(0.95);
+    expect(layout.columns).toBe(expectedColumns);
+    expect(layout.header).toBe('sticky');
+    expect(layout.actions).toBe('sticky');
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await dialog.getByRole('button', { name: 'Maximizar diálogo' }).click();
+  expect(await dialog.evaluate((element) => element.getBoundingClientRect().width / window.innerWidth)).toBeGreaterThan(0.97);
+  await dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const layoutMovil = await dialog.evaluate((element) => ({
+    width: element.getBoundingClientRect().width,
+    height: element.getBoundingClientRect().height,
+    columns: getComputedStyle(element.querySelector('.treasury-form-grid')).gridTemplateColumns.split(' ').length,
+  }));
+  expect(layoutMovil).toMatchObject({ width: 390, height: 844, columns: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await expect.poll(() => api.solicitudes.some(({ path, metodo }) => path === '/api/cuentas-por-cobrar/52' && metodo === 'GET')).toBe(true);
   await expect.poll(() => api.solicitudes.some(({ path, metodo }) => path === '/api/cobros' && metodo === 'POST')).toBe(false);
   await dialog.getByRole('button', { name: 'Cancelar' }).click();

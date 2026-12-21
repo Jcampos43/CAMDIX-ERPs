@@ -3229,8 +3229,8 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 
 - Añadido `frontend/src/modal-system.css` para normalizar diálogos de maestros, compras, ventas, almacenes, tesorería, inventario, fabricación, contabilidad y administración: ancho de escritorio, vista móvil completa, cabecera y acciones sticky, formularios multicolumna y reducción de desplazamiento anidado.
 - Añadido `frontend/src/ModalMaximizeButton.jsx` e integrado en el CRUD/documento común, diálogos de ventas y compras, roles, trazabilidad y operaciones complejas de tesorería y fórmulas de fabricación.
-- Incorporadas convenciones permanentes a `AGENTS.md`. Playwright midió ancho, columnas, scroll horizontal, cabecera/acciones sticky y maximizar/restaurar en 1366×768, 1920×1080, 2560×1440 y 390×844 para un formulario común; el diálogo de fórmula repitió la matriz de escritorio y móvil.
-- Verificación final: `npm test` **26/26**; Playwright **202 aprobadas / 12 optativas omitidas**; ESLint, Vite build y `git diff --check` aprobados. Los tests de integración real optativos requieren servicios/fixtures externos al alcance de esta mejora visual.
+- Incorporadas convenciones permanentes a `AGENTS.md`. Playwright midió ancho, columnas, scroll horizontal, cabecera/acciones sticky y maximizar/restaurar en 1366×768, 1920×1080, 2560×1440 y móvil para formularios comunes, fórmula de producción y registro de cobros/pagos.
+- Verificación final: `npm test` **26/26**; suite Playwright **202 aprobadas / 12 optativas omitidas** y la prueba dirigida de matriz de tesorería volvió a pasar tras ampliarla; ESLint, Vite build y `git diff --check` aprobados. Los tests de integración real optativos requieren servicios/fixtures externos al alcance de esta mejora visual.
 - La aceptación manual con lector de pantalla y el recorrido visual individual de todos los formularios especializados siguen pendientes; no se modificaron permisos, contratos API ni reglas de negocio.
 - El porcentaje del producto no cambia hasta pasar la matriz de pantalla y revisar accesibilidad de todas las rutas.
 

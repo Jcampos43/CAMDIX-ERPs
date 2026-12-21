@@ -2220,7 +2220,7 @@ El porcentaje global no se eleva por la incorporacion de reportes operativos que
 - [x] Normalizar el marco de diálogo del frontend con ancho adaptable de escritorio (92% del viewport, hasta 2360px), cabecera y acciones persistentes, una zona vertical de desplazamiento y vista móvil a pantalla completa.
 - [x] Crear el control compartido `ModalMaximizeButton` para CRUD/documentos de maestros, compras y ventas, diálogos de roles, trazabilidad, tesorería y fórmulas de fabricación. El formulario dinámico común usa 3 columnas en escritorio, 4 a partir de 1800px, 2 en tablet y 1 en móvil; el diálogo de fórmula y el detalle de líneas aprovechan el ancho de documento.
 - [x] Registrar convenciones permanentes en `AGENTS.md`.
-- [x] Playwright valida geometría en las cuatro resoluciones del formulario común, escritorio y móvil para fórmulas, y los flujos existentes continúan pasando con controles sticky, foco, escape e impresión.
+- [x] Playwright valida geometría en las cuatro resoluciones de formularios comunes y tesorería, además de escritorio/móvil para fórmulas. Los flujos existentes continúan pasando con controles sticky, foco, escape e impresión.
 - [ ] Revisión funcional navegador a navegador de cada modal especializado y lector de pantalla: la automatización no sustituye aceptación de cada ruta ni prueba manual de lector.
 - [ ] Verificar el diseño en los navegadores objetivo de despliegue además del Chromium usado por Playwright.
 - Verificación: `npm test` 26/26; Playwright 202 aprobadas y 12 integraciones optativas omitidas; ESLint, Vite build y `git diff --check` aprobados.
