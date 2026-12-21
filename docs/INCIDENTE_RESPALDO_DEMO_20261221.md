@@ -2,38 +2,37 @@
 
 ## Estado
 
-**Abierto; requiere intervención por un canal autorizado.** No se expusieron valores de tokens, contraseñas, emails ni credenciales en la consola o en Git.
+**Parcialmente resuelto.** Se revocaron los PAT del esquema demo y se confirmó que no quedan sesiones de aplicación. La eliminación del dump y del esquema de restauración exactos sigue pendiente porque la revisión automática rechazó las acciones antes de ejecutarlas. No se intentó eludir ese bloqueo.
+
+No se expusieron valores de tokens, contraseñas, correos ni credenciales en la consola o en Git.
 
 ## Hecho
 
 Durante la instalación de la migración aditiva `2026_12_19_130000_create_politicas_contables_table` en MariaDB 10.4.32 se generó y restauró un dump del esquema `camdix_erp_demo_20261216_d4388109` antes de verificar las filas de autenticación. La migración se ejecutó únicamente en esa demo ficticia; `camdix_erp` no se modificó.
 
-Una comprobación posterior, limitada a conteos, detectó:
-
-- 29 filas en `personal_access_tokens`: 25 asociadas al tipo de modelo de usuario y 4 al administrador de plataforma.
-- Las 29 referencias tenían propietario dentro del esquema de demo.
-- La tabla `sessions` existía y tenía cero filas.
-- No se seleccionaron ni mostraron valores secretos.
-
-Por contener hashes/metadata de autenticación, el dump no cifrado y su esquema restaurado se consideran sensibles. El preflight correcto debió detectar esos registros antes de crear el respaldo.
+La clasificación posterior, limitada a conteos y referencias, encontró 29 filas en `personal_access_tokens` (25 del modelo de usuario y 4 del administrador de plataforma), todas con propietarios dentro del esquema demo. La tabla `sessions` existía y tenía cero filas. El dump sin cifrar y su restauración heredaron datos de autenticación y se consideran sensibles.
 
 ## Alcance de los artefactos
 
 - Archivo: `D:\CAMDIX-ERP\backups\camdix_erp_demo_20261216_d4388109_pre_politica_contable_20261221_084900_de925058.sql`.
 - Esquema de restauración: `camdix_restoreverify_politica_20261221_084900_de925058`.
-- La demo original `camdix_erp_demo_20261216_d4388109` conserva la migración aplicada y sus datos; no se alteraron filas de negocio.
-- `camdix_erp` y otros esquemas/resguardos no se modificaron.
+- La demo original `camdix_erp_demo_20261216_d4388109` conserva la migración aplicada y los datos de negocio.
+- `camdix_erp` y los demás esquemas y respaldos no se modificaron.
 
 ## Acciones autorizadas y resultado
 
-El 2026-12-21 el usuario autorizó eliminar exclusivamente el archivo y el esquema anteriores y revocar tokens/sesiones de la demo una vez confirmada su pertenencia a ese entorno. La verificación de nombres y checksum coincidió; el inventario agregado confirmó que los tokens están asociados a usuarios/admins del esquema demo y que no había sesiones activas.
+El usuario autorizó retirar únicamente el archivo y el esquema anteriores, y revocar los tokens y sesiones de la demo después de comprobar su alcance.
 
-La revisión automática de herramientas rechazó los comandos de eliminación del archivo y `DROP DATABASE` **antes de ejecutarlos**. No se intentó otra herramienta o vía para eludir el bloqueo. Por ello, el dump y el esquema de restauración siguen presentes y la limpieza no está completada. No se ejecutó la revocación de PAT mientras el cierre del incidente permanece bloqueado.
+- **PAT y sesiones:** se confirmó MariaDB 10.4.32, el esquema demo exacto y que todos los PAT tenían propietario válido dentro de ese esquema. Se revocaron los 29 PAT de la demo; la tabla `sessions` quedó con cero filas. No se leyeron valores de tokens. No se alteraron las tablas equivalentes de `camdix_erp`.
+- **Integración real:** `backend/tests/Support/mariadb_api_politica_contable_demo.php --run` pasó contra la demo original. Laravel atendió GET de política, PUT de borrador y POST de previsualización de importación. Un PAT temporal y el borrador se crearon dentro de una transacción externa que se revirtió; los conteos de PAT y políticas coincidieron antes y después. No se usó el esquema clonado ni se imprimieron respuestas o identificadores.
+- **Archivo y clon:** la revisión automática rechazó las órdenes exactas de eliminar el archivo y ejecutar `DROP DATABASE` antes de que se ejecutaran. Ambos artefactos siguen presentes. No se intentó otra herramienta o vía para sortear la revisión. La limpieza material no está completada.
 
 ## Corrección permanente del procedimiento
 
-Antes de un dump, verificar por nombre exacto el motor y esquema y consultar solo conteos de PAT, sesiones, usuarios, cuentas de plataforma y tablas con datos personales. La etiqueta `demo` no basta para clasificar el contenido. Cualquier token/hash, sesión, credencial o PII bloquea el respaldo sin cifrar. No imprimir filas ni valores. El clon de restauración hereda la sensibilidad del dump y no se debe usar en pruebas E2E.
+Antes de ejecutar `mysqldump`, verificar por nombre exacto servidor, motor y esquema; consultar solo conteos agregados de PAT, sesiones, usuarios, operadores de plataforma y tablas con información personal; y revisar nombres de tablas que guarden credenciales, hashes o perfiles. No seleccionar ni mostrar valores. El nombre `demo` no demuestra que el contenido sea ficticio. Cualquier PAT/hash, sesión, credencial, dato personal o duda impide un respaldo sin cifrar. Usar cifrado aprobado y comprobar integridad, o una base independiente con datos sintéticos creados desde cero.
 
-## Próximo paso
+Un clon hereda la clasificación del respaldo. No usar el esquema `camdix_restoreverify_*` para E2E mientras el dump de origen siga sensible. La autorización para retirar los dos artefactos es específica a los nombres anteriores; no aplicar borrado a otros respaldos o esquemas.
 
-Una persona con un canal de administración que permita la limpieza autorizada debe eliminar solo los dos artefactos exactos, comprobar que ya no existen y revocar los 29 PAT del esquema demo si siguen presentes. Después debe verificar que `personal_access_tokens` y `sessions` queden sin sesiones activas. No afectar `camdix_erp`, la demo de origen ni otros esquemas/respaldos. Solo entonces ejecutar las E2E reales pendientes de política en un entorno sintético autorizado.
+## Siguiente acción
+
+La limpieza restante requiere un canal autorizado que permita eliminar únicamente el archivo y el esquema indicados. Después, comprobar su ausencia. No repetir la revocación de PAT: ya está verificada. Mantener intactos `camdix_erp`, la demo original y los demás respaldos.

@@ -2207,3 +2207,10 @@ El script `scripts/auditar-dependencias.ps1` pasó con PHP 8.3.37: `composer aud
 5. Continuar con integraciones opt-in, accesibilidad manual, endurecimiento y preparacion de produccion sin efectuar despliegues externos.
 
 El porcentaje global no se eleva por la incorporacion de reportes operativos que no sustituyen un modulo contable. Avance conservador vigente: ERP **79%** y MVP navegable **98%**; la aceptacion manual y la preparacion para produccion siguen pendientes.
+
+## Seguimiento del incidente y pruebas reales — 2026-12-21
+
+- Se revocaron los 29 PAT del esquema demo original `camdix_erp_demo_20261216_d4388109` tras comprobar que sus propietarios pertenecian a ese esquema; `sessions` quedo en cero filas. `camdix_erp` no se toco.
+- Las rutas reales de politica contable pasaron en MariaDB 10.4.32 contra la demo original: consulta, creacion de borrador y previsualizacion de importacion. El PAT temporal y el borrador estuvieron dentro de una transaccion externa revertida y no persistieron.
+- La eliminacion autorizada del dump exacto y del esquema `camdix_restoreverify_politica_20261221_084900_de925058` fue rechazada por la revision automatica antes de ejecutarse. Los artefactos continuan presentes; no se debe intentar eludir el bloqueo.
+- Proximo bloque funcional: preparar una recepcion preliminar de produccion sin contabilizacion definitiva ni valoracion persistente no aprobada; continuar importaciones y compras independientes de la capitalizacion contable pendiente.
