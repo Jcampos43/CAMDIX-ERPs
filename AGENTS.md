@@ -1135,3 +1135,11 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Un resultado preliminar no es una recepcion de inventario: no cambia existencias, kardex, lotes, series, costo promedio, CxP, WIP ni asientos; tampoco cierra la orden. No llamar `InventarioService::registrarEntrada()` ni establecer costos inventados.
 - Una orden que conserve cualquier resultado preliminar no puede cancelarse, aunque el resultado tenga una reversion. La recepcion valorizada, el estado completado y la liquidacion permanecen bloqueados hasta aprobacion contable profesional.
 - La migracion aditiva `2026_12_21_120000_create_resultados_preliminares_produccion_tables.php` crea historial y reversiones con FKs compuestas por empresa. PHPUnit usa SQLite; hasta aplicar esta migracion en un esquema aislado autorizado, no afirmar concurrencia InnoDB real para esta funcionalidad.
+
+## Seguimiento de importaciones
+
+- Los expedientes de embarque son referencias operativas internas vinculadas a ordenes de compra de una sola empresa y un solo proveedor; las recepciones se asocian solo si corresponden a una orden enlazada.
+- Usar `compras.importaciones.ver` para consulta y `compras.importaciones.gestionar` para crear eventos y asociaciones. El alcance SaaS se mantiene dentro de `compras`; la API autoriza cada operacion y deriva la empresa de `empresa_actual`.
+- Tratar el estado como una proyeccion de eventos append-only. No editar ni borrar expediente/eventos para reescribir historial; conservar idempotencia y transacciones.
+- El seguimiento no es una declaracion aduanera ni calcula costos capitalizados, inventario, cuentas por pagar, impuestos o asientos. No incorporar esos efectos sin sus reglas profesionales correspondientes.
+- Integrar la vista en la navegacion de Compras, aplicar el estandar de modales compartidos y probar el contexto sin enviar `empresa_id`.

@@ -16,6 +16,7 @@ const OperacionesFinancierasPage = lazy(() => import('./TreasuryPages.jsx').then
 const SesionesCajaPage = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.SesionesCajaPage })));
 const ConciliacionBancariaPage = lazy(() => import('./ConciliacionBancariaPage.jsx').then((module) => ({ default: module.ConciliacionBancariaPage })));
 const FacturasProveedorPage = lazy(() => import('./FacturasProveedorPage.jsx').then((module) => ({ default: module.FacturasProveedorPage })));
+const ImportacionesPage = lazy(() => import('./ImportacionesPage.jsx'));
 const DocumentoFinancieroVentaPage = lazy(() => import('./DocumentoFinancieroVentaPage.jsx').then((module) => ({ default: module.DocumentoFinancieroVentaPage })));
 const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
 const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
@@ -160,6 +161,7 @@ const MODULES = [
   { id: 'politica_contable', label: 'Política contable', icon: '▤', permission: 'configuracion.ver' },
   { id: 'fabricacion_formulas', label: 'Fórmulas de producción', icon: '▱', permission: 'fabricacion.formulas.ver', endpoint: '/fabricacion/formulas', key: 'formulas' },
   { id: 'fabricacion_ordenes', label: 'Órdenes de producción', icon: '▧', permission: 'fabricacion.ordenes.ver', endpoint: '/fabricacion/ordenes', key: 'ordenes' },
+  { id: 'importaciones', label: 'Seguimiento de importaciones', icon: 'receipt', permission: 'compras.importaciones.ver', endpoint: '/compras/embarques', key: 'seguimientos_importacion' },
 ];
 
 function permisoVisibleModulo(module, permissions) {
@@ -198,7 +200,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
     almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
-    compras: 'compras', facturas_proveedor: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
+    compras: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
     cuentas_bancarias: 'bancos', conciliaciones_bancarias: 'bancos', movimientos_tesoreria: 'bancos',
@@ -853,6 +855,8 @@ function App() {
               ? <ConciliacionBancariaPage key={`${company.id}-conciliaciones-bancarias`} token={token} company={company} />
             : activeModule?.id === 'facturas_proveedor'
               ? <FacturasProveedorPage key={`${company.id}-facturas-proveedor`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'importaciones'
+              ? <ImportacionesPage key={`${company.id}-importaciones`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'documentos_financieros_venta'
               ? <DocumentoFinancieroVentaPage key={`${company.id}-documentos-financieros-venta`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule

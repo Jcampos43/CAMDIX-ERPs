@@ -76,6 +76,8 @@ final class CatalogoPermisos
             'compras.recibir' => ['modulo' => 'compras', 'accion' => 'recibir', 'descripcion' => 'Registrar recepción de mercadería comprada.'],
             'compras.aprobar' => ['modulo' => 'compras', 'accion' => 'aprobar', 'descripcion' => 'Aprobar compras antes de su contabilización.'],
             'compras.anular' => ['modulo' => 'compras', 'accion' => 'anular', 'descripcion' => 'Anular compras con las validaciones de estado correspondientes.'],
+            'compras.importaciones.ver' => ['modulo' => 'compras', 'accion' => 'ver_seguimientos_importacion', 'descripcion' => 'Consultar expedientes operativos de embarques vinculados a órdenes y recepciones.'],
+            'compras.importaciones.gestionar' => ['modulo' => 'compras', 'accion' => 'gestionar_seguimientos_importacion', 'descripcion' => 'Crear expedientes de embarque, registrar eventos y asociar recepciones de compra.'],
             'compras.devoluciones.ver' => ['modulo' => 'compras', 'accion' => 'ver_devoluciones', 'descripcion' => 'Consultar devoluciones de productos a proveedores.'],
             'compras.devoluciones.registrar' => ['modulo' => 'compras', 'accion' => 'registrar_devoluciones', 'descripcion' => 'Registrar devoluciones parciales de mercadería recibida, descontando existencias.'],
             'compras.devoluciones.revertir' => ['modulo' => 'compras', 'accion' => 'revertir_devoluciones', 'descripcion' => 'Registrar una reversión compensatoria e inmutable de una devolución de compra.'],
@@ -166,6 +168,7 @@ final class CatalogoPermisos
                     'fabricacion.ordenes.registrar_resultados', 'fabricacion.ordenes.revertir_resultados',
                     'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.vencimientos.configurar',
                     'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir', 'compras.aprobar', 'compras.anular',
+                    'compras.importaciones.ver', 'compras.importaciones.gestionar',
                     'compras.devoluciones.ver', 'compras.devoluciones.registrar',
                     'compras.devoluciones.revertir',
                     'compras.facturas.ver', 'compras.facturas.registrar', 'compras.facturas.confirmar',
@@ -187,7 +190,7 @@ final class CatalogoPermisos
                 'permisos' => [
                     'terceros.ver', 'productos.ver', 'sucursales.ver', 'fabricacion.formulas.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir', 'fabricacion.ordenes.registrar_resultados',
                     'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.contar', 'inventario.ajustar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja',
-                    'compras.ver', 'compras.aprobar', 'compras.anular',
+                    'compras.ver', 'compras.aprobar', 'compras.anular', 'compras.importaciones.ver',
                     'compras.facturas.ver',
                     'ventas.ver', 'ventas.aprobar', 'ventas.servicios.registrar', 'ventas.descuentos.aplicar', 'ventas.anular',
                     'ventas.devoluciones.ver', 'ventas.devoluciones.registrar', 'compras.devoluciones.ver',
@@ -216,7 +219,7 @@ final class CatalogoPermisos
                 'descripcion' => 'Registra conteos, traslados y recepción física de mercadería.',
                 'permisos' => [
                     'productos.ver', 'inventario.ver', 'inventario.almacenes.ver', 'inventario.reservas.crear', 'inventario.contar', 'inventario.trasladar',
-                    'compras.ver', 'compras.recibir',
+                    'compras.ver', 'compras.recibir', 'compras.importaciones.ver',
                     'compras.devoluciones.ver',
                     'ventas.ver', 'ventas.despachar',
                 ],
@@ -227,6 +230,7 @@ final class CatalogoPermisos
                 'permisos' => [
                     'terceros.ver', 'terceros.crear', 'terceros.editar', 'productos.ver',
                     'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir',
+                    'compras.importaciones.ver', 'compras.importaciones.gestionar',
                     'compras.facturas.ver', 'compras.facturas.registrar',
                     'compras.devoluciones.ver', 'compras.devoluciones.registrar',
                 ],
@@ -235,7 +239,7 @@ final class CatalogoPermisos
                 'nombre' => 'contabilidad',
                 'descripcion' => 'Consulta operaciones y registra movimientos contables, cobros y pagos.',
                 'permisos' => [
-                    'terceros.ver', 'productos.ver', 'compras.ver', 'ventas.ver', 'caja.ver',
+                    'terceros.ver', 'productos.ver', 'compras.ver', 'compras.importaciones.ver', 'ventas.ver', 'caja.ver',
                     'compras.devoluciones.ver', 'ventas.devoluciones.ver',
                     'compras.facturas.ver', 'compras.facturas.confirmar',
                     'bancos.ver', 'bancos.registrar_movimientos', 'bancos.conciliar',
@@ -248,7 +252,7 @@ final class CatalogoPermisos
                 'nombre' => 'consulta',
                 'descripcion' => 'Acceso de solo lectura a información operativa y reportes empresariales.',
                 'permisos' => [
-                    'terceros.ver', 'productos.ver', 'sucursales.ver', 'inventario.ver', 'inventario.almacenes.ver', 'compras.ver', 'ventas.ver', 'ventas.cotizaciones.ver',
+                    'terceros.ver', 'productos.ver', 'sucursales.ver', 'inventario.ver', 'inventario.almacenes.ver', 'compras.ver', 'compras.importaciones.ver', 'ventas.ver', 'ventas.cotizaciones.ver',
                     'compras.devoluciones.ver', 'ventas.devoluciones.ver',
                     'compras.facturas.ver',
                     'caja.ver', 'bancos.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',

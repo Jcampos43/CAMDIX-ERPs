@@ -1,0 +1,98 @@
+import { expect, test } from '@playwright/test';
+
+test('registra y actualiza seguimiento de importacion sin confundirlo con inventario o deuda', async ({ page }) => {
+  const user = { id: 450, name: 'Compras demo', email: 'compras-importaciones@example.test' };
+  const company = { id: 45, razon_social: 'Empresa demo S.A.C.', nombre_comercial: 'Demo', numero_documento: '20999999991', codigo_moneda: 'PEN' };
+  const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar'];
+  const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null };
+  const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    if (url.pathname === '/api/auth/login' && method === 'POST') return respond(route, 200, { token: 'pat-importaciones-demo' });
+    if (url.pathname === '/api/auth/me') return respond(route, 200, { user });
+    if (url.pathname === '/api/empresas') return respond(route, 200, { empresas: [company] });
+    if (url.pathname === '/api/empresa-activa' && method === 'GET') return state.activa ? respond(route, 200, { empresa: company }) : respond(route, 409, { message: 'Selecciona una empresa.' });
+    if (url.pathname === '/api/empresa-activa' && method === 'PUT') { state.activa = true; return respond(route, 200, { empresa: company }); }
+    if (url.pathname === '/api/suscripcion') return respond(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['compras'] } });
+    if (url.pathname === '/api/permisos/efectivos') return respond(route, 200, { empresa_id: company.id, permisos: permissions });
+    if (url.pathname === '/api/compras' && method === 'GET') return respond(route, 200, { compras: { data: [purchase], current_page: 1, last_page: 1, per_page: 100, total: 1 } });
+    if (url.pathname === '/api/compras/601' && method === 'GET') return respond(route, 200, { compra: purchase });
+    if (url.pathname === '/api/compras/embarques' && method === 'GET') return respond(route, 200, { seguimientos_importacion: { data: state.shipments, current_page: 1, last_page: 1, per_page: 25, total: state.shipments.length } });
+    if (url.pathname === '/api/compras/embarques' && method === 'POST') {
+      state.createPayload = request.postDataJSON();
+      const shipment = { id: 801, referencia_transporte: state.createPayload.referencia_transporte, transportista: state.createPayload.transportista, fecha_estimada_arribo: state.createPayload.fecha_estimada_arribo, estado_actual: 'planificado', proveedor: purchase.proveedor, ordenes: [purchase], recepciones: [], eventos: [] };
+      state.shipments = [shipment];
+      return respond(route, 201, { seguimiento_importacion: shipment });
+    }
+    if (url.pathname === '/api/compras/embarques/801' && method === 'GET') return respond(route, 200, { seguimiento_importacion: state.shipments[0] });
+    if (url.pathname === '/api/compras/embarques/801/eventos' && method === 'POST') {
+      state.eventPayload = request.postDataJSON();
+      const shipment = { ...state.shipments[0], estado_actual: state.eventPayload.estado, eventos: [{ id: 802, estado: state.eventPayload.estado, nota: state.eventPayload.nota, created_at: '2026-12-21T12:00:00.000000Z', usuario: { id: user.id, nombre: user.name } }] };
+      state.shipments = [shipment];
+      return respond(route, 201, { seguimiento_importacion: shipment });
+    }
+    if (url.pathname === '/api/compras/embarques/801/recepciones' && method === 'POST') {
+      state.receiptPayload = request.postDataJSON();
+      const shipment = { ...state.shipments[0], recepciones: [purchase.recepciones[0]] };
+      state.shipments = [shipment];
+      return respond(route, 201, { seguimiento_importacion: shipment });
+    }
+    return respond(route, 200, {});
+  });
+
+  await page.goto('/');
+  await page.getByLabel('Correo electrónico').fill(user.email);
+  await page.locator('input[type="password"]').fill('password-de-prueba');
+  await page.getByRole('button', { name: /Iniciar/ }).click();
+  await page.getByRole('button', { name: 'Demo' }).click();
+  await page.getByRole('button', { name: 'Seguimiento de importaciones' }).click();
+  await expect(page.getByRole('heading', { name: 'Seguimiento de importaciones' })).toBeVisible();
+  await page.getByRole('button', { name: 'Nuevo seguimiento' }).click();
+  const createDialog = page.getByRole('dialog', { name: 'Nuevo seguimiento de importación' });
+  for (const [width, height] of [[1366, 768], [1920, 1080], [2560, 1440], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const dialogBox = await createDialog.boundingBox();
+    expect(dialogBox?.width).toBeGreaterThan(width * 0.8);
+    await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await createDialog.getByLabel('Referencia de transporte').fill('BL-EXP-2026-101');
+  await createDialog.getByLabel('Transportista').fill('Transporte oceánico demo');
+  await createDialog.getByLabel('Arribo estimado').fill('2027-01-15');
+  await createDialog.getByRole('checkbox', { name: /OC-0601/ }).check();
+  await createDialog.getByRole('button', { name: 'Registrar seguimiento' }).click();
+  const detailDialog = page.getByRole('dialog', { name: 'BL-EXP-2026-101' });
+  await expect(detailDialog).toBeVisible();
+  for (const [width, height] of [[1366, 768], [1920, 1080], [2560, 1440], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const dialogBox = await detailDialog.boundingBox();
+    expect(dialogBox?.width).toBeGreaterThan(width * 0.8);
+    await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  expect(state.createPayload).not.toHaveProperty('empresa_id');
+  expect(state.createPayload.ordenes_compra_ids).toEqual([purchase.id]);
+  expect(state.createPayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+
+  await page.getByRole('button', { name: 'Agregar evento' }).click();
+  const eventDialog = page.getByRole('dialog', { name: 'Agregar evento de tránsito' });
+  await eventDialog.getByLabel('Nuevo estado (opcional)').selectOption('en_transito');
+  await eventDialog.getByLabel('Nota operativa (opcional)').fill('Salida confirmada por el transportista.');
+  await eventDialog.getByRole('button', { name: 'Agregar al historial' }).click();
+  await expect(page.getByText('Salida confirmada por el transportista.')).toBeVisible();
+  expect(state.eventPayload).not.toHaveProperty('empresa_id');
+
+  await page.getByRole('button', { name: 'Vincular recepciones' }).click();
+  const receiptDialog = page.getByRole('dialog', { name: 'Vincular recepciones' });
+  await receiptDialog.getByRole('checkbox', { name: /REC-0711/ }).check();
+  await receiptDialog.getByRole('button', { name: 'Vincular recepciones' }).click();
+  await expect(page.getByText('REC-0711')).toBeVisible();
+  expect(state.receiptPayload).toMatchObject({ recepcion_compra_ids: [711] });
+  expect(state.receiptPayload).not.toHaveProperty('empresa_id');
+  await expect(page.getByText(/No constituye declaración aduanera ni calcula costos capitalizables/)).toBeVisible();
+});

@@ -1,0 +1,231 @@
+.import-page {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.import-page .page-heading,
+.import-detail-section > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.import-page .page-heading h1,
+.import-detail-section h3 {
+  margin: 0.2rem 0;
+}
+
+.import-page .page-heading p,
+.import-scope-note {
+  max-width: 70rem;
+  margin: 0.4rem 0 0;
+  color: var(--text-muted, #64748b);
+}
+
+.import-toolbar {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.import-toolbar .search-box {
+  flex: 1 1 18rem;
+  max-width: 36rem;
+}
+
+.import-table-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.import-table-wrap table {
+  width: 100%;
+  min-width: 62rem;
+}
+
+.import-shipment-modal {
+  width: min(92vw, 86rem);
+}
+
+.import-event-modal {
+  width: min(92vw, 48rem);
+}
+
+.import-order-picker {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0;
+  padding: 0.9rem;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 0.75rem;
+}
+
+.import-order-picker legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+
+.import-order-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.import-order-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 0.6rem;
+  background: var(--surface, #fff);
+}
+
+.import-order-option input {
+  flex: 0 0 auto;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-top: 0.1rem;
+}
+
+.import-order-option span,
+.import-order-option small {
+  display: block;
+  min-width: 0;
+}
+
+.import-order-option small {
+  margin-top: 0.2rem;
+  color: var(--text-muted, #64748b);
+}
+
+.import-shipment-detail {
+  display: grid;
+  gap: 1rem;
+  padding-right: 0.2rem;
+}
+
+.import-shipment-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.import-shipment-summary > div {
+  display: grid;
+  align-content: start;
+  gap: 0.3rem;
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border, #dbe3ec);
+  border-radius: 0.65rem;
+  background: var(--surface-muted, #f8fafc);
+}
+
+.import-shipment-summary small,
+.import-linked-list span,
+.import-event-timeline small {
+  color: var(--text-muted, #64748b);
+}
+
+.import-detail-section {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border, #dbe3ec);
+}
+
+.import-linked-list {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-linked-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.7rem;
+  border-radius: 0.5rem;
+  background: var(--surface-muted, #f8fafc);
+}
+
+.import-event-timeline {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+  padding-left: 1.35rem;
+}
+
+.import-event-timeline li {
+  padding: 0.65rem 0.75rem;
+  border-left: 2px solid var(--accent, #3b82f6);
+  background: var(--surface-muted, #f8fafc);
+}
+
+.import-event-timeline li > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.8rem;
+}
+
+.import-event-timeline time,
+.import-event-timeline small {
+  color: var(--text-muted, #64748b);
+  font-size: 0.8rem;
+}
+
+.import-event-timeline p {
+  margin: 0.4rem 0;
+  white-space: pre-wrap;
+}
+
+.import-scope-note {
+  padding: 0.75rem;
+  border-left: 3px solid #3970aa;
+  background: #f1f6fb;
+  color: #284765;
+}
+
+.import-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  border: 1px solid #d88b83;
+  border-radius: 0.55rem;
+  background: #fff4f2;
+  color: #802d24;
+}
+
+@media (max-width: 900px) {
+  .import-shipment-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .import-page .page-heading,
+  .import-detail-section > header,
+  .import-linked-list li {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .import-order-options {
+    grid-template-columns: 1fr;
+  }
+
+  .import-shipment-summary {
+    grid-template-columns: 1fr 1fr;
+  }
+}

@@ -40,6 +40,7 @@ use App\Http\Controllers\Api\ResultadoPreliminarProduccionController;
 use App\Http\Controllers\Api\ReversionDevolucionCompraController;
 use App\Http\Controllers\Api\ReversionDevolucionVentaController;
 use App\Http\Controllers\Api\RolController;
+use App\Http\Controllers\Api\SeguimientoImportacionController;
 use App\Http\Controllers\Api\SerieDocumentoController;
 use App\Http\Controllers\Api\SesionCajaController;
 use App\Http\Controllers\Api\SucursalController;
@@ -313,6 +314,11 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/fabricacion/mermas', [OrdenProduccionController::class, 'mermas']);
     Route::post('/fabricacion/ordenes/{orden}/cancelar', [OrdenProduccionController::class, 'cancelar'])->whereNumber('orden');
 
+    Route::get('/compras/embarques', [SeguimientoImportacionController::class, 'index']);
+    Route::post('/compras/embarques', [SeguimientoImportacionController::class, 'store']);
+    Route::get('/compras/embarques/{embarque}', [SeguimientoImportacionController::class, 'show'])->whereNumber('embarque');
+    Route::post('/compras/embarques/{embarque}/eventos', [SeguimientoImportacionController::class, 'registrarEvento'])->whereNumber('embarque');
+    Route::post('/compras/embarques/{embarque}/recepciones', [SeguimientoImportacionController::class, 'asociarRecepciones'])->whereNumber('embarque');
     Route::get('/compras', [CompraController::class, 'index']);
     Route::post('/compras', [CompraController::class, 'store']);
     Route::get('/compras/{compra}', [CompraController::class, 'show']);

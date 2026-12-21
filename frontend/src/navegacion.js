@@ -8,6 +8,7 @@ export const RUTAS_ERP = [
   { key: 'reportes', page: 'reportes', label: 'Reportes', group: 'comercial', route: 'comercial/reportes', icon: 'chart' },
   { key: 'compras', page: 'compras', label: 'Órdenes y recepciones', group: 'compras', route: 'compras/ordenes-y-recepciones', icon: 'cart' },
   { key: 'facturas_proveedor', page: 'facturas_proveedor', label: 'Facturas de proveedores', group: 'compras', route: 'compras/facturas-de-proveedores', icon: 'receipt' },
+  { key: 'importaciones', page: 'importaciones', label: 'Seguimiento de importaciones', group: 'compras', route: 'compras/importaciones', icon: 'receipt' },
   { key: 'existencias', page: 'existencias', label: 'Existencias', group: 'almacenes', route: 'almacenes/existencias', icon: 'boxes' },
   { key: 'ajustes_inventario', page: 'ajustes_inventario', label: 'Conteos y ajustes', group: 'almacenes', route: 'almacenes/conteos-y-ajustes', icon: 'check' },
   { key: 'transferencias_inventario', page: 'transferencias_inventario', label: 'Traslados', group: 'almacenes', route: 'almacenes/traslados', icon: 'arrows' },
