@@ -36,6 +36,7 @@ use App\Http\Controllers\Api\PoliticaContableController;
 use App\Http\Controllers\Api\PrevisualizacionCostosContablesController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\ReportesController;
+use App\Http\Controllers\Api\ResultadoPreliminarProduccionController;
 use App\Http\Controllers\Api\ReversionDevolucionCompraController;
 use App\Http\Controllers\Api\ReversionDevolucionVentaController;
 use App\Http\Controllers\Api\RolController;
@@ -295,6 +296,10 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/fabricacion/ordenes', [OrdenProduccionController::class, 'index']);
     Route::post('/fabricacion/ordenes', [OrdenProduccionController::class, 'store']);
     Route::get('/fabricacion/ordenes/{orden}', [OrdenProduccionController::class, 'show'])->whereNumber('orden');
+    Route::get('/fabricacion/ordenes/{orden}/resultados-preliminares', [ResultadoPreliminarProduccionController::class, 'index'])->whereNumber('orden');
+    Route::post('/fabricacion/ordenes/{orden}/resultados-preliminares', [ResultadoPreliminarProduccionController::class, 'store'])->whereNumber('orden');
+    Route::post('/fabricacion/ordenes/{orden}/resultados-preliminares/{resultado}/revertir', [ResultadoPreliminarProduccionController::class, 'revertir'])
+        ->whereNumber(['orden', 'resultado']);
     Route::get('/fabricacion/ordenes/{orden}/costos-operativos', [OrdenProduccionController::class, 'costosOperativos'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/costos-preliminares', [PrevisualizacionCostosContablesController::class, 'produccion'])->whereNumber('orden');
     Route::get('/fabricacion/ordenes/{orden}/reservas', [OrdenProduccionController::class, 'reservas'])->whereNumber('orden');

@@ -3240,3 +3240,14 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Se verifico la pagina oficial de CPE de SUNAT. Publica reglas fechadas 17/12/2026, XSL UBL 2.1 fechado 17/11/2026 y XSD UBL 2.1 fechado 28/02/2022. La pagina de cambios 2027 describe nuevas restricciones y plazos; la RS 000143-2026/SUNAT posterga determinadas fechas. La descarga local de XLS/XSL/XSD no respondio en esta estacion, asi que no se valida ni se habilita emision fiscal real.
 - No se genero un E2E de navegador con un PAT persistente: la revision automatica rechazo el comando de provisionar un token temporal antes de ejecutarlo. El E2E de API MariaDB en proceso ya aprobado sigue siendo la verificacion real disponible; no se intento una via alternativa.
 - El cierre del incidente sigue limitado a la retirada del respaldo y clon exactos; PAT y sesiones de la demo original ya estan revocados. Ver `docs/INCIDENTE_RESPALDO_DEMO_20261221.md`.
+
+## Avance de fabricacion - resultados preliminares - 2026-12-21
+
+- Implementados GET/POST de resultados preliminares por orden y POST de reversion inmutable; acumulados limitados a cantidad objetivo, idempotencia por empresa, bloqueo empresa->orden y rollback transaccional.
+- Anadi controles de permisos, contexto empresarial, respuesta de esquema no instalado y panel React en detalle de orden. No hay recepcion de inventario, movimiento de kardex, costeo, WIP, obligacion financiera, asiento ni liquidacion.
+- Migracion aditiva `2026_12_21_120000_create_resultados_preliminares_produccion_tables.php` pendiente de instalar en MariaDB. No se ejecuto `migrate`; no se realizo prueba de concurrencia InnoDB para estas tablas.
+- Verificacion con PHP 8.3.37: Feature 30/30 (396 aserciones) y suite completa 501/501 (6.190 aserciones). Frontend 26/26, Playwright 203 aprobadas / 12 optativas omitidas, ESLint, Vite build, Pint y `git diff --check` pasaron.
+- Archivos principales: controlador, servicio, dos modelos, migracion, rutas, catalogo de permisos, pruebas Feature y panel React/E2E; convenciones de alcance agregadas a AGENTS.md.
+- Pendientes: inspeccionar SQL sobre MariaDB en esquema autorizado y medir concurrencia con conexiones independientes antes de considerar instalado; costos de produccion, WIP, asientos y recepcion valorizada requieren politica profesional aprobada.
+- Porcentaje estimado no cambia: ERP 79%, MVP navegable 98%; refleja cobertura funcional y no aceptacion manual ni preparacion productiva.
+- Proxima tarea concreta: implementar seguimiento operativo de importaciones/embarques (referencias de transporte, proveedor y ETA, estado e historial), enlazado a compras existentes, sin reconocimiento de costos ni tramites aduaneros.

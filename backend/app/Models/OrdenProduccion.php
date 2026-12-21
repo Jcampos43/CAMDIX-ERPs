@@ -79,4 +79,9 @@ class OrdenProduccion extends Model
     {
         return $this->hasMany(ReservaMaterialProduccion::class, 'orden_produccion_id')->orderBy('id');
     }
+
+    public function resultadosPreliminares(): HasMany
+    {
+        return $this->hasMany(ResultadoPreliminarProduccion::class, 'orden_produccion_id')->orderBy('id');
+    }
 }

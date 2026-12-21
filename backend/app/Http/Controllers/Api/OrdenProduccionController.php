@@ -10,6 +10,7 @@ use App\Models\OrdenProduccion;
 use App\Models\OrdenProduccionCancelacion;
 use App\Models\OrdenProduccionComponente;
 use App\Models\ReservaMaterialProduccion;
+use App\Models\ResultadoPreliminarProduccion;
 use App\Models\User;
 use App\Services\ConsumoMaterialProduccionService;
 use App\Services\MermaMaterialProduccionService;
@@ -448,6 +449,12 @@ class OrdenProduccionController extends Controller
                 abort_unless($registro->cancelacion !== null, 409, 'La orden tiene estado cancelado sin su registro de auditoria.');
 
                 return ['orden' => $registro, 'repetida' => true];
+            }
+
+            if (Schema::hasTable('resultados_preliminares_produccion')
+                && ResultadoPreliminarProduccion::query()->where('empresa_id', $bloqueada->getKey())
+                    ->where('orden_produccion_id', $registro->getKey())->exists()) {
+                abort(409, 'La orden conserva historial inmutable de resultados preliminares y no se puede cancelar.');
             }
 
             abort_unless($registro->estado === OrdenProduccion::ESTADO_PLANIFICADA, 409, 'Solo se pueden cancelar ordenes que siguen planificadas.');

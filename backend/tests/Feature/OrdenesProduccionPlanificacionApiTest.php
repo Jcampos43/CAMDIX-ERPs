@@ -10,8 +10,10 @@ use App\Models\Producto;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use App\Services\ResultadoPreliminarProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -995,6 +997,154 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
 
         $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
         $this->assertSame('planificada', OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
+    }
+
+    public function test_registra_resultados_parciales_idempotentes_sin_ingresar_producto_ni_costo(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000993');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-RESULT-PARCIAL');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RESULT-PARCIAL', '5.000000');
+        $movimientosAntes = $empresa->movimientosInventario()->count();
+        $datos = [
+            'cantidad' => '2.500000',
+            'fecha_produccion' => '2026-12-21',
+            'observacion' => 'Primer lote de unidades buenas',
+            'clave_idempotencia' => 'resultado-parcial-001',
+        ];
+
+        $primera = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", $datos)
+            ->assertCreated()
+            ->assertJsonPath('resultado.cantidad', '2.500000')
+            ->assertJsonPath('resultado.estado', 'vigente')
+            ->assertJsonPath('resumen.objetivo', '5.000000')
+            ->assertJsonPath('resumen.reportada', '2.500000')
+            ->assertJsonPath('resumen.pendiente', '2.500000')
+            ->assertJsonMissingPath('resultado.empresa_id');
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", $datos)
+            ->assertOk()->assertJsonPath('repetida', true);
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", [
+            ...$datos,
+            'cantidad' => '2.000000',
+        ])->assertStatus(409);
+        $this->assertDatabaseCount('resultados_preliminares_produccion', 1);
+        $this->assertSame(OrdenProduccion::ESTADO_EN_PROCESO, OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
+
+        $segunda = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", [
+            ...$datos,
+            'cantidad' => '2.500000',
+            'observacion' => 'Segundo lote de unidades buenas',
+            'clave_idempotencia' => 'resultado-parcial-002',
+        ])->assertCreated()->assertJsonPath('resumen.reportada', '5.000000')->assertJsonPath('resumen.pendiente', '0.000000');
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", [
+            ...$datos,
+            'cantidad' => '0.000001',
+            'observacion' => 'Supera el objetivo',
+            'clave_idempotencia' => 'resultado-parcial-003',
+        ])->assertStatus(409);
+        $this->assertSame(2, DB::table('resultados_preliminares_produccion')->where('empresa_id', $empresa->id)->count());
+        $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
+        $this->assertSame('0', (string) DB::table('existencias_almacen')->where('empresa_id', $empresa->id)->where('producto_id', $formula->producto_id)->sum('cantidad'));
+        $this->assertDatabaseHas('resultados_preliminares_produccion', ['id' => $primera->json('resultado.id'), 'empresa_id' => $empresa->id]);
+        $this->assertNotSame($segunda->json('resultado.id'), $primera->json('resultado.id'));
+    }
+
+    public function test_resultados_preliminares_estan_aislados_y_empresa_id_no_se_acepta(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000992');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000991');
+        [$formulaA, $versionA] = $this->crearFormulaPublicada($empresaA, $tokenA, 'FORM-RESULT-A');
+        [$formulaB, $versionB] = $this->crearFormulaPublicada($empresaB, $tokenB, 'FORM-RESULT-B');
+        $ordenA = $this->crearOrden($tokenA, $formulaA, $versionA, 'OP-RESULT-A', '2.000000');
+        $ordenB = $this->crearOrden($tokenB, $formulaB, $versionB, 'OP-RESULT-B', '2.000000');
+
+        $this->solicitudConToken($tokenB)->postJson("/api/fabricacion/ordenes/{$ordenB}/resultados-preliminares", [
+            'empresa_id' => $empresaA->id,
+            'cantidad' => '1.000000',
+            'fecha_produccion' => '2026-12-21',
+            'clave_idempotencia' => 'resultado-tenant-001',
+        ])->assertUnprocessable()->assertJsonValidationErrors('empresa_id');
+        $this->solicitudConToken($tokenA)->getJson("/api/fabricacion/ordenes/{$ordenB}/resultados-preliminares")->assertNotFound();
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenB}/resultados-preliminares", [
+            'cantidad' => '1.000000',
+            'fecha_produccion' => '2026-12-21',
+            'clave_idempotencia' => 'resultado-ajeno-001',
+        ])->assertNotFound();
+        $this->assertDatabaseCount('resultados_preliminares_produccion', 0);
+    }
+
+    public function test_reversion_de_resultado_es_idempotente_y_conserva_historial(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000990');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-RESULT-REVERSION');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RESULT-REVERSION', '5.000000');
+        $id = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", [
+            'cantidad' => '3.000000',
+            'fecha_produccion' => '2026-12-21',
+            'clave_idempotencia' => 'resultado-revertir-001',
+        ])->assertCreated()->json('resultado.id');
+        $datos = ['motivo' => 'Se corrigio el conteo del turno.', 'clave_idempotencia' => 'reversion-resultado-001'];
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares/{$id}/revertir", $datos)
+            ->assertOk()->assertJsonPath('resultado.estado', 'revertido')->assertJsonPath('resumen.reportada', '0.000000');
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares/{$id}/revertir", $datos)
+            ->assertOk()->assertJsonPath('repetida', true);
+        $this->assertDatabaseCount('resultados_preliminares_produccion', 1);
+        $this->assertDatabaseCount('reversiones_resultados_preliminares_produccion', 1);
+        $this->solicitudConToken($token)->getJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares")
+            ->assertOk()->assertJsonPath('resultados.0.estado', 'revertido')->assertJsonPath('resultados.0.reversion.motivo', $datos['motivo']);
+    }
+
+    public function test_resultado_preliminar_impide_cancelar_orden_y_se_exige_permiso_especifico(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94811000989');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-RESULT-PERM');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RESULT-PERM', '1.000000');
+        $lector = User::factory()->create();
+        $empresa->usuarios()->attach($lector->id, ['rol' => 'usuario', 'activo' => true]);
+        $tokenLector = $this->crearToken($lector, $empresa, 'lector-resultados-produccion');
+        $datos = ['cantidad' => '1.000000', 'fecha_produccion' => '2026-12-21', 'clave_idempotencia' => 'resultado-sin-permiso-001'];
+
+        $this->solicitudConToken($tokenLector)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", $datos)->assertForbidden();
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares", $datos)->assertCreated();
+        $id = DB::table('resultados_preliminares_produccion')->where('empresa_id', $empresa->id)->value('id');
+        $this->solicitudConToken($tokenLector)->postJson("/api/fabricacion/ordenes/{$ordenId}/resultados-preliminares/{$id}/revertir", [
+            'motivo' => 'Intento sin permiso',
+            'clave_idempotencia' => 'reversion-sin-permiso-001',
+        ])->assertForbidden();
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/cancelar", ['motivo' => 'No procede despues del registro'])->assertStatus(409);
+        $this->assertSame(OrdenProduccion::ESTADO_EN_PROCESO, OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
+    }
+
+    public function test_fallo_despues_de_insertar_resultado_revierte_resultado_y_estado_de_orden(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000988');
+        [$formula, $version] = $this->crearFormulaPublicada($empresa, $token, 'FORM-RESULT-ROLLBACK');
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-RESULT-ROLLBACK', '2.000000');
+        $fallarAlActualizarOrden = true;
+        DB::listen(function (QueryExecuted $consulta) use (&$fallarAlActualizarOrden): void {
+            $sql = strtolower(ltrim($consulta->sql));
+            if ($fallarAlActualizarOrden && str_starts_with($sql, 'update') && str_contains($sql, 'ordenes_produccion')) {
+                $fallarAlActualizarOrden = false;
+                throw new \RuntimeException('Fallo de prueba despues de insertar el resultado.');
+            }
+        });
+
+        try {
+            app(ResultadoPreliminarProduccionService::class)->registrar($empresa, $usuario, $ordenId, [
+                'cantidad' => '1.000000',
+                'fecha_produccion' => '2026-12-21',
+                'observacion' => null,
+                'clave_idempotencia' => 'resultado-rollback-001',
+            ]);
+            $this->fail('Se esperaba un fallo despues de insertar el resultado preliminar.');
+        } catch (\RuntimeException $excepcion) {
+            $this->assertSame('Fallo de prueba despues de insertar el resultado.', $excepcion->getMessage());
+        }
+
+        $this->assertDatabaseCount('resultados_preliminares_produccion', 0);
+        $this->assertSame(OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
     }
 
     /** @return array{FormulaProduccion, FormulaProduccionVersion, Producto, Producto} */

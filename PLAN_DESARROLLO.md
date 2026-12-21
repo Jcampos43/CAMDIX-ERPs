@@ -2231,3 +2231,13 @@ El porcentaje global no se eleva por la incorporacion de reportes operativos que
 La pagina oficial de SUNAT lista reglas de validacion CPE actualizadas al 17/12/2026, el XSL UBL 2.1 actualizado al 17/11/2026 y el XSD UBL 2.1 con fecha 28/02/2022. La pagina de cambios 2027, actualizada al 14/12/2026, describe entre otros limites para notas de credito/debito y reduccion de plazo de envio; la RS 000143-2026/SUNAT posterga determinadas vigencias y designaciones. En esta estacion, las solicitudes HEAD a los tres binarios oficiales no fueron accesibles. No se incorporaron reglas desde una pagina-resumen ni se genero XML fiscal. Mantener `emision_fiscal_habilitada=false` hasta descargar, versionar y probar los artefactos, confirmar su vigencia y aprobar el flujo fiscal.
 
 Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manuales), [Cambios para 2027 — SUNAT](https://cpe.sunat.gob.pe/cambios-para-2027), [RS 000143-2026/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2026/000143-2026.pdf).
+
+## Fabricacion: avances preliminares por orden — 2026-12-21
+
+- Se agregaron endpoints para consultar, registrar de forma idempotente y revertir mediante evento append-only los resultados preliminares por orden, vinculados a empresa, membresia y actor. El acumulado vigente no puede superar la cantidad objetivo.
+- Se agregaron permisos de registro y reversion para roles empresariales permitidos y controles de contexto/empresa. Una orden con historial preliminar no se puede cancelar.
+- La interfaz React permite revisar y registrar/revertir resultados con los modales compartidos. El flujo no recibe producto terminado, no modifica inventario/kardex/lotes/series/costo medio, no crea WIP/CxP/asientos y no completa ni liquida la orden.
+- Migracion aditiva `2026_12_21_120000_create_resultados_preliminares_produccion_tables.php`: no ejecutada en MariaDB. Se validó con SQLite; compatibilidad operativa y concurrencia InnoDB quedan pendientes de un esquema sintetico autorizado.
+- Verificacion: PHPUnit completo 501 pruebas / 6.190 aserciones; Feature dirigido de produccion 30 / 396; frontend 26/26, Playwright 203 aprobadas / 12 integraciones optativas omitidas, ESLint, Vite build, Pint, rutas y diff check aprobados.
+- Avance conservador: ERP 79% / MVP navegable 98%. Esto no cierra fabricacion ni autoriza valoracion contable.
+- Siguiente bloque independiente: expediente operativo de embarques enlazable a ordenes del mismo proveedor, ETA y eventos de transito, sin aduanas, capitalizacion, stock ni CxP. WIP, producto terminado valorizado, asientos y emision fiscal siguen bloqueados por validacion profesional/oficial.

@@ -48,6 +48,8 @@ final class CatalogoPermisos
             'fabricacion.ordenes.costos.ver' => ['modulo' => 'fabricacion', 'accion' => 'ver_costos_operativos', 'descripcion' => 'Consultar snapshots operativos separados de costos de materiales consumidos y mermados, sin costo de producto terminado ni contabilizacion.'],
             'fabricacion.ordenes.planificar' => ['modulo' => 'fabricacion', 'accion' => 'planificar_ordenes', 'descripcion' => 'Planificar ordenes desde una version publicada de una formula activa.'],
             'fabricacion.ordenes.consumir' => ['modulo' => 'fabricacion', 'accion' => 'consumir_materiales', 'descripcion' => 'Registrar consumos reales contra reservas activas y el kardex de inventario, sin confirmar producto terminado ni asientos.'],
+            'fabricacion.ordenes.registrar_resultados' => ['modulo' => 'fabricacion', 'accion' => 'registrar_resultados_preliminares', 'descripcion' => 'Registrar resultados parciales de produccion como avance preliminar, sin ingreso de existencias, valorizacion, WIP, asientos ni cierre de orden.'],
+            'fabricacion.ordenes.revertir_resultados' => ['modulo' => 'fabricacion', 'accion' => 'revertir_resultados_preliminares', 'descripcion' => 'Revertir registros preliminares incorrectos con motivo e historial inmutable, sin afectar inventario ni contabilidad.'],
             'fabricacion.ordenes.registrar_mermas' => ['modulo' => 'fabricacion', 'accion' => 'registrar_mermas', 'descripcion' => 'Autorizar mermas de materiales reservados con motivo, kardex e historial inmutable.'],
             'fabricacion.ordenes.cancelar' => ['modulo' => 'fabricacion', 'accion' => 'cancelar_ordenes', 'descripcion' => 'Cancelar ordenes que siguen planificadas y no han afectado el inventario.'],
 
@@ -161,6 +163,7 @@ final class CatalogoPermisos
                     'productos.ver', 'productos.crear', 'productos.editar', 'productos.eliminar', 'productos.archivar', 'productos.gestionar_precios',
                     'fabricacion.formulas.ver', 'fabricacion.formulas.gestionar',
                     'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver', 'fabricacion.ordenes.planificar', 'fabricacion.ordenes.consumir', 'fabricacion.ordenes.registrar_mermas', 'fabricacion.ordenes.cancelar',
+                    'fabricacion.ordenes.registrar_resultados', 'fabricacion.ordenes.revertir_resultados',
                     'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.vencimientos.configurar',
                     'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir', 'compras.aprobar', 'compras.anular',
                     'compras.devoluciones.ver', 'compras.devoluciones.registrar',
@@ -182,7 +185,7 @@ final class CatalogoPermisos
                 'nombre' => 'supervisor',
                 'descripcion' => 'Supervisa equipos operativos y autoriza ajustes y operaciones designadas.',
                 'permisos' => [
-                    'terceros.ver', 'productos.ver', 'sucursales.ver', 'fabricacion.formulas.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir',
+                    'terceros.ver', 'productos.ver', 'sucursales.ver', 'fabricacion.formulas.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir', 'fabricacion.ordenes.registrar_resultados',
                     'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.contar', 'inventario.ajustar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja',
                     'compras.ver', 'compras.aprobar', 'compras.anular',
                     'compras.facturas.ver',
