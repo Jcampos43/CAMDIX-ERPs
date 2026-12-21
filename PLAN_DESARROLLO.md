@@ -2214,3 +2214,9 @@ El porcentaje global no se eleva por la incorporacion de reportes operativos que
 - Las rutas reales de politica contable pasaron en MariaDB 10.4.32 contra la demo original: consulta, creacion de borrador y previsualizacion de importacion. El PAT temporal y el borrador estuvieron dentro de una transaccion externa revertida y no persistieron.
 - La eliminacion autorizada del dump exacto y del esquema `camdix_restoreverify_politica_20261221_084900_de925058` fue rechazada por la revision automatica antes de ejecutarse. Los artefactos continuan presentes; no se debe intentar eludir el bloqueo.
 - Proximo bloque funcional: preparar una recepcion preliminar de produccion sin contabilizacion definitiva ni valoracion persistente no aprobada; continuar importaciones y compras independientes de la capitalizacion contable pendiente.
+
+## Verificacion normativa CPE — 2026-12-21
+
+La pagina oficial de SUNAT lista reglas de validacion CPE actualizadas al 17/12/2026, el XSL UBL 2.1 actualizado al 17/11/2026 y el XSD UBL 2.1 con fecha 28/02/2022. La pagina de cambios 2027, actualizada al 14/12/2026, describe entre otros limites para notas de credito/debito y reduccion de plazo de envio; la RS 000143-2026/SUNAT posterga determinadas vigencias y designaciones. En esta estacion, las solicitudes HEAD a los tres binarios oficiales no fueron accesibles. No se incorporaron reglas desde una pagina-resumen ni se genero XML fiscal. Mantener `emision_fiscal_habilitada=false` hasta descargar, versionar y probar los artefactos, confirmar su vigencia y aprobar el flujo fiscal.
+
+Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manuales), [Cambios para 2027 — SUNAT](https://cpe.sunat.gob.pe/cambios-para-2027), [RS 000143-2026/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2026/000143-2026.pdf).

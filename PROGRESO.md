@@ -3224,3 +3224,10 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Pendientes contables: aprobacion profesional de la politica, PCGE integro y mapeo verificado, moneda funcional, WIP/capacidad normal, mermas/variaciones, reglas de importacion y pruebas de concurrencia dedicadas. La contabilizacion definitiva y emision fiscal siguen deshabilitadas.
 - Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**; la E2E React completa contra endpoints reales MariaDB, la aceptacion manual y el cierre material del incidente siguen pendientes.
 - Proximo paso funcional: disenar recibo de produccion preliminar segregado de los movimientos definitivos, y avanzar importaciones no capitalizables y otras tareas sin dependencia de aprobacion contable.
+
+## Seguridad de dependencias y estado CPE — 2026-12-21
+
+- `scripts/auditar-dependencias.ps1` aprobo la verificacion en linea con PHP 8.3.37: Composer sin advisories y cero vulnerabilidades en los lockfiles NPM de backend y frontend; no se instalaron ni actualizaron paquetes.
+- Se verifico la pagina oficial de CPE de SUNAT. Publica reglas fechadas 17/12/2026, XSL UBL 2.1 fechado 17/11/2026 y XSD UBL 2.1 fechado 28/02/2022. La pagina de cambios 2027 describe nuevas restricciones y plazos; la RS 000143-2026/SUNAT posterga determinadas fechas. La descarga local de XLS/XSL/XSD no respondio en esta estacion, asi que no se valida ni se habilita emision fiscal real.
+- No se genero un E2E de navegador con un PAT persistente: la revision automatica rechazo el comando de provisionar un token temporal antes de ejecutarlo. El E2E de API MariaDB en proceso ya aprobado sigue siendo la verificacion real disponible; no se intento una via alternativa.
+- El cierre del incidente sigue limitado a la retirada del respaldo y clon exactos; PAT y sesiones de la demo original ya estan revocados. Ver `docs/INCIDENTE_RESPALDO_DEMO_20261221.md`.
