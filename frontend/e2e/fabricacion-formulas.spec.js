@@ -106,8 +106,31 @@ test('fórmulas versionadas: UI crea, publica y presenta historial sin alterar v
   await page.getByRole('button', { name: 'Fórmulas de producción' }).click();
   await expect(page.getByRole('heading', { name: 'Fórmulas de producción' })).toBeVisible();
   await page.getByRole('button', { name: 'Crear fórmula' }).click();
-  await expect(page.getByRole('dialog', { name: 'Crear fórmula' })).toBeVisible();
-  await expect(page.getByRole('dialog').locator('form')).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Crear fórmula' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('form')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  for (const [width, height, expectedColumns] of [[1366, 768, 3], [1920, 1080, 4], [2560, 1440, 4]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await dialog.evaluate((element) => ({
+      width: element.getBoundingClientRect().width,
+      viewportWidth: window.innerWidth,
+      columns: getComputedStyle(element.querySelector('.formula-form-grid')).gridTemplateColumns.split(' ').length,
+      header: getComputedStyle(element.querySelector(':scope > header')).position,
+      actions: getComputedStyle(element.querySelector('.formula-dialog-actions')).position,
+    }));
+    expect(layout.width / layout.viewportWidth).toBeGreaterThanOrEqual(0.8);
+    expect(layout.width / layout.viewportWidth).toBeLessThanOrEqual(0.95);
+    expect(layout.columns).toBe(expectedColumns);
+    expect(layout.header).toBe('sticky');
+    expect(layout.actions).toBe('sticky');
+  }
+  await dialog.getByRole('button', { name: 'Maximizar diálogo' }).click();
+  const formulaMaximized = await dialog.evaluate((element) => element.getBoundingClientRect().width / window.innerWidth);
+  expect(formulaMaximized).toBeGreaterThan(0.97);
+  await dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
   const codigoFormula = 'F'.repeat(50);

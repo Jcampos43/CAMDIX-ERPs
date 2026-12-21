@@ -8,6 +8,7 @@ import './conciliacion-bancaria.css';
 import './accessibility.css';
 import './reportes.css';
 import './configuracion.css';
+import './modal-system.css';
 
 const App = lazy(() => import('./App.jsx'));
 const PlataformaApp = lazy(() => import('./PlataformaApp.jsx'));

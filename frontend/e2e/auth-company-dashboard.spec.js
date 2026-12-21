@@ -7272,6 +7272,57 @@ test('administra sucursales mediante el API de la empresa activa sin enviar empr
   expect(api.solicitudes.some(({ path, empresa_id_efectiva }) => path === '/api/sucursales' && empresa_id_efectiva === empresa.id)).toBe(true);
 });
 
+test('adapta el formulario de sucursal a escritorio, maximización y móvil', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await interceptarApi(page, ['sucursales.ver', 'sucursales.crear']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Sucursales');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+
+  const dialog = page.getByRole('dialog', { name: /Crear en sucursales/ });
+  await expect(dialog).toBeVisible();
+
+  for (const [width, height, expectedColumns] of [
+    [1366, 768, 3],
+    [1920, 1080, 4],
+    [2560, 1440, 4],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const layout = await dialog.evaluate((element) => {
+      const bounds = element.getBoundingClientRect();
+      const columns = getComputedStyle(element.querySelector('form.modal-form')).gridTemplateColumns.split(' ').length;
+      return { width: bounds.width, viewportWidth: window.innerWidth, columns, head: getComputedStyle(element.querySelector('.modal-head')).position, footer: getComputedStyle(element.querySelector('.form-actions')).position, overflowX: element.scrollWidth - element.clientWidth };
+    });
+    expect(layout.width / layout.viewportWidth).toBeGreaterThanOrEqual(0.8);
+    expect(layout.width / layout.viewportWidth).toBeLessThanOrEqual(0.95);
+    expect(layout.columns).toBe(expectedColumns);
+    expect(layout.head).toBe('sticky');
+    expect(layout.footer).toBe('sticky');
+    expect(layout.overflowX).toBeLessThanOrEqual(1);
+  }
+
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await dialog.getByRole('button', { name: 'Maximizar diálogo' }).click();
+  await expect(dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' })).toHaveAttribute('aria-pressed', 'true');
+  const maximized = await dialog.evaluate((element) => element.getBoundingClientRect().width / window.innerWidth);
+  expect(maximized).toBeGreaterThan(0.97);
+  await dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' }).click();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = await dialog.evaluate((element) => ({
+    width: element.getBoundingClientRect().width,
+    height: element.getBoundingClientRect().height,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    columns: getComputedStyle(element.querySelector('form.modal-form')).gridTemplateColumns.split(' ').length,
+  }));
+  expect(mobile.width).toBe(mobile.viewportWidth);
+  expect(mobile.height).toBe(mobile.viewportHeight);
+  expect(mobile.columns).toBe(1);
+  await expect(dialog.getByRole('button', { name: 'Guardar registro' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Cancelar' })).toBeVisible();
+});
+
 test('un usuario con permiso de solo lectura de sucursales no ve acciones de escritura', async ({ page }) => {
   const api = await interceptarApi(page, ['sucursales.ver']);
   await iniciarSesionYSeleccionarEmpresa(page);

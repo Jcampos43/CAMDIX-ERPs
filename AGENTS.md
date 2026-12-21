@@ -1106,6 +1106,15 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - La evaluación CPE de solo lectura debe conservar `emision_fiscal_habilitada = false` mientras no se hayan integrado y contrastado los artefactos oficiales aplicables. Al 2026-12-19, la página oficial anuncia reglas CPE actualizadas al 17-12-2026 y cambios para 2027; la RS 000143-2026/SUNAT posterga la vigencia de la RS 000048-2026 al 2027-01-01 y designaciones relacionadas al 2027-04-01. La hoja de reglas, el XSL y el XSD enlazados no fueron descargables desde el entorno; no afirmar conformidad a partir de la página-resumen o de guías antiguas.
 - Fuentes oficiales revisadas: [Guías y Manuales CPE](https://cpe.sunat.gob.pe/guias-y-manuales), [Cambios para 2027](https://cpe.sunat.gob.pe/cambios-para-2027), [RS 000143-2026/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2026/000143-2026.pdf). Volver a verificar fechas y artefactos justo antes de implementar reglas o emisión.
 
+## Formularios y modales del frontend — 2026-12-21
+
+- Para nuevos diálogos empresariales, reutiliza `.modal-backdrop`, `.modal-card`, `.modal-head`, `.modal-form` y `.form-actions` junto con `src/modal-system.css`. Los formularios de datos se organizan en 3 columnas en escritorio y 4 en pantallas anchas; pasan a 2 en tablet y 1 en móvil. No fuerces columnas si el contenido requiere otra composición.
+- Los diálogos de entrada o consulta complejos deben ocupar aproximadamente 80–95% del ancho disponible en escritorio. Para maximizar/restaurar añade `ModalMaximizeButton` a la cabecera; conserva título, cerrar, Guardar y Cancelar visibles durante el desplazamiento.
+- Mantén una sola zona de desplazamiento vertical dentro del diálogo. Las tablas de documento pueden desplazarse horizontalmente cuando sea necesario; usa el ancho disponible para cantidades, precios e importes antes de introducir pestañas o desplazamiento interno.
+- Agrupa solo campos relacionados y compacta controles; no agregues pestañas para formularios cortos. En móvil el diálogo usa la pantalla disponible, una sola columna y acciones utilizables con teclado.
+- Mantén `aria-labelledby`, etiquetas enlazadas a controles, mensajes de error, foco visible, gestión de foco/escape existente y permisos de cada acción. No cambies validaciones, endpoints ni reglas de negocio como parte de ajustes visuales.
+- Verifica el formulario común y los flujos especializados con Playwright, al menos a 1366×768, 1920×1080, 2560×1440 y 390×844. Informa por separado cualquier ruta o modalidad que no haya podido abrirse en navegador.
+
 ## Propuesta contable versionada — 2026-12-19
 
 - La migracion aditiva `2026_12_19_130000_create_politicas_contables_table` registra versiones por empresa como borradores inmutables. No asumir que esta aplicada en MariaDB. `PUT /api/configuracion/politica-contable` crea una version nueva y no puede aprobarla ni activar asientos; el contexto solo proviene de `empresa_actual`.

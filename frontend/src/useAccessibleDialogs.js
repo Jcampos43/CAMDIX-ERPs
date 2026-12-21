@@ -34,6 +34,14 @@ export function useAccessibleDialogs() {
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     )).filter((element) => element.getClientRects().length > 0 && window.getComputedStyle(element).visibility !== 'hidden');
 
+    const focusInitialControl = (dialog) => {
+      const focusable = focusableElements(dialog);
+      const closeButton = focusable.find((element) => element.tagName === 'BUTTON'
+        && (element.getAttribute('aria-label')?.toLowerCase().startsWith('cerrar')
+          || element.textContent.trim().toLowerCase() === 'cerrar'));
+      (closeButton ?? focusable[0] ?? dialog).focus();
+    };
+
     const syncDialog = () => {
       const dialogs = Array.from(document.querySelectorAll('[role="dialog"][aria-modal="true"]'));
       const nextDialog = dialogs.at(-1) ?? null;
@@ -56,7 +64,7 @@ export function useAccessibleDialogs() {
           if (restoreTarget?.isConnected && nextDialog.contains(restoreTarget)) {
             restoreTarget.focus();
           } else {
-            (focusableElements(nextDialog)[0] ?? nextDialog).focus();
+            focusInitialControl(nextDialog);
           }
 
           return;
@@ -75,7 +83,7 @@ export function useAccessibleDialogs() {
         activeDialog = nextDialog;
         isolateBackground(activeDialog);
         if (!activeDialog.hasAttribute('tabindex')) activeDialog.setAttribute('tabindex', '-1');
-        (focusableElements(activeDialog)[0] ?? activeDialog).focus();
+        focusInitialControl(activeDialog);
       }
     };
 
@@ -116,7 +124,7 @@ export function useAccessibleDialogs() {
 
     const onFocusIn = (event) => {
       if (!activeDialog || activeDialog.contains(event.target)) return;
-      (focusableElements(activeDialog)[0] ?? activeDialog).focus();
+      focusInitialControl(activeDialog);
     };
 
     const observer = new MutationObserver(syncDialog);

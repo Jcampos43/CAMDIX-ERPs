@@ -1,0 +1,359 @@
+/* Shared dialog frame: one vertical scroll area, usable desktop width, full-screen mobile. */
+.modal-backdrop {
+  z-index: 60;
+  padding: clamp(12px, 2.5vh, 26px);
+  overflow: hidden;
+}
+
+.modal-backdrop .modal-card {
+  width: min(92vw, 2360px);
+  max-width: 92vw;
+  max-height: min(94dvh, 1200px);
+  min-height: 0;
+  padding: clamp(18px, 1.7vw, 30px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 76px;
+}
+
+/* Brief confirmations remain compact; data-entry, detail and document dialogs use the wide frame. */
+.modal-backdrop .modal-card:not(:has(.modal-form, .treasury-form-grid, .line-items-fieldset, .application-editor, .table-scroll, .permission-list, .detail-grid, .movement-lines, .service-lines, .return-entry-list, .quote-detail-summary, .payment-schedule-snapshot)) {
+  width: min(92vw, 720px);
+}
+
+.modal-backdrop .modal-head {
+  position: sticky;
+  z-index: 3;
+  top: calc(clamp(18px, 1.7vw, 30px) * -1);
+  align-items: center;
+  gap: 12px;
+  margin: calc(clamp(18px, 1.7vw, 30px) * -1) calc(clamp(18px, 1.7vw, 30px) * -1) 16px;
+  padding: 16px clamp(18px, 1.7vw, 30px) 13px;
+  border-bottom: 1px solid #e8ecf2;
+  background: #fff;
+}
+
+.modal-backdrop .modal-head > div:first-child {
+  min-width: 0;
+}
+
+.modal-backdrop .modal-head h2 {
+  overflow-wrap: anywhere;
+}
+
+.modal-maximize-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  margin-left: auto;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  background: #fff;
+  color: #42516a;
+  font-size: 18px;
+}
+
+.modal-maximize-button:hover {
+  border-color: #aebfe8;
+  color: #2856e5;
+}
+
+.modal-backdrop .modal-card .form-actions {
+  position: sticky;
+  z-index: 2;
+  bottom: calc(clamp(18px, 1.7vw, 30px) * -1);
+  margin: 12px calc(clamp(18px, 1.7vw, 30px) * -1) calc(clamp(18px, 1.7vw, 30px) * -1);
+  padding: 12px clamp(18px, 1.7vw, 30px) 2px;
+  border-top: 1px solid #e8ecf2;
+  background: linear-gradient(#fff 80%, #fffF);
+}
+
+.modal-backdrop .modal-card > .notice,
+.modal-backdrop .modal-card > .form-error,
+.modal-backdrop .modal-card > .empty-state[role="alert"] {
+  margin-block: 0 12px;
+}
+
+.modal-backdrop .modal-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px 14px;
+}
+
+.modal-backdrop .modal-form > .field-control-group {
+  min-width: 0;
+}
+
+.modal-backdrop .modal-form > .line-items-fieldset,
+.modal-backdrop .modal-form > .installments-fieldset,
+.modal-backdrop .modal-form > .form-actions,
+.modal-backdrop .modal-form > .notice,
+.modal-backdrop .modal-form > .permission-footnote,
+.modal-backdrop .modal-form > .decimal-note,
+.modal-backdrop .modal-form > .inline-info {
+  grid-column: 1 / -1;
+}
+
+.modal-backdrop .modal-form > .field-control-group:has(textarea),
+.modal-backdrop .modal-form > .field-control-group:has(.selector-remoto) {
+  grid-column: span 2;
+}
+
+.modal-backdrop .modal-form .form-field {
+  gap: 5px;
+  font-size: 10px;
+}
+
+.modal-backdrop .modal-form input:not([type="checkbox"]),
+.modal-backdrop .modal-form select,
+.modal-backdrop .modal-form textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.modal-backdrop .modal-form > .form-actions {
+  margin-top: 2px;
+}
+
+.modal-backdrop .treasury-form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.modal-backdrop .treasury-form-grid > * {
+  min-width: 0;
+}
+
+.modal-backdrop .line-items-fieldset {
+  padding: 12px 14px;
+}
+
+.modal-backdrop .line-item-row {
+  align-items: start;
+  gap: 9px;
+  margin: 8px 0;
+}
+
+.modal-backdrop .line-item-control {
+  min-width: 0;
+}
+
+.modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(4)) {
+  grid-template-columns: minmax(280px, 2fr) repeat(3, minmax(115px, .72fr)) 36px;
+}
+
+.modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(3)):not(:has(> .line-item-control:nth-of-type(4))) {
+  grid-template-columns: minmax(280px, 2fr) repeat(2, minmax(115px, .72fr)) 36px;
+}
+
+.modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(2)):not(:has(> .line-item-control:nth-of-type(3))) {
+  grid-template-columns: minmax(280px, 2fr) minmax(140px, .8fr) 36px;
+}
+
+.modal-backdrop .table-scroll,
+.modal-backdrop .permission-list,
+.modal-backdrop .movement-lines,
+.modal-backdrop .service-lines {
+  max-height: none;
+  overflow-y: visible;
+}
+
+.modal-card--maximized {
+  width: calc(100vw - 24px) !important;
+  max-width: none !important;
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px) !important;
+}
+
+.modal-card--maximized .modal-head {
+  top: calc(clamp(18px, 1.7vw, 30px) * -1);
+}
+
+.formula-dialog-backdrop {
+  z-index: 60;
+  padding: clamp(12px, 2.5vh, 26px);
+  overflow: hidden;
+}
+
+.formula-dialog-backdrop .formula-dialog {
+  width: min(92vw, 2360px);
+  max-height: min(94dvh, 1200px);
+  padding: clamp(18px, 1.7vw, 30px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.formula-dialog-backdrop .formula-dialog > header {
+  position: sticky;
+  z-index: 3;
+  top: -30px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -30px -30px 16px;
+  padding: 16px 30px 13px;
+  border-bottom: 1px solid #e8ecf2;
+  background: #fff;
+}
+
+.formula-dialog-backdrop .formula-form-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.formula-dialog-backdrop .formula-version-fields {
+  margin-top: 12px;
+}
+
+.formula-dialog-backdrop .formula-dialog-actions {
+  position: sticky;
+  z-index: 2;
+  bottom: -30px;
+  margin: 12px -30px -30px;
+  padding: 12px 30px 4px;
+  border-top: 1px solid #e8ecf2;
+  background: linear-gradient(#fff 80%, #fffF);
+}
+
+.formula-dialog--maximized {
+  width: calc(100vw - 24px) !important;
+  max-width: none !important;
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px) !important;
+}
+
+@media (min-width: 1800px) {
+  .modal-backdrop .modal-form,
+  .modal-backdrop .treasury-form-grid,
+  .formula-dialog-backdrop .formula-form-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  .modal-backdrop .modal-form,
+  .modal-backdrop .treasury-form-grid,
+  .formula-dialog-backdrop .formula-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .modal-backdrop .line-item-row,
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(2)),
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(3)),
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(4)) {
+    grid-template-columns: minmax(190px, 2fr) repeat(2, minmax(100px, .8fr)) 34px;
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop {
+    display: block;
+    padding: 0;
+  }
+
+  .modal-backdrop .modal-card,
+  .modal-backdrop .modal-card:not(:has(.modal-form, .treasury-form-grid, .line-items-fieldset, .application-editor, .table-scroll, .permission-list, .detail-grid, .movement-lines, .service-lines, .return-entry-list, .quote-detail-summary, .payment-schedule-snapshot)) {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 14px;
+    border-radius: 0;
+  }
+
+  .modal-backdrop .modal-head {
+    top: -14px;
+    margin: -14px -14px 12px;
+    padding: 12px 14px;
+  }
+
+  .modal-backdrop .modal-form,
+  .modal-backdrop .treasury-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .modal-backdrop .modal-form > .field-control-group:has(textarea),
+  .modal-backdrop .modal-form > .field-control-group:has(.selector-remoto) {
+    grid-column: auto;
+  }
+
+  .modal-backdrop .line-item-row,
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(2)),
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(3)),
+  .modal-backdrop .line-item-row:has(> .line-item-control:nth-of-type(4)) {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .modal-backdrop .line-item-control:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .modal-backdrop .modal-card .form-actions {
+    bottom: -14px;
+    margin: 12px -14px -14px;
+    padding: 11px 14px 14px;
+    flex-wrap: wrap;
+  }
+
+  .modal-maximize-button {
+    display: none;
+  }
+
+  .formula-dialog-backdrop {
+    display: block;
+    padding: 0;
+  }
+
+  .formula-dialog-backdrop .formula-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    padding: 14px;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .formula-dialog-backdrop .formula-dialog > header {
+    top: -14px;
+    margin: -14px -14px 12px;
+    padding: 12px 14px;
+  }
+
+  .formula-dialog-backdrop .formula-dialog-actions {
+    bottom: -14px;
+    margin: 12px -14px -14px;
+    padding: 11px 14px 14px;
+  }
+}
+
+@media print {
+  .modal-maximize-button {
+    display: none !important;
+  }
+
+  .modal-backdrop .modal-card {
+    display: block;
+    width: auto;
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    overflow: visible;
+    box-shadow: none;
+  }
+
+  .modal-backdrop .modal-head,
+  .modal-backdrop .modal-card .form-actions {
+    position: static;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+}

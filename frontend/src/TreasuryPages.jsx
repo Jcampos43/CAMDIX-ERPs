@@ -1,6 +1,7 @@
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, rangoFechasDentroDeLimite, sumarDiasISO } from './fechasEmpresa.js';
+import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 
 const fechaHoy = (zonaHoraria) => fechaISOEnZona(new Date(), zonaHoraria);
 
@@ -295,7 +296,7 @@ export function SesionesCajaPage({ token, company, permissions }) {
       <div className="form-actions print-screen-only"><button type="button" className="secondary-button" onClick={cerrarDetalleSesion}>Cerrar detalle</button></div>
     </section></div>}
 
-    {modal && <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="session-modal-title"><header className="modal-head"><div><span className="eyebrow">CAJA · OPERACIÓN CONTROLADA</span><h2 id="session-modal-title">{modal.tipo === 'abrir' ? 'Abrir sesión de caja' : 'Cerrar y arquear sesión'}</h2></div><button className="icon-button" onClick={() => setModal(null)} aria-label="Cerrar">×</button></header>
+    {modal && <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="session-modal-title"><header className="modal-head"><div><span className="eyebrow">CAJA · OPERACIÓN CONTROLADA</span><h2 id="session-modal-title">{modal.tipo === 'abrir' ? 'Abrir sesión de caja' : 'Cerrar y arquear sesión'}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={() => setModal(null)} aria-label="Cerrar">×</button></header>
       {error && <Notice type="error" text={error} />}
       <form className="treasury-form" onSubmit={submitSession}>
         {modal.tipo === 'abrir'
@@ -855,7 +856,7 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
     }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="operation-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REGISTRO IDEMPOTENTE</span><h2 id="operation-form-title">Registrar {esCobro ? 'cobro' : 'pago'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="operation-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REGISTRO IDEMPOTENTE</span><h2 id="operation-form-title">Registrar {esCobro ? 'cobro' : 'pago'}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {optionsError && <Notice type="error" text={`No se pudieron cargar todos los catálogos. ${optionsError}`} onRetry={loadOptions} />}
     {error && <Notice type="error" text={error} />}
     <form className="treasury-form" onSubmit={submit}>
@@ -925,7 +926,7 @@ export function OperacionDetalle({ token, company, tipo, record, permissions, on
     load();
   }, [load]);
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="operation-detail-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · HISTORIAL INMUTABLE</span><h2 id="operation-detail-title">Detalle de {esCobro ? 'cobro' : 'pago'} #{record.id}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar" disabled={aplicacionEnCurso}>×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="operation-detail-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · HISTORIAL INMUTABLE</span><h2 id="operation-detail-title">Detalle de {esCobro ? 'cobro' : 'pago'} #{record.id}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar" disabled={aplicacionEnCurso}>×</button></header>
     {success && <Notice type="success" text={success} />}
     {error ? <Notice type="error" text={error} onRetry={load} /> : loading || !detail ? <Loading text="Cargando detalle…" /> : <>
       <div className="treasury-detail-grid"><DetailValue label={esCobro ? 'Cliente' : 'Proveedor'} value={(esCobro ? detail.cliente : detail.proveedor)?.razon_social} /><DetailValue label="Fecha" value={detail.fecha} /><DetailValue label="Origen" value={origenVisible} /><DetailValue label="Medio de pago" value={medioPagoVisible} /><DetailValue label="Moneda / cambio" value={`${detail.moneda} · ${detail.tipo_cambio}`} /><DetailValue label="Importe total" value={`${detail.moneda} ${detail.importe_total}`} /><DetailValue label="Saldo sin aplicar" value={`${detail.moneda} ${detail.saldo_no_aplicado}`} /><DetailValue label="Saldo reembolsable" value={`${detail.moneda} ${detail.saldo_reembolsable ?? detail.importe_total}`} /><DetailValue label="Estado" value={detail.reversion ? 'Revertido' : detail.reembolsos?.length ? 'Con reembolsos' : 'Vigente'} /></div>
@@ -1464,7 +1465,7 @@ function MovimientoManualFormulario({ token, company, permissions, tipo, onClose
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="manual-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · ASIENTO MANUAL</span><h2 id="manual-form-title">Registrar {tipo}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="manual-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · ASIENTO MANUAL</span><h2 id="manual-form-title">Registrar {tipo}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {options.error && <Notice type="error" text={`No se pudieron cargar los orígenes. ${options.error}`} />}
     {error && <Notice type="error" text={error} />}
     {optionsLoading ? <Loading text="Cargando cajas, sesiones y cuentas bancarias…" /> : <form className="treasury-form" onSubmit={submit}>
@@ -1556,7 +1557,7 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="transfer-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · MOVIMIENTO COMPENSADO</span><h2 id="transfer-form-title">Transferir entre cuentas</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="transfer-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · MOVIMIENTO COMPENSADO</span><h2 id="transfer-form-title">Transferir entre cuentas</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {options.error && <Notice type="error" text={`No se pudieron cargar los orígenes. ${options.error}`} />}
     {error && <Notice type="error" text={error} />}
     {optionsLoading ? <Loading text="Cargando cajas, sesiones y cuentas bancarias…" /> : <form className="treasury-form" onSubmit={submit}>
@@ -1634,7 +1635,7 @@ function ReversionManualFormulario({ token, company, permissions, record, onClos
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-manual-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-manual-title">Revertir movimiento manual #{record.id}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-manual-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-manual-title">Revertir movimiento manual #{record.id}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {sessionsError && <Notice type="error" text={`No se pudieron consultar las sesiones abiertas. ${sessionsError}`} onRetry={!loading ? reintentarConsultaSesiones : undefined} />}
     {error && <Notice type="error" text={error} />}
     {loading ? <Loading text="Consultando sesiones abiertas…" /> : <form className="treasury-form" onSubmit={submit}>
@@ -1704,7 +1705,7 @@ function ReversionTransferenciaFormulario({ token, company, record, onClose, onS
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-transfer-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-transfer-title">Revertir transferencia #{record.id}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-transfer-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-transfer-title">Revertir transferencia #{record.id}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {sessionsError && <Notice type="error" text={`No se pudieron consultar las sesiones abiertas. ${sessionsError}`} onRetry={!loading ? reintentarConsultaSesiones : undefined} />}
     {error && <Notice type="error" text={error} />}
     {loading ? <Loading text="Consultando sesiones abiertas…" /> : <form className="treasury-form" onSubmit={submit}>

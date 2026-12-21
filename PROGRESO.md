@@ -3225,6 +3225,15 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**; la E2E React completa contra endpoints reales MariaDB, la aceptacion manual y el cierre material del incidente siguen pendientes.
 - Proximo paso funcional: disenar recibo de produccion preliminar segregado de los movimientos definitivos, y avanzar importaciones no capitalizables y otras tareas sin dependencia de aprobacion contable.
 
+## Sistema transversal de formularios y modales — 2026-12-21
+
+- Añadido `frontend/src/modal-system.css` para normalizar diálogos de maestros, compras, ventas, almacenes, tesorería, inventario, fabricación, contabilidad y administración: ancho de escritorio, vista móvil completa, cabecera y acciones sticky, formularios multicolumna y reducción de desplazamiento anidado.
+- Añadido `frontend/src/ModalMaximizeButton.jsx` e integrado en el CRUD/documento común, diálogos de ventas y compras, roles, trazabilidad y operaciones complejas de tesorería y fórmulas de fabricación.
+- Incorporadas convenciones permanentes a `AGENTS.md`. Playwright midió ancho, columnas, scroll horizontal, cabecera/acciones sticky y maximizar/restaurar en 1366×768, 1920×1080, 2560×1440 y 390×844 para un formulario común; el diálogo de fórmula repitió la matriz de escritorio y móvil.
+- Verificación final: `npm test` **26/26**; Playwright **202 aprobadas / 12 optativas omitidas**; ESLint, Vite build y `git diff --check` aprobados. Los tests de integración real optativos requieren servicios/fixtures externos al alcance de esta mejora visual.
+- La aceptación manual con lector de pantalla y el recorrido visual individual de todos los formularios especializados siguen pendientes; no se modificaron permisos, contratos API ni reglas de negocio.
+- El porcentaje del producto no cambia hasta pasar la matriz de pantalla y revisar accesibilidad de todas las rutas.
+
 ## Seguridad de dependencias y estado CPE — 2026-12-21
 
 - `scripts/auditar-dependencias.ps1` aprobo la verificacion en linea con PHP 8.3.37: Composer sin advisories y cero vulnerabilidades en los lockfiles NPM de backend y frontend; no se instalaron ni actualizaron paquetes.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
+import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import './fabricacion-formulas.css';
 
 const VACIA = { codigo: '', nombre: '', descripcion: '', producto_id: '', rendimiento: '1.000000', unidad_medida_id: '', componentes: [{ producto_id: '', cantidad: '', merma_porcentaje: '0' }] };
@@ -237,7 +238,7 @@ export default function FabricacionFormulasPage({ token, company, permissions = 
 
     {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) cerrarFormulario(); }}>
       <section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="formula-dialog-title">
-        <header><div><span className="eyebrow">{formulario.tipo === 'nueva' ? 'NUEVA FÓRMULA' : `${formulario.formula.codigo} · NUEVA VERSIÓN`}</span><h2 id="formula-dialog-title">{formulario.tipo === 'nueva' ? 'Crear fórmula' : 'Nueva versión de fórmula'}</h2></div><button type="button" className="icon-button" aria-label="Cerrar formulario" onClick={cerrarFormulario} disabled={guardando}>×</button></header>
+        <header><div><span className="eyebrow">{formulario.tipo === 'nueva' ? 'NUEVA FÓRMULA' : `${formulario.formula.codigo} · NUEVA VERSIÓN`}</span><h2 id="formula-dialog-title">{formulario.tipo === 'nueva' ? 'Crear fórmula' : 'Nueva versión de fórmula'}</h2></div><ModalMaximizeButton /><button type="button" className="icon-button" aria-label="Cerrar formulario" onClick={cerrarFormulario} disabled={guardando}>×</button></header>
         <form onSubmit={guardar} noValidate>
           <ErrorApi error={errorFormulario} />
           {formulario.tipo === 'nueva' && <div className="formula-form-grid">

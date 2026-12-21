@@ -2215,6 +2215,17 @@ El porcentaje global no se eleva por la incorporacion de reportes operativos que
 - La eliminacion autorizada del dump exacto y del esquema `camdix_restoreverify_politica_20261221_084900_de925058` fue rechazada por la revision automatica antes de ejecutarse. Los artefactos continuan presentes; no se debe intentar eludir el bloqueo.
 - Proximo bloque funcional: preparar una recepcion preliminar de produccion sin contabilizacion definitiva ni valoracion persistente no aprobada; continuar importaciones y compras independientes de la capitalizacion contable pendiente.
 
+## Mejora transversal de formularios y modales — 2026-12-21
+
+- [x] Normalizar el marco de diálogo del frontend con ancho adaptable de escritorio (92% del viewport, hasta 2360px), cabecera y acciones persistentes, una zona vertical de desplazamiento y vista móvil a pantalla completa.
+- [x] Crear el control compartido `ModalMaximizeButton` para CRUD/documentos de maestros, compras y ventas, diálogos de roles, trazabilidad, tesorería y fórmulas de fabricación. El formulario dinámico común usa 3 columnas en escritorio, 4 a partir de 1800px, 2 en tablet y 1 en móvil; el diálogo de fórmula y el detalle de líneas aprovechan el ancho de documento.
+- [x] Registrar convenciones permanentes en `AGENTS.md`.
+- [x] Playwright valida geometría en las cuatro resoluciones del formulario común, escritorio y móvil para fórmulas, y los flujos existentes continúan pasando con controles sticky, foco, escape e impresión.
+- [ ] Revisión funcional navegador a navegador de cada modal especializado y lector de pantalla: la automatización no sustituye aceptación de cada ruta ni prueba manual de lector.
+- [ ] Verificar el diseño en los navegadores objetivo de despliegue además del Chromium usado por Playwright.
+- Verificación: `npm test` 26/26; Playwright 202 aprobadas y 12 integraciones optativas omitidas; ESLint, Vite build y `git diff --check` aprobados.
+- Siguiente trabajo autónomo: continuar con la recepción preliminar de producción y mejoras de importaciones que no impliquen contabilización ni valoración capitalizable, manteniendo los bloqueos profesionales y fiscales documentados.
+
 ## Verificacion normativa CPE — 2026-12-21
 
 La pagina oficial de SUNAT lista reglas de validacion CPE actualizadas al 17/12/2026, el XSL UBL 2.1 actualizado al 17/11/2026 y el XSD UBL 2.1 con fecha 28/02/2022. La pagina de cambios 2027, actualizada al 14/12/2026, describe entre otros limites para notas de credito/debito y reduccion de plazo de envio; la RS 000143-2026/SUNAT posterga determinadas vigencias y designaciones. En esta estacion, las solicitudes HEAD a los tres binarios oficiales no fueron accesibles. No se incorporaron reglas desde una pagina-resumen ni se genero XML fiscal. Mantener `emision_fiscal_habilitada=false` hasta descargar, versionar y probar los artefactos, confirmar su vigencia y aprobar el flujo fiscal.

@@ -6,6 +6,7 @@ import SelectorRemoto from './SelectorRemoto.jsx';
 import NavegacionERP, { GRUPOS_ERP, IconoNavegacion } from './NavegacionERP.jsx';
 import { obtenerRutaERP, obtenerRutaPorPagina, RUTAS_ERP } from './navegacion.js';
 import { useAccessibleDialogs } from './useAccessibleDialogs.js';
+import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 
 const AntiguedadSaldosPage = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AntiguedadSaldosPage })));
 const AplicarSaldoNotaCredito = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AplicarSaldoNotaCredito })));
@@ -2394,7 +2395,7 @@ function CotizacionDetailModal({ quote, token, zonaHoraria, onClose, onConvert }
     return () => { live = false; };
   }, [quote.id, token]);
   const statusClass = detail?.estado === 'aceptada' ? 'badge-positive' : detail?.estado === 'convertida' ? 'badge-system' : detail?.estado === 'rechazada' || detail?.estado === 'anulada' ? 'badge-neutral' : 'badge-neutral';
-  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="quote-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE COTIZACIÓN</span><h2 id="quote-detail-title">{detail?.numero || quote.numero}</h2></div><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="quote-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE COTIZACIÓN</span><h2 id="quote-detail-title">{detail?.numero || quote.numero}</h2></div><ModalMaximizeButton /><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error print-screen-only" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {!detail ? !error && <div className="table-loading"><span className="spinner" /> Cargando cotización…</div> : <>
       <div className="print-only document-print-banner"><span>COTIZACIÓN COMERCIAL · NO FISCAL</span><strong>No genera una cuenta por cobrar ni sustituye un comprobante fiscal.</strong></div><div className="quote-detail-summary">
@@ -2431,7 +2432,7 @@ function NotaVentaDetailModal({ note, token, onClose }) {
   }, [note.id, token]);
 
   const pedido = detail?.pedido;
-  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="nota-venta-title"><header className="modal-head"><div><span className="eyebrow">NOTA INTERNA · NO FISCAL</span><h2 id="nota-venta-title">{detail?.numero || note.numero}</h2></div><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="nota-venta-title"><header className="modal-head"><div><span className="eyebrow">NOTA INTERNA · NO FISCAL</span><h2 id="nota-venta-title">{detail?.numero || note.numero}</h2></div><ModalMaximizeButton /><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error print-screen-only" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {!detail ? !error && <div className="table-loading"><span className="spinner" /> Cargando nota de venta…</div> : <>
       <div className="print-only document-print-banner"><span>NOTA DE VENTA INTERNA · NO FISCAL</span><strong>No sustituye comprobante fiscal ni genera deuda o movimientos de inventario.</strong></div><div className="inline-info">Se emitió al completar el pedido. Este documento interno no genera efectos fiscales, cobros ni movimientos de inventario.</div>
@@ -2465,7 +2466,7 @@ function CompraDetailModal({ order, token, company, permissions, canViewReturns,
     return () => { live = false; };
   }, [order.id, token]);
 
-  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="purchase-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE ORDEN DE COMPRA</span><h2 id="purchase-detail-title">{detail?.numero || order.numero}</h2></div><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="purchase-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE ORDEN DE COMPRA</span><h2 id="purchase-detail-title">{detail?.numero || order.numero}</h2></div><ModalMaximizeButton /><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error print-screen-only" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {!detail ? !error && <div className="table-loading"><span className="spinner" /> Cargando orden de compra…</div> : <>
       <div className="print-only document-print-banner"><span>ORDEN DE COMPRA · DOCUMENTO INTERNO</span><strong>No es factura de proveedor, comprobante fiscal ni genera cuenta por pagar.</strong></div><div className="quote-detail-summary">
@@ -2954,7 +2955,7 @@ function PedidoVentaDetailModal({ order, token, company, permissions, canViewRet
       .catch((requestError) => { if (live) setError(requestError.message); });
     return () => { live = false; };
   }, [order.id, token]);
-  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="sale-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE PEDIDO DE VENTA</span><h2 id="sale-detail-title">{detail?.numero || order.numero}</h2></div><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="sale-detail-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE PEDIDO DE VENTA</span><h2 id="sale-detail-title">{detail?.numero || order.numero}</h2></div><ModalMaximizeButton /><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error print-screen-only" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {!detail ? !error && <div className="table-loading"><span className="spinner" /> Cargando pedido…</div> : <>
       <div className="print-only document-print-banner"><span>PEDIDO DE VENTA · DOCUMENTO COMERCIAL</span><strong>No es comprobante fiscal y no genera cuenta por cobrar hasta confirmar el documento financiero.</strong></div><div className="quote-detail-summary">
@@ -3331,7 +3332,7 @@ function ConversionCotizacionModal({ quote, token, onClose, onNotice, onComplete
     } catch (requestError) { setError(requestError.message); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop"><section className="modal-card conversion-modal" role="dialog" aria-modal="true" aria-labelledby="convert-quote-title"><header className="modal-head"><div><span className="eyebrow">CONVERSIÓN COMERCIAL</span><h2 id="convert-quote-title">Convertir cotización {quote.numero}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card conversion-modal" role="dialog" aria-modal="true" aria-labelledby="convert-quote-title"><header className="modal-head"><div><span className="eyebrow">CONVERSIÓN COMERCIAL</span><h2 id="convert-quote-title">Convertir cotización {quote.numero}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     <p className="muted conversion-copy">Se creará un pedido en borrador copiando cliente, moneda, tipo de cambio y precios de esta cotización. No se registrará inventario hasta que el pedido se despache.</p>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     <form className="stack-form" onSubmit={submit}><p className="muted conversion-copy">Se asignará el siguiente correlativo de la serie predeterminada para pedidos de esta empresa.</p><div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? 'Convirtiendo…' : 'Crear pedido'}</button></div></form>
@@ -3425,7 +3426,7 @@ function ServiceFulfillmentModal({ workflow, token, company, canRegister, onClos
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card service-modal" role="dialog" aria-modal="true" aria-labelledby="service-title"><header className="modal-head"><div><span className="eyebrow">CUMPLIMIENTO DE SERVICIOS</span><h2 id="service-title">Pedido {order?.numero || workflow.row.numero}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card service-modal" role="dialog" aria-modal="true" aria-labelledby="service-title"><header className="modal-head"><div><span className="eyebrow">CUMPLIMIENTO DE SERVICIOS</span><h2 id="service-title">Pedido {order?.numero || workflow.row.numero}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {loadError && !order && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>No se pudo cargar el pedido y su historial de servicios. {loadError}</p><button type="button" className="text-button" onClick={retryLoad} disabled={loading}>Reintentar carga</button></div>}
     {loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Consultando pedido y entregas…</div> : loadError || !order ? <p className="permission-footnote" role="status">El formulario permanece bloqueado hasta cargar el pedido y sus entregas.</p> : <>
@@ -3595,7 +3596,7 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card movement-modal" role="dialog" aria-modal="true" aria-labelledby="movement-title"><header className="modal-head"><div><span className="eyebrow">{isReceipt ? 'ENTRADA DE MERCADERÍA' : 'SALIDA DE MERCADERÍA'}</span><h2 id="movement-title">{isReceipt ? 'Registrar recepción' : 'Registrar despacho'}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card movement-modal" role="dialog" aria-modal="true" aria-labelledby="movement-title"><header className="modal-head"><div><span className="eyebrow">{isReceipt ? 'ENTRADA DE MERCADERÍA' : 'SALIDA DE MERCADERÍA'}</span><h2 id="movement-title">{isReceipt ? 'Registrar recepción' : 'Registrar despacho'}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {loadError && !document && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>No se pudo cargar el documento y sus almacenes. {loadError}</p><button type="button" className="text-button" onClick={retryLoad} disabled={loading}>Reintentar carga</button></div>}
     {registroCompletado ? <section className="movement-trace-results" aria-labelledby="movement-trace-results-title">
@@ -3872,7 +3873,7 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     } finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-head"><div><span className="eyebrow">{module.id === 'cotizaciones' && record ? 'EDITAR BORRADOR' : record ? 'EDITAR REGISTRO' : 'NUEVO REGISTRO'}</span><h2 id="modal-title">{module.id === 'cotizaciones' ? record ? `Editar cotización ${record.numero}` : 'Nueva cotización' : record ? `Editar ${module.label.toLowerCase()}` : `Crear en ${module.label.toLowerCase()}`}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-head"><div><span className="eyebrow">{module.id === 'cotizaciones' && record ? 'EDITAR BORRADOR' : record ? 'EDITAR REGISTRO' : 'NUEVO REGISTRO'}</span><h2 id="modal-title">{module.id === 'cotizaciones' ? record ? `Editar cotización ${record.numero}` : 'Nueva cotización' : record ? `Editar ${module.label.toLowerCase()}` : `Crear en ${module.label.toLowerCase()}`}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     <form className="stack-form modal-form" onSubmit={save}>{module.fields.filter((field) => field.name !== 'descuento_documento_porcentaje' || canApplyDiscounts).map((field) => {
       const validation = validationFor(field.name);
@@ -4001,7 +4002,7 @@ function RolePermissions({ role, token, canEdit, canUpdate, onClose, onNotice })
     finally { setBusy(false); }
   }
 
-  return <div className="modal-backdrop"><section className="modal-card role-modal" role="dialog" aria-modal="true" aria-labelledby="role-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE ROL</span><h2 id="role-title">{role.name}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card role-modal" role="dialog" aria-modal="true" aria-labelledby="role-title"><header className="modal-head"><div><span className="eyebrow">DETALLE DE ROL</span><h2 id="role-title">{role.name}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     {canUpdate && !role.codigo_sistema && <form className="role-edit-form" onSubmit={saveRole}><Field label="Nombre"><input value={name} onChange={(event) => setName(event.target.value)} required /></Field><Field label="Descripción"><input value={description} onChange={(event) => setDescription(event.target.value)} maxLength="500" /></Field><button className="secondary-button" disabled={busy}>Guardar nombre y descripción</button></form>}
     <div className="permission-list-head"><strong>Permisos empresariales</strong><small>Los permisos de plataforma no se muestran en esta lista.</small></div>
@@ -4053,7 +4054,7 @@ function MemberRoles({ row, token, canManage, onClose, onNotice }) {
     } catch (requestError) { setError(requestError.message); }
     finally { setBusy(false); }
   }
-  return <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="member-role-title"><header className="modal-head"><div><span className="eyebrow">MEMBRESÍA ACTIVA</span><h2 id="member-role-title">Roles de {getValue(row, ['usuario', 'nombre'])}</h2></div><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
+  return <div className="modal-backdrop"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="member-role-title"><header className="modal-head"><div><span className="eyebrow">MEMBRESÍA ACTIVA</span><h2 id="member-role-title">Roles de {getValue(row, ['usuario', 'nombre'])}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     <div className="permission-list">{roles.map((role) => <div className="permission-row" key={role.id}><span><strong>{role.name}</strong><small>{role.codigo_sistema ? 'Rol de sistema' : 'Rol personalizado'}</small></span>{canManage && <button className="action-link danger-link" aria-label={`Retirar rol ${role.name} de ${nombreMiembro}`} disabled={busy} onClick={() => remove(role)}>Retirar</button>}</div>)}{roles.length === 0 && <p className="muted">Este usuario no tiene roles asignados.</p>}</div>
     {canManage && <form className="role-assign-form" onSubmit={assign}><Field label="Agregar un rol"><select value={roleId} onChange={(event) => setRoleId(event.target.value)} required><option value="">Selecciona un rol</option>{available.filter((item) => !roles.some((role) => Number(role.id) === Number(item.id))).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field><button className="primary-button" disabled={busy || !roleId}>Asignar rol</button></form>}
