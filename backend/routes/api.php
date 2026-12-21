@@ -316,6 +316,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 
     Route::get('/compras/embarques', [SeguimientoImportacionController::class, 'index']);
     Route::post('/compras/embarques', [SeguimientoImportacionController::class, 'store']);
+    Route::get('/compras/embarques/exportar', [SeguimientoImportacionController::class, 'exportar']);
     Route::get('/compras/embarques/{embarque}', [SeguimientoImportacionController::class, 'show'])->whereNumber('embarque');
     Route::post('/compras/embarques/{embarque}/eventos', [SeguimientoImportacionController::class, 'registrarEvento'])->whereNumber('embarque');
     Route::post('/compras/embarques/{embarque}/recepciones', [SeguimientoImportacionController::class, 'asociarRecepciones'])->whereNumber('embarque');

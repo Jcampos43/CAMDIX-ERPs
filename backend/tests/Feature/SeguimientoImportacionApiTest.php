@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Empresa;
 use App\Models\EmpresaUsuario;
+use App\Models\SeguimientoImportacion;
 use App\Models\User;
 use App\Services\CompraService;
 use App\Services\ProvisionarAdministradorInicialService;
@@ -13,6 +14,9 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class SeguimientoImportacionApiTest extends TestCase
@@ -168,6 +172,68 @@ class SeguimientoImportacionApiTest extends TestCase
                 'ordenes_compra_ids' => [1],
             ])
             ->assertForbidden();
+
+        $this->solicitudConToken($token->plainTextToken)
+            ->get('/api/compras/embarques/exportar')
+            ->assertForbidden();
+    }
+
+    public function test_exporta_todos_los_resultados_filtrados_sin_exponer_otra_empresa(): void
+    {
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('seguimiento-export-a');
+        [$empresaB, $usuarioB, $tokenB] = $this->prepararAdministrador('seguimiento-export-b');
+        [$ordenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'EXPORT-A');
+        [$ordenB] = $this->crearOrdenAprobada($empresaB, $usuarioB, 'EXPORT-B');
+        $primero = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-EXPORT-A-001');
+        $segundo = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-EXPORT-A-002');
+        $fueraDeFiltro = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-EXPORT-A-003');
+        $ajeno = $this->crearSeguimiento($tokenB, [$ordenB->getKey()], 'BL-EXPORT-B-001');
+        SeguimientoImportacion::query()->whereKey($fueraDeFiltro)->update(['estado_actual' => 'en_transito']);
+
+        $this->solicitudConToken($tokenA)
+            ->getJson('/api/compras/embarques?buscar=BL-EXPORT-A&estado=planificado&por_pagina=1')
+            ->assertOk()
+            ->assertJsonPath('seguimientos_importacion.total', 2);
+
+        $csv = $this->solicitudConToken($tokenA)
+            ->get('/api/compras/embarques/exportar?buscar=BL-EXPORT-A&estado=planificado')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+
+        $this->assertStringContainsString('BL-EXPORT-A-001', $csv);
+        $this->assertStringContainsString('BL-EXPORT-A-002', $csv);
+        $this->assertStringNotContainsString('BL-EXPORT-A-003', $csv);
+        $this->assertStringNotContainsString('BL-EXPORT-B-001', $csv);
+        $this->assertNotSame($primero, $segundo);
+        $this->assertGreaterThan(0, $ajeno);
+    }
+
+    public function test_exportacion_neutraliza_formulas_y_exige_ambos_permisos(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('seguimiento-export-formula');
+        [$orden] = $this->crearOrdenAprobada($empresa, $usuario, 'EXPORT-FORMULA');
+        $id = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-EXPORT-FORMULA');
+        SeguimientoImportacion::query()->whereKey($id)->update([
+            'transportista' => '=HYPERLINK("https://example.test","x")',
+        ]);
+
+        $csv = $this->solicitudConToken($token)
+            ->get('/api/compras/embarques/exportar')
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+
+        $sinPermisoReporte = $this->tokenConPermisos($empresa, 'solo-importaciones-export', ['compras.importaciones.ver']);
+        $this->solicitudConToken($sinPermisoReporte)
+            ->get('/api/compras/embarques/exportar')
+            ->assertForbidden();
+
+        $sinPermisoImportaciones = $this->tokenConPermisos($empresa, 'solo-reportes-export', ['reportes.exportar']);
+        $this->solicitudConToken($sinPermisoImportaciones)
+            ->get('/api/compras/embarques/exportar')
+            ->assertForbidden();
     }
 
     public function test_rechaza_solicitudes_sin_autenticacion(): void
@@ -257,6 +323,33 @@ class SeguimientoImportacionApiTest extends TestCase
         $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
 
         return [$empresa, $usuario, $token->plainTextToken];
+    }
+
+    private function tokenConPermisos(Empresa $empresa, string $nombreRol, array $nombresPermisos): string
+    {
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'consulta', 'activo' => true]);
+        $token = $usuario->createToken($nombreRol);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
+
+        $registrar = app(PermissionRegistrar::class);
+        $anterior = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($empresa->getKey());
+        try {
+            $rol = Role::query()->firstOrCreate([
+                'empresa_id' => $empresa->getKey(),
+                'name' => $nombreRol,
+                'guard_name' => 'web',
+            ]);
+            $permisos = collect($nombresPermisos)
+                ->map(fn (string $nombre): Permission => Permission::findOrCreate($nombre, 'web'));
+            $rol->syncPermissions($permisos);
+            $usuario->assignRole($rol);
+        } finally {
+            $registrar->setPermissionsTeamId($anterior);
+        }
+
+        return $token->plainTextToken;
     }
 
     private function crearOrdenAprobada(Empresa $empresa, User $usuario, string $prefijo): array

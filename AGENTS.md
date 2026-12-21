@@ -1143,3 +1143,9 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Tratar el estado como una proyeccion de eventos append-only. No editar ni borrar expediente/eventos para reescribir historial; conservar idempotencia y transacciones.
 - El seguimiento no es una declaracion aduanera ni calcula costos capitalizados, inventario, cuentas por pagar, impuestos o asientos. No incorporar esos efectos sin sus reglas profesionales correspondientes.
 - Integrar la vista en la navegacion de Compras, aplicar el estandar de modales compartidos y probar el contexto sin enviar `empresa_id`.
+
+## Exportaciones operativas
+
+- Los CSV empresariales deben reutilizar filtros validados y ámbito `empresa_actual`; el cliente nunca decide `empresa_id`.
+- Proteger exportaciones con permisos de lectura del módulo y `reportes.exportar`; neutralizar todo texto proveniente de usuarios con `App\Support\CsvSeguro`.
+- Exportar el conjunto filtrado completo en bloques, no solo la página visible. La UI debe conservar búsqueda/estado activos y respetar permisos y módulos del plan.

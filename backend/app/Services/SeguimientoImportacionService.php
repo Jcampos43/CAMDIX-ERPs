@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -124,6 +125,25 @@ class SeguimientoImportacionService
 
     public function listar(Empresa $empresa, array $filtros): LengthAwarePaginator
     {
+        return $this->consultaListado($empresa, $filtros)
+            ->paginate($filtros['por_pagina'] ?? 20)
+            ->through(fn (SeguimientoImportacion $seguimiento): array => $this->representar($seguimiento, false));
+    }
+
+    /**
+     * Devuelve todas las filas filtradas en bloques para exportar sin cargar el resultado completo.
+     * El recorrido por ID evita que nuevas altas cambien las páginas durante la descarga.
+     */
+    public function exportar(Empresa $empresa, array $filtros): LazyCollection
+    {
+        return $this->consultaListado($empresa, $filtros)
+            ->reorder('id', 'desc')
+            ->lazyByIdDesc(250, 'id')
+            ->map(fn (SeguimientoImportacion $seguimiento): array => $this->representar($seguimiento, false));
+    }
+
+    private function consultaListado(Empresa $empresa, array $filtros): Builder
+    {
         $consulta = SeguimientoImportacion::query()
             ->where('empresa_id', $empresa->getKey())
             ->with([
@@ -146,8 +166,7 @@ class SeguimientoImportacionService
             });
         }
 
-        return $consulta->paginate($filtros['por_pagina'] ?? 20)
-            ->through(fn (SeguimientoImportacion $seguimiento): array => $this->representar($seguimiento, false));
+        return $consulta;
     }
 
     public function buscar(Empresa $empresa, int $id): SeguimientoImportacion

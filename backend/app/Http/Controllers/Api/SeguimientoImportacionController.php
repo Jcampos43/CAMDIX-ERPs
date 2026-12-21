@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\SeguimientoImportacion;
 use App\Services\SeguimientoImportacionService;
+use App\Support\CsvSeguro;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SeguimientoImportacionController extends Controller
 {
@@ -27,6 +29,48 @@ class SeguimientoImportacionController extends Controller
         return response()->json([
             'seguimientos_importacion' => $this->seguimientos->listar($this->empresaDelContexto($request), $filtros),
         ]);
+    }
+
+    public function exportar(Request $request): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('compras.importaciones.ver');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'estado' => ['sometimes', Rule::in(SeguimientoImportacion::estados())],
+        ]);
+        $filas = $this->seguimientos->exportar($this->empresaDelContexto($request), $filtros);
+        $nombre = 'seguimientos_importacion_'.now()->format('Ymd_His').'.csv';
+
+        return response()->streamDownload(static function () use ($filas): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'referencia_transporte', 'proveedor', 'ordenes_compra', 'transportista',
+                'fecha_estimada_arribo', 'estado', 'cantidad_recepciones', 'cantidad_eventos',
+            ]);
+
+            foreach ($filas as $fila) {
+                $ordenes = implode(', ', array_column($fila['ordenes'], 'numero'));
+                fputcsv($salida, [
+                    CsvSeguro::texto($fila['referencia_transporte']),
+                    CsvSeguro::texto($fila['proveedor']['razon_social']),
+                    CsvSeguro::texto($ordenes),
+                    CsvSeguro::texto($fila['transportista'] ?? ''),
+                    CsvSeguro::texto($fila['fecha_estimada_arribo'] ?? ''),
+                    CsvSeguro::texto($fila['estado_actual']),
+                    $fila['cantidad_recepciones'],
+                    $fila['cantidad_eventos'],
+                ]);
+            }
+
+            fclose($salida);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function store(Request $request): JsonResponse

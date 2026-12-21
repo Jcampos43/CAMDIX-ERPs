@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import './importaciones.css';
 
@@ -29,6 +29,8 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [orderSearch, setOrderSearch] = useState('');
@@ -59,6 +61,7 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   const receiptIdempotency = useRef(null);
   const puedeVer = permissions.includes('compras.importaciones.ver');
   const puedeGestionar = !readOnly && permissions.includes('compras.importaciones.gestionar');
+  const puedeExportar = puedeVer && permissions.includes('reportes.exportar');
 
   const load = useCallback(async () => {
     const request = ++listRequest.current;
@@ -82,6 +85,31 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
       if (request === listRequest.current) setLoading(false);
     }
   }, [page, query, status, token]);
+
+  const exportar = async () => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('buscar', query.trim());
+    if (status) params.set('estado', status);
+    setExporting(true);
+    setExportError('');
+    try {
+      const consulta = params.toString();
+      const sufijo = consulta ? `?${consulta}` : '';
+      const blob = await apiBlob(`/compras/embarques/exportar${sufijo}`, { token });
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = 'seguimientos_importacion.csv';
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (requestError) {
+      setExportError(requestError.message);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     // load() starts asynchronous API work; its state updates follow the response.
@@ -308,6 +336,8 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   return <section className="import-page">
     <header className="page-heading"><div><span className="eyebrow">COMPRAS · LOGÍSTICA</span><h1>Seguimiento de importaciones</h1><p>Control operativo de embarques enlazados a órdenes y recepciones. Sin efectos contables o de inventario.</p></div>{puedeGestionar && <button type="button" className="primary-button" onClick={startCreate}>Nuevo seguimiento</button>}</header>
     <div className="import-toolbar"><label className="search-box"><span className="sr-only">Buscar seguimiento</span><span aria-hidden="true">⌕</span><input value={query} onChange={(input) => { setQuery(input.target.value); setPage(1); }} placeholder="Buscar referencia o proveedor" /></label><label className="quote-filter"><span>Estado</span><select aria-label="Filtrar seguimientos por estado" value={status} onChange={(input) => { setStatus(input.target.value); setPage(1); }}><option value="">Todos</option>{ESTADOS.map((value) => <option key={value} value={value}>{value.replace('_', ' ')}</option>)}</select></label><button type="button" className="secondary-button" onClick={load} disabled={loading}>{loading ? 'Actualizando…' : 'Actualizar'}</button></div>
+    {puedeExportar && <div className="import-export-action"><button type="button" className="secondary-button" onClick={exportar} disabled={exporting}>{exporting ? 'Preparando CSV…' : 'Exportar CSV'}</button></div>}
+    {exportError && <ApiError error={exportError} />}
     {error && <ApiError error={error} onRetry={load} />}
     {loading && rows.length === 0 ? <div className="table-loading" role="status">Cargando seguimientos…</div> : rows.length === 0 ? <div className="empty-state"><strong>No hay seguimientos para mostrar</strong><p>Registra un embarque desde una orden de compra aprobada o parcialmente recibida.</p></div> : <div className="table-scroll import-table-wrap"><table><caption className="sr-only">Seguimientos de importación de la empresa activa</caption><thead><tr><th>Referencia</th><th>Proveedor</th><th>Órdenes</th><th>Transportista</th><th>Arribo estimado</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.referencia_transporte}</strong></td><td>{row.proveedor?.razon_social ?? '—'}</td><td>{(row.ordenes ?? []).map((order) => order.numero).join(', ') || '—'}</td><td>{row.transportista || '—'}</td><td>{dateText(row.fecha_estimada_arribo)}</td><td><span className="badge badge-neutral">{row.estado_actual}</span></td><td><button type="button" className="action-link" onClick={() => openDetail(row)}>Ver detalle</button></td></tr>)}</tbody></table></div>}
     {pageInfo?.last_page > 1 && <div className="table-pagination quote-pagination" role="group" aria-label="Paginación de seguimientos"><button type="button" className="secondary-button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={loading || pageInfo.current_page <= 1}>Anterior</button><span aria-live="polite">Página {pageInfo.current_page} de {pageInfo.last_page} · {pageInfo.total} seguimientos</span><button type="button" className="secondary-button" onClick={() => setPage((current) => Math.min(pageInfo.last_page, current + 1))} disabled={loading || pageInfo.current_page >= pageInfo.last_page}>Siguiente</button></div>}

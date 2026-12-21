@@ -3261,3 +3261,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Pendientes: aplicar/inspeccionar DDL solo en un esquema MariaDB sintético previamente autorizado y medir concurrencia con conexiones independientes; construir exportación operativa si el plan la prioriza; trámites aduaneros y capitalización continúan sujetos a reglas legales/contables. Emisión fiscal permanece deshabilitada.
 - Avance estimado sin cambio: ERP **79%**, MVP navegable **98%**; la cobertura técnica no implica aceptación manual ni preparación para producción.
 - Próximo bloque: revisar tareas pendientes actuales del plan y avanzar una consulta/exportación operativa o una integración aislada que no requiera capitalización, sin tocar bases sensibles.
+
+## Exportación operativa de importaciones — 2026-12-21
+
+- Se añadió `GET /api/compras/embarques/exportar`, que reutiliza filtros de búsqueda/estado, exporta todo el resultado por bloques y requiere `compras.importaciones.ver` junto con `reportes.exportar`.
+- Cada celda de texto se neutraliza con `CsvSeguro`; la consulta parte exclusivamente de la empresa validada por middleware y no permite cambiar el ámbito desde parámetros.
+- React ofrece descarga con los filtros visibles. El E2E verifica descarga, filtros y permisos; la exportación sigue disponible como operación de lectura en modo solo lectura del plan.
+- Verificación: Feature de importaciones 10/10 (71 aserciones); suite backend 511/511 (6.285 aserciones) con PHP 8.3.37; E2E dirigido 1/1; frontend unitario 26/26; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se modificaron bases MariaDB. Los dos DDL aditivos del seguimiento continúan pendientes de comprobación en un esquema MariaDB aislado y autorizado.
+- El avance estimado se mantiene en ERP 79% y MVP navegable 98%; no cambia la aceptación manual ni los bloqueos contables/fiscales.
+- Próximo paso: escoger del plan una mejora independiente con respaldo de pruebas y que no requiera habilitar operaciones contables definitivas.

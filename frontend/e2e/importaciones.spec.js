@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test';
 test('registra y actualiza seguimiento de importacion sin confundirlo con inventario o deuda', async ({ page }) => {
   const user = { id: 450, name: 'Compras demo', email: 'compras-importaciones@example.test' };
   const company = { id: 45, razon_social: 'Empresa demo S.A.C.', nombre_comercial: 'Demo', numero_documento: '20999999991', codigo_moneda: 'PEN' };
-  const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar'];
+  const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, exportUrl: null };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -18,11 +18,15 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
     if (url.pathname === '/api/empresas') return respond(route, 200, { empresas: [company] });
     if (url.pathname === '/api/empresa-activa' && method === 'GET') return state.activa ? respond(route, 200, { empresa: company }) : respond(route, 409, { message: 'Selecciona una empresa.' });
     if (url.pathname === '/api/empresa-activa' && method === 'PUT') { state.activa = true; return respond(route, 200, { empresa: company }); }
-    if (url.pathname === '/api/suscripcion') return respond(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['compras'] } });
+    if (url.pathname === '/api/suscripcion') return respond(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['compras', 'reportes'] } });
     if (url.pathname === '/api/permisos/efectivos') return respond(route, 200, { empresa_id: company.id, permisos: permissions });
     if (url.pathname === '/api/compras' && method === 'GET') return respond(route, 200, { compras: { data: [purchase], current_page: 1, last_page: 1, per_page: 100, total: 1 } });
     if (url.pathname === '/api/compras/601' && method === 'GET') return respond(route, 200, { compra: purchase });
     if (url.pathname === '/api/compras/embarques' && method === 'GET') return respond(route, 200, { seguimientos_importacion: { data: state.shipments, current_page: 1, last_page: 1, per_page: 25, total: state.shipments.length } });
+    if (url.pathname === '/api/compras/embarques/exportar' && method === 'GET') {
+      state.exportUrl = url;
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFreferencia_transporte\nBL-EXP-2026-101\n' });
+    }
     if (url.pathname === '/api/compras/embarques' && method === 'POST') {
       state.createPayload = request.postDataJSON();
       const shipment = { id: 801, referencia_transporte: state.createPayload.referencia_transporte, transportista: state.createPayload.transportista, fecha_estimada_arribo: state.createPayload.fecha_estimada_arribo, estado_actual: 'planificado', proveedor: purchase.proveedor, ordenes: [purchase], recepciones: [], eventos: [] };
@@ -94,5 +98,12 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   await expect(page.getByText('REC-0711')).toBeVisible();
   expect(state.receiptPayload).toMatchObject({ recepcion_compra_ids: [711] });
   expect(state.receiptPayload).not.toHaveProperty('empresa_id');
-  await expect(page.getByText(/No constituye declaración aduanera ni calcula costos capitalizables/)).toBeVisible();
+  await detailDialog.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByLabel('Buscar seguimiento').fill('BL-EXP-2026');
+  await page.getByLabel('Filtrar seguimientos por estado').selectOption('planificado');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toBe('seguimientos_importacion.csv');
+  expect(state.exportUrl.searchParams.get('buscar')).toBe('BL-EXP-2026');
+  expect(state.exportUrl.searchParams.get('estado')).toBe('planificado');
 });

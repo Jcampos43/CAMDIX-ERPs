@@ -2251,3 +2251,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificación: Feature importaciones **8/8 (50 aserciones)**; suite backend **509/509 (6.260 aserciones)** con PHP 8.3.37; frontend **26/26**; Playwright completo **204 aprobadas / 12 optativas omitidas**; ESLint, Vite build, Pint, rutas y diff check aprobados.
 - Avance conservador continúa **ERP 79% / MVP navegable 98%**. No se considera cerrado contablemente, fiscalmente ni para producción.
 - Siguiente: verificar las migraciones en un esquema MariaDB aislado que sea autorizado y sin datos sensibles antes de una prueba real con conexiones independientes; después continuar reportes/logística y otros pendientes que no requieran decisión profesional. No tocar `camdix_erp` ni reutilizar/restaurar dumps sensibles.
+
+## Exportación del seguimiento de importaciones — 2026-12-21
+
+- [x] Agregar `GET /api/compras/embarques/exportar`, protegido por lectura de importaciones y `reportes.exportar`, con filtros `buscar` y `estado` y ámbito exclusivo de `empresa_actual`.
+- [x] Transmitir el conjunto filtrado en bloques por ID, incluyendo órdenes/transportista/ETA/estado y conteos, y aplicar `CsvSeguro` a cada campo de texto.
+- [x] Agregar descarga CSV en la pantalla React, visible según permisos, y E2E de descarga y persistencia de filtros.
+- [x] Cubrir paginación completa, estado/búsqueda, aislamiento, fórmula CSV y permisos.
+- Sin cambios de esquema. Las migraciones aditivas de seguimiento siguen pendientes de revisión en MariaDB aislada; no se tocó `camdix_erp`.
+- Siguiente: elegir otro pendiente ejecutable a partir del plan. No ampliar cálculos aduaneros ni reconocimiento de costos sin revisión contable/legal.

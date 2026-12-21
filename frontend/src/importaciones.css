@@ -207,6 +207,12 @@
   color: #802d24;
 }
 
+.import-export-action {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.4rem 0 0.75rem;
+}
+
 @media (max-width: 900px) {
   .import-shipment-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
