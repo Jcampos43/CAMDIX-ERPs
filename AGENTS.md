@@ -1168,3 +1168,10 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - La vista enlazada admite reparto por cantidad solo si todas las lineas comparten unidad verificable. No inferir valor, peso, volumen ni costo desde campos que la recepcion no contiene; rechazar devoluciones hasta tener una base neta definida.
 - Es una simulacion sin persistencia: no modifica recepciones, asociaciones, inventario, facturas, cuentas por pagar, costo de producto, WIP ni asientos.
 - Mantener los permisos de lectura de compras, facturas y seguimiento de importaciones, y prohibir empresa_id y lineas manuales en la solicitud enlazada. Los costos capitalizados y la contabilizacion definitiva siguen bloqueados por aprobacion profesional.
+
+## Selectores remotos multiempresa
+
+- Para catálogos que pueden superar una página, reutilizar `SelectorRemoto` con búsqueda y paginación del servidor; no cargar listas arbitrarias limitadas a una sola página.
+- Incluir el identificador del contexto validado en `contextKey` cuando cambie la empresa modifica el conjunto de opciones. El selector debe ocultar resultados anteriores mientras carga el nuevo contexto; remóntalo con una `key` basada en empresa si también debe borrar selección local.
+- Mantener el ámbito de empresa en la API autenticada y no agregar `empresa_id` a los parámetros del selector. Etiquetar claramente la opción vacía y deshabilitar opciones que no cumplan requisitos verificables.
+- Cubrir búsqueda, paginación, selección, cambio de empresa y ausencia de `empresa_id` en solicitudes con Playwright.

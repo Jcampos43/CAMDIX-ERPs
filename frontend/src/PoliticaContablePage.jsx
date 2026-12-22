@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { apiRequest, collectionFrom } from './api.js';
+import SelectorRemoto from './SelectorRemoto.jsx';
 import './politica-contable.css';
 
 const BASES = [
@@ -58,10 +59,8 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const [importResult, setImportResult] = useState(null);
   const [importResultCompanyId, setImportResultCompanyId] = useState(null);
   const [importError, setImportError] = useState('');
-  const [importShipments, setImportShipments] = useState([]);
   const [importShipmentsCompanyId, setImportShipmentsCompanyId] = useState(null);
   const [selectedImportShipment, setSelectedImportShipment] = useState('');
-  const [importShipmentsError, setImportShipmentsError] = useState('');
   const [orders, setOrders] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState('');
   const [production, setProduction] = useState(initialProduction);
@@ -72,7 +71,6 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const canManage = !readOnly && permissions?.includes('configuracion.gestionar');
   const canPreviewImport = !readOnly && permissions?.includes('compras.ver') && permissions?.includes('compras.facturas.ver');
   const canPreviewImportFromShipment = canPreviewImport && permissions?.includes('compras.importaciones.ver');
-  const importShipmentsForCompany = importShipmentsCompanyId === company.id ? importShipments : [];
   const selectedImportShipmentForCompany = importShipmentsCompanyId === company.id ? selectedImportShipment : '';
   const importResultForCompany = importResultCompanyId === company.id ? importResult : null;
   const canPreviewProduction = !readOnly && permissions?.includes('fabricacion.ordenes.ver') && permissions?.includes('fabricacion.ordenes.costos.ver');
@@ -109,30 +107,6 @@ export default function PoliticaContablePage({ token, company, permissions, read
       });
     return () => controller.abort();
   }, [token, company.id, canPreviewProduction]);
-
-  useEffect(() => {
-    if (!canPreviewImportFromShipment) {
-      return undefined;
-    }
-    const controller = new AbortController();
-    apiRequest('/compras/embarques?por_pagina=100', { token, signal: controller.signal })
-      .then((payload) => {
-        if (controller.signal.aborted) return;
-        setImportShipments(collectionFrom(payload, 'seguimientos_importacion'));
-        setSelectedImportShipment('');
-        setImportShipmentsError('');
-        setImportShipmentsCompanyId(company.id);
-      })
-      .catch((requestError) => {
-        if (!controller.signal.aborted) {
-          setImportShipments([]);
-          setSelectedImportShipment('');
-          setImportShipmentsError(requestError.message);
-          setImportShipmentsCompanyId(company.id);
-        }
-      });
-    return () => controller.abort();
-  }, [token, company.id, canPreviewImportFromShipment]);
 
   async function guardarPolitica(event) {
     event.preventDefault();
@@ -240,13 +214,25 @@ export default function PoliticaContablePage({ token, company, permissions, read
         <header><div><span className="eyebrow">SIMULACIÓN · SIN REGISTRO</span><h2 id="import-preview-title">Previsualizar costos de importación</h2></div><span className="policy-chip">Moneda base: {company.codigo_moneda}</span></header>
         <p className="accounting-policy-note">Ingresa bases de asignación de las líneas y cargos reales del expediente. Esta pantalla no guarda compras ni actualiza existencias.</p>
         <form className="accounting-preview-form" onSubmit={previsualizarImportacion}>
-          {canPreviewImportFromShipment && <label><span>Fuente verificable de recepción (opcional)</span><select aria-label="Fuente de recepción para la vista previa de importación" value={selectedImportShipmentForCompany} onChange={(event) => {
-            const value = event.target.value;
+          {canPreviewImportFromShipment && <label><span>Fuente verificable de recepción (opcional)</span><SelectorRemoto
+            key={company.id}
+            id="fuente-recepcion-importacion"
+            token={token}
+            endpoint="/compras/embarques"
+            collectionKey="seguimientos_importacion"
+            optionLabel="referencia_transporte"
+            label="Fuente de recepción para la vista previa de importación"
+            emptyLabel="Simulación manual sin fuente vinculada"
+            value={selectedImportShipmentForCompany}
+            contextKey={company.id}
+            optionDisabled={(embarque) => !embarque.cantidad_recepciones}
+            optional
+            onChange={(value) => {
             setSelectedImportShipment(value);
+            setImportShipmentsCompanyId(company.id);
             setImportResult(null);
             if (value) setCostos((actuales) => actuales.map((costo) => ({ ...costo, base_distribucion: 'cantidad' })));
-          }}><option value="">Simulación manual sin fuente vinculada</option>{importShipmentsForCompany.map((shipment) => <option key={shipment.id} value={shipment.id} disabled={!shipment.cantidad_recepciones}>{shipment.referencia_transporte} · {shipment.proveedor?.razon_social ?? 'Proveedor'} · {shipment.cantidad_recepciones} recepciones</option>)}</select></label>}
-          {importShipmentsError && canPreviewImportFromShipment && <div className="form-error" role="alert">{importShipmentsError}<button className="text-button" type="button" onClick={() => setImportShipmentsError('')}>Cerrar</button></div>}
+          }} /></label>}
           {selectedImportShipmentForCompany && <p className="accounting-policy-note">Las líneas y cantidades provienen de recepciones vinculadas a este embarque. Solo se distribuye por cantidad cuando todas las líneas usan la misma unidad; peso, volumen y valor requieren datos de origen verificados. Esta vista sigue siendo preliminar.</p>}
           {!selectedImportShipmentForCompany && <fieldset className="accounting-repeatable-fieldset"><legend>Líneas de destino</legend>
             {lineas.map((linea, index) => <div className="accounting-line-row" key={`linea-${index}`}>

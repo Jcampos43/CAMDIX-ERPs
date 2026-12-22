@@ -2335,3 +2335,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - No hubo migraciones ni cambios en MariaDB. La vista previa no persiste valores ni actualiza inventario, facturas, CxP o contabilidad.
 - Esta entrada actualiza la nota previa que indicaba que el preview no estaba enlazado. El enlace es operativo y preliminar; no completa la capitalizacion de importaciones ni habilita asientos. Mantener ERP 79% / MVP navegable 98%.
 - Proximo pendiente: validar una fuente de valor/peso/volumen y el expediente de gastos de importacion antes de extender drivers; si no hay datos fuente, continuar con otro bloque independiente del plan.
+
+## Selector remoto de embarques - 2026-12-21
+
+- [x] Sustituir el desplegable que solo cargaba 100 embarques por `SelectorRemoto`, con búsqueda y paginación del API.
+- [x] Vincular su vigencia al contexto de empresa: ocultar opciones de la búsqueda/página/contexto anterior durante la carga y reiniciar estado al cambiar de empresa.
+- [x] Conservar la fuente opcional, permitir solo expedientes con recepciones y nombrar explícitamente la alternativa de simulación manual.
+- Verificación: Playwright dirigido 3/3 (preview, cambio de empresa, página 2/búsqueda); pruebas frontend 26/26; ESLint y Vite build aprobados. Sin cambios backend o migraciones.
+- El alcance sigue siendo una vista preliminar de distribución por cantidad; no implica capitalización ni contabilización. ERP 79% / MVP navegable 98%, sin cambio.
+- Próximo: continuar un bloque independiente del plan con datos fuente comprobables; los drivers de valor, peso y volumen esperan campos reales y revisión profesional.

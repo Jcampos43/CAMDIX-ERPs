@@ -3352,3 +3352,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion: 13 pruebas Feature (104 aserciones); suite backend 524 pruebas (6.510 aserciones); frontend 26/26; Playwright 211 aprobadas / 12 integraciones MariaDB optativas omitidas, mas E2E dirigida de cambio de empresa (2/2); ESLint, build, Pint y Git check aprobados.
 - Sin migraciones ni cambios MariaDB. El preview no guarda costos, no capitaliza inventario ni crea facturas, obligaciones o asientos. La contabilizacion definitiva y emision fiscal siguen bloqueadas.
 - ERP 79% / MVP navegable 98%, sin incremento por una simulacion preliminar. Siguiente tarea: seguir con una brecha independiente verificable; no inventar drivers de importacion sin datos de origen.
+
+## Selector remoto de embarques - 2026-12-21
+
+- Se reemplazó la lista limitada a 100 embarques por búsqueda y paginación remotas reutilizando `SelectorRemoto`.
+- El selector ahora incluye la empresa en su criterio de vigencia, oculta resultados de la consulta anterior durante cargas y se reinicia al cambiar de empresa. La alternativa sin fuente se muestra como simulación manual.
+- E2E dirigida: 3/3; frontend unitario: 26/26; ESLint y Vite build: aprobados.
+- Sin migraciones ni cambios MariaDB. ERP 79% / MVP navegable 98% permanece igual.
+- Siguiente tarea: seguir con una brecha técnica independiente y verificable; no inferir bases de distribución de importaciones ausentes del esquema.

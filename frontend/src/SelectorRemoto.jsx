@@ -38,6 +38,7 @@ export default function SelectorRemoto({
   optionLabel,
   optionValue = 'id',
   label,
+  emptyLabel,
   value,
   onChange,
   initialLabel = '',
@@ -47,6 +48,8 @@ export default function SelectorRemoto({
   attributes = {},
   filtrarProductosComerciales = false,
   porPagina = 25,
+  contextKey = '',
+  optionDisabled = () => false,
 }) {
   const [buscar, setBuscar] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -59,7 +62,7 @@ export default function SelectorRemoto({
   const [criterioCargado, setCriterioCargado] = useState('');
   const [reintento, setReintento] = useState(0);
   const solicitudActual = useRef(0);
-  const criterio = `${endpoint}|${token}|${buscar}|${pagina}|${reintento}`;
+  const criterio = `${endpoint}|${contextKey}|${token}|${buscar}|${pagina}|${reintento}`;
 
   useEffect(() => {
     const solicitud = ++solicitudActual.current;
@@ -94,15 +97,16 @@ export default function SelectorRemoto({
       vigente = false;
       window.clearTimeout(timeout);
     };
-  }, [buscar, collectionKey, criterio, endpoint, pagina, porPagina, reintento, token]);
+  }, [buscar, collectionKey, contextKey, criterio, endpoint, pagina, porPagina, reintento, token]);
 
-  const visibles = filtrarProductosComerciales
+  const datosVigentes = criterioCargado === criterio;
+  const visibles = !datosVigentes ? [] : filtrarProductosComerciales
     ? opciones.filter((row) => (row.tipo === 'producto' && Boolean(row.controla_existencias))
       || (row.tipo === 'servicio' && !row.controla_existencias))
     : opciones;
   const valorSeleccionado = value === null || value === undefined ? '' : String(value);
-  const cargandoActual = cargando || criterioCargado !== criterio;
-  const errorActual = error && criterioCargado === criterio;
+  const cargandoActual = cargando || !datosVigentes;
+  const errorActual = error && datosVigentes;
   const opcionActual = visibles.find((row) => String(row[optionValue]) === valorSeleccionado);
   const guardada = seleccion?.value === valorSeleccionado
     ? seleccion
@@ -151,11 +155,11 @@ export default function SelectorRemoto({
       disabled={disabled || cargandoActual || errorActual}
       aria-busy={cargandoActual}
     >
-      <option value="">{optional ? 'Sin asignar' : 'Selecciona una opción'}</option>
+      <option value="">{emptyLabel ?? (optional ? 'Sin asignar' : 'Selecciona una opción')}</option>
       {opcionesSelect.map((row) => {
         const opcionValue = String(row[optionValue]);
         const texto = row.__etiqueta_guardada ?? etiquetaOpcion(row, optionLabel);
-        return <option key={opcionValue} value={opcionValue}>{texto}</option>;
+        return <option key={opcionValue} value={opcionValue} disabled={optionDisabled(row)}>{texto}</option>;
       })}
     </select>
     <div className="selector-remoto-pie">

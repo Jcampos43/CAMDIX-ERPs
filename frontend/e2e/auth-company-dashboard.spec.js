@@ -87,7 +87,7 @@ const cotizacionImprimible = {
   cuotas: [],
 };
 
-async function interceptarApi(page, permisos, { politicaContableE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
+async function interceptarApi(page, permisos, { politicaContableE2E = false, importacionesSelectorPaginasE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
   const solicitudes = [];
   const selecciones = [];
   let intentosPermisos = 0;
@@ -302,6 +302,21 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, fal
     }
 
     if (politicaContableE2E && path === '/api/compras/embarques' && metodo === 'GET') {
+      if (importacionesSelectorPaginasE2E) {
+        const pagina = Number(url.searchParams.get('page') || 1);
+        const buscar = url.searchParams.get('buscar') || '';
+        const embarques = buscar
+          ? [{ id: 126, referencia_transporte: 'BL-IMPORTACION-26', proveedor: { razon_social: 'Proveedor demo' }, cantidad_recepciones: 1 }]
+          : pagina === 1
+            ? Array.from({ length: 25 }, (_, indice) => ({ id: 100 + indice, referencia_transporte: `BL-IMPORTACION-${String(indice + 1).padStart(2, '0')}`, proveedor: { razon_social: 'Proveedor demo' }, cantidad_recepciones: 1 }))
+            : [{ id: 126, referencia_transporte: 'BL-IMPORTACION-26', proveedor: { razon_social: 'Proveedor demo' }, cantidad_recepciones: 1 }];
+        return responder(200, { seguimientos_importacion: {
+          data: embarques,
+          current_page: buscar ? 1 : pagina,
+          last_page: buscar ? 1 : 2,
+          total: buscar ? 1 : 26,
+        } });
+      }
       const embarque = Number(empresaActiva?.id) === Number(segundaEmpresa.id)
         ? { id: 72, referencia_transporte: 'BL-EMPRESA-B', proveedor: { razon_social: 'Proveedor B' }, cantidad_recepciones: 1 }
         : { id: 71, referencia_transporte: 'BL-IMPORTACION-E2E', proveedor: { razon_social: 'Proveedor demo' }, cantidad_recepciones: 1 };
@@ -7753,7 +7768,7 @@ test('previsualiza costos usando recepciones vinculadas sin enviar empresas ni l
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, 'Política contable');
 
-  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación');
+  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación', { exact: true });
   await expect(fuente).toBeVisible();
   await expect(fuente).toContainText('BL-IMPORTACION-E2E');
   await fuente.selectOption('71');
@@ -7783,7 +7798,7 @@ test('al cambiar empresa se descarta el embarque de importación seleccionado y 
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, 'Política contable');
 
-  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación');
+  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación', { exact: true });
   await expect(fuente).toContainText('BL-IMPORTACION-E2E');
   await fuente.selectOption('71');
   await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
@@ -7794,6 +7809,29 @@ test('al cambiar empresa se descarta el embarque de importación seleccionado y 
   await expect(fuente).toContainText('BL-EMPRESA-B');
   await expect(fuente).not.toContainText('BL-IMPORTACION-E2E');
   expect([...new Set(api.solicitudes.filter(({ path }) => path === '/api/compras/embarques').map(({ empresa_id_efectiva }) => empresa_id_efectiva))]).toEqual([empresa.id, segundaEmpresa.id]);
+});
+
+test('busca y pagina embarques con el selector remoto sin enviar empresa_id', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'configuracion.ver', 'compras.ver', 'compras.facturas.ver', 'compras.importaciones.ver',
+  ], { politicaContableE2E: true, importacionesSelectorPaginasE2E: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación', { exact: true });
+  const busqueda = page.getByLabel('Buscar fuente de recepción para la vista previa de importación', { exact: true });
+  await expect(page.getByText('26 resultados · página 1 de 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Página siguiente de fuente de recepción para la vista previa de importación' }).click();
+  await expect(fuente).toContainText('BL-IMPORTACION-26');
+  await fuente.selectOption('126');
+
+  await busqueda.fill('BL-IMPORTACION-26');
+  await expect(page.getByText('1 resultados · página 1 de 1')).toBeVisible();
+  await expect(fuente).toHaveValue('126');
+  const consultas = api.solicitudes.filter(({ path }) => path === '/api/compras/embarques');
+  expect(consultas.some(({ query }) => new URLSearchParams(query).get('page') === '2')).toBe(true);
+  expect(consultas.some(({ query }) => new URLSearchParams(query).get('buscar') === 'BL-IMPORTACION-26')).toBe(true);
+  expect(consultas.every(({ query }) => !new URLSearchParams(query).has('empresa_id'))).toBe(true);
 });
 
 test('suscripcion de solo lectura bloquea cambios y simulaciones de politica contable', async ({ page }) => {
