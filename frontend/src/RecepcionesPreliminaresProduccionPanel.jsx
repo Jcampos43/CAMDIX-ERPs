@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest } from './api.js';
+import { apiBlob, apiRequest } from './api.js';
 import { fechaISOEnZona } from './fechasEmpresa.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 
@@ -24,6 +24,8 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
   const [resumen, setResumen] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
+  const [exportando, setExportando] = useState(false);
+  const [errorExportacion, setErrorExportacion] = useState('');
   const [formulario, setFormulario] = useState(false);
   const [cantidad, setCantidad] = useState('');
   const [fecha, setFecha] = useState(() => fechaISOEnZona(new Date(), company?.zona_horaria));
@@ -39,6 +41,7 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
   const solicitud = useRef(0);
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
+  const puedeExportar = puedeVer && permissions.includes('reportes.exportar');
   const puedeRegistrar = !readOnly && permissions.includes('fabricacion.ordenes.registrar_resultados');
   const puedeRevertir = !readOnly && permissions.includes('fabricacion.ordenes.revertir_resultados');
 
@@ -58,6 +61,26 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
       if (actual === solicitud.current) setCargando(false);
     }
   }, [orden.id, puedeVer, token]);
+
+  async function exportar() {
+    setExportando(true);
+    setErrorExportacion('');
+    try {
+      const archivo = await apiBlob(`/fabricacion/ordenes/${orden.id}/resultados-preliminares/exportar`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `resultados_preliminares_orden_${orden.id}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (failure) {
+      setErrorExportacion(failure.message || 'No se pudo exportar el historial de avances.');
+    } finally {
+      setExportando(false);
+    }
+  }
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void cargar(); }, 0);
@@ -135,11 +158,13 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
     <header className="formula-reservation-heading">
       <div><span className="eyebrow">AVANCE OPERATIVO · ORDEN {orden.codigo}</span><h2 id="resultados-preliminares-title">Resultados preliminares</h2></div>
       <div className="formula-inline-actions">
+        {puedeExportar && <button type="button" className="secondary-button" onClick={exportar} disabled={exportando}>{exportando ? 'Preparando CSV...' : 'Exportar CSV'}</button>}
         <button type="button" className="secondary-button" onClick={() => void cargar()} disabled={cargando}>{cargando ? 'Actualizando...' : 'Actualizar'}</button>
         {puedeRegistrar && <button type="button" className="primary-button" onClick={() => { setErrorFormulario(''); setFecha(fechaISOEnZona(new Date(), company?.zona_horaria)); setFormulario(true); }}>Registrar avance</button>}
       </div>
     </header>
     <p className="formula-help">Este registro es informativo y queda pendiente de valorizacion contable. No ingresa producto al almacen, no mueve kardex, no calcula costos ni WIP y no cierra la orden.</p>
+    {errorExportacion && <div className="formula-alert" role="alert" aria-live="assertive"><span>{errorExportacion}</span></div>}
     {resumen && <dl className="formula-cost-summary" aria-label="Resumen de produccion preliminar">
       <div><dt>Objetivo</dt><dd>{resumen.objetivo} {orden.version?.unidad_medida?.simbolo ?? ''}</dd></div>
       <div><dt>Avance vigente</dt><dd>{resumen.reportada} {orden.version?.unidad_medida?.simbolo ?? ''}</dd></div>

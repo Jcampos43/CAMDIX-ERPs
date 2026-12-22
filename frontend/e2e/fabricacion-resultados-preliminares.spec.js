@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('registra y revierte un resultado preliminar sin ocultar su limite operativo', async ({ page }) => {
   const usuario = { id: 951, name: 'Operador de produccion', email: 'produccion-resultados@example.test' };
   const empresa = { id: 93, razon_social: 'Produccion demo S.A.C.', nombre_comercial: 'Fabrica demo', numero_documento: '20999999992', codigo_moneda: 'PEN' };
-  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.registrar_resultados', 'fabricacion.ordenes.revertir_resultados'];
+  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.registrar_resultados', 'fabricacion.ordenes.revertir_resultados', 'reportes.exportar'];
   const orden = {
     id: 880,
     codigo: 'OP-AVANCE-01',
@@ -13,7 +13,7 @@ test('registra y revierte un resultado preliminar sin ocultar su limite operativ
     formula: { id: 71, codigo: 'FORM-01', nombre: 'Producto de prueba' },
     producto: { id: 501, codigo: 'PROD-01', nombre: 'Producto demo' },
   };
-  const state = { activa: false, resultados: [], resumen: { objetivo: '5.000000', reportada: '0.000000', pendiente: '5.000000' }, payload: null };
+  const state = { activa: false, resultados: [], resumen: { objetivo: '5.000000', reportada: '0.000000', pendiente: '5.000000' }, payload: null, exportQuery: null };
   const responder = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.route('**/api/**', async (route) => {
@@ -25,12 +25,16 @@ test('registra y revierte un resultado preliminar sin ocultar su limite operativ
     if (path === '/api/empresas') return responder(route, 200, { empresas: [empresa] });
     if (path === '/api/empresa-activa' && method === 'GET') return state.activa ? responder(route, 200, { empresa }) : responder(route, 409, { message: 'Selecciona una empresa.' });
     if (path === '/api/empresa-activa' && method === 'PUT') { state.activa = true; return responder(route, 200, { empresa }); }
-    if (path === '/api/suscripcion') return responder(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['inventario'] } });
+    if (path === '/api/suscripcion') return responder(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['inventario', 'reportes'] } });
     if (path === '/api/permisos/efectivos') return responder(route, 200, { empresa_id: empresa.id, permisos });
     if (path === '/api/fabricacion/ordenes' && method === 'GET') return responder(route, 200, { ordenes: { data: [orden], current_page: 1, last_page: 1, per_page: 20, total: 1 } });
     if (path === '/api/fabricacion/ordenes/880' && method === 'GET') return responder(route, 200, { orden });
     if (path === '/api/fabricacion/ordenes/880/reservas') return responder(route, 200, { reservas: [] });
     if (path === '/api/fabricacion/ordenes/880/resultados-preliminares' && method === 'GET') return responder(route, 200, { resultados: state.resultados, resumen: state.resumen, alcance: 'No contabilizado.' });
+    if (path === '/api/fabricacion/ordenes/880/resultados-preliminares/exportar' && method === 'GET') {
+      state.exportQuery = new URL(request.url()).search;
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFForden,fecha_produccion,cantidad,estado\nOP-AVANCE-01,2026-12-21,2.000000,revertido\n' });
+    }
     if (path === '/api/fabricacion/ordenes/880/resultados-preliminares' && method === 'POST') {
       state.payload = request.postDataJSON();
       state.resultados.push({ id: 980, orden_produccion_id: orden.id, cantidad: state.payload.cantidad, fecha_produccion: state.payload.fecha_produccion, observacion: state.payload.observacion, estado: 'vigente', reversion: null });
@@ -75,5 +79,9 @@ test('registra y revierte un resultado preliminar sin ocultar su limite operativ
   await expect(panel.getByText('revertido')).toBeVisible();
   await expect(panel.getByText('2.000000 und')).toBeVisible();
   await expect(page.getByText('0.000000 und')).toBeVisible();
+  const descarga = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Exportar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toBe('resultados_preliminares_orden_880.csv');
+  expect(state.exportQuery).toBe('');
   await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
 });

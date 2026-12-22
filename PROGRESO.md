@@ -3281,3 +3281,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Dos pruebas de reservas usaban fechas cercanas al día de expiración. Se robustecieron con margen temporal para afirmar realmente que el lote ya venció; se respeta que el lote siga utilizable durante su fecha de vencimiento y que la salida se bloquee después.
 - No se ejecutaron migraciones ni se modificaron bases MariaDB. Sin cambio de porcentaje: ERP **79%** / MVP navegable **98%**; la aceptación manual, validación contable/tributaria y preparación productiva siguen separadas.
 - Próxima tarea concreta: exportar el historial de resultados preliminares por orden con la misma separación explícita de costos y contabilización, y continuar luego con las brechas operativas no bloqueadas que marque el plan.
+## Exportación del historial de resultados preliminares — 2026-12-21
+
+- Se añadió `GET /api/fabricacion/ordenes/{orden}/resultados-preliminares/exportar` y la descarga desde la pantalla React de órdenes de producción.
+- El CSV queda acotado a una orden de `empresa_actual`, requiere `fabricacion.ordenes.ver` más `reportes.exportar`, recorre todo el historial por bloques y neutraliza las celdas de texto. Incluye actor, fechas, observaciones y reversiones; excluye snapshots de costo, WIP y asientos.
+- Feature valida aislamiento entre empresas, orden ajena, `empresa_id` enviado por cliente, permisos y fórmulas CSV. Playwright confirma la descarga, con API simulada.
+- PHP 8.3.37: suite completa **512 pruebas / 6.329 aserciones**; Feature dirigida **1/1 (25 aserciones)**; frontend **26/26**; Playwright dirigida **1/1**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se modificaron bases MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio de estimación.
+- Próximo bloque: continuar una integración React/API o reporte operativo pendiente del plan; las verificaciones MariaDB deben usar un esquema aislado existente y compatible, y los costos capitalizados/asientos permanecen bloqueados por revisión profesional.

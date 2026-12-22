@@ -298,6 +298,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/fabricacion/ordenes', [OrdenProduccionController::class, 'store']);
     Route::get('/fabricacion/ordenes/{orden}', [OrdenProduccionController::class, 'show'])->whereNumber('orden');
     Route::get('/fabricacion/ordenes/{orden}/resultados-preliminares', [ResultadoPreliminarProduccionController::class, 'index'])->whereNumber('orden');
+    Route::get('/fabricacion/ordenes/{orden}/resultados-preliminares/exportar', [ResultadoPreliminarProduccionController::class, 'exportar'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/resultados-preliminares', [ResultadoPreliminarProduccionController::class, 'store'])->whereNumber('orden');
     Route::post('/fabricacion/ordenes/{orden}/resultados-preliminares/{resultado}/revertir', [ResultadoPreliminarProduccionController::class, 'revertir'])
         ->whereNumber(['orden', 'resultado']);

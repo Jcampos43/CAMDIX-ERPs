@@ -8,8 +8,10 @@ use App\Models\ResultadoPreliminarProduccion;
 use App\Models\ReversionResultadoPreliminarProduccion;
 use App\Models\User;
 use App\Services\ResultadoPreliminarProduccionService;
+use App\Support\CsvSeguro;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ResultadoPreliminarProduccionController extends Controller
 {
@@ -25,6 +27,46 @@ class ResultadoPreliminarProduccionController extends Controller
             'resumen' => $listado['resumen'],
             'alcance' => 'Avance preliminar operativo. No registra existencias, kardex, costo de producto terminado, WIP ni asientos; tampoco cierra la orden.',
         ]);
+    }
+
+    public function exportar(Request $request, string $orden, ResultadoPreliminarProduccionService $servicio): StreamedResponse
+    {
+        $this->authorize('fabricacion.ordenes.ver');
+        $this->authorize('reportes.exportar');
+        $request->headers->set('Accept', 'application/json');
+        $request->validate(['empresa_id' => ['prohibited']]);
+        $empresa = $this->empresaDelContexto($request);
+        $filas = $servicio->exportar($empresa, (int) $orden);
+
+        return response()->streamDownload(static function () use ($filas): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'orden', 'fecha_produccion', 'cantidad', 'estado', 'observacion', 'registrado_por',
+                'registrado_at', 'motivo_reversion', 'revertido_por', 'revertido_at',
+            ]);
+
+            foreach ($filas as $fila) {
+                fputcsv($salida, [
+                    CsvSeguro::texto($fila['orden_codigo']),
+                    $fila['fecha_produccion'],
+                    $fila['cantidad'],
+                    CsvSeguro::texto($fila['estado']),
+                    CsvSeguro::texto($fila['observacion'] ?? ''),
+                    CsvSeguro::texto($fila['registrado_por']),
+                    CsvSeguro::texto($fila['registrado_at']),
+                    CsvSeguro::texto($fila['motivo_reversion'] ?? ''),
+                    CsvSeguro::texto($fila['revertido_por'] ?? ''),
+                    CsvSeguro::texto($fila['revertido_at'] ?? ''),
+                ]);
+            }
+
+            fclose($salida);
+        }, 'resultados_preliminares_orden_'.$orden.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function store(Request $request, string $orden, ResultadoPreliminarProduccionService $servicio): JsonResponse

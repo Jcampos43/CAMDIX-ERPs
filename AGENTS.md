@@ -1150,3 +1150,4 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Los CSV empresariales deben reutilizar filtros validados y ámbito `empresa_actual`; el cliente nunca decide `empresa_id`.
 - Proteger exportaciones con permisos de lectura del módulo y `reportes.exportar`; neutralizar todo texto proveniente de usuarios con `App\Support\CsvSeguro`.
 - Exportar el conjunto filtrado completo en bloques, no solo la página visible. La UI debe conservar búsqueda/estado activos y respetar permisos y módulos del plan.
+- El CSV de resultados preliminares de fabricación queda limitado a la orden consultada dentro de `empresa_actual`, requiere `fabricacion.ordenes.ver` y `reportes.exportar`, y excluye costos/WIP/asientos. La pantalla solo ofrece la descarga si se conceden ambos permisos y el plan habilita reportes.

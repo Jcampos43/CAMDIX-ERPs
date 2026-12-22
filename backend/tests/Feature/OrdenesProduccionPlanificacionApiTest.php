@@ -1094,6 +1094,80 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         $this->assertNotSame($segunda->json('resultado.id'), $primera->json('resultado.id'));
     }
 
+    public function test_exporta_historial_preliminar_completo_por_orden_con_reversiones_y_aislamiento(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000987');
+        [$formulaA, $versionA] = $this->crearFormulaPublicada($empresaA, $tokenA, 'FORM-RESULT-CSV-A');
+        $ordenA = $this->crearOrden($tokenA, $formulaA, $versionA, 'OP-RESULT-CSV-A', '3.000000');
+        $idRevertido = $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares", [
+            'cantidad' => '1.250000',
+            'fecha_produccion' => '2026-12-18',
+            'observacion' => '=HYPERLINK("https://example.test","resultado")',
+            'clave_idempotencia' => 'resultado-csv-a-001',
+        ])->assertCreated()->json('resultado.id');
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares", [
+            'cantidad' => '0.750000',
+            'fecha_produccion' => '2026-12-19',
+            'observacion' => 'Avance del turno tarde',
+            'clave_idempotencia' => 'resultado-csv-a-002',
+        ])->assertCreated();
+        $this->solicitudConToken($tokenA)->postJson("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares/{$idRevertido}/revertir", [
+            'motivo' => '=WEBSERVICE("https://example.test")',
+            'clave_idempotencia' => 'reversion-csv-a-001',
+        ])->assertOk();
+
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000986');
+        [$formulaB, $versionB] = $this->crearFormulaPublicada($empresaB, $tokenB, 'FORM-RESULT-CSV-B');
+        $ordenB = $this->crearOrden($tokenB, $formulaB, $versionB, 'OP-RESULT-CSV-B', '1.000000');
+        $this->solicitudConToken($tokenB)->postJson("/api/fabricacion/ordenes/{$ordenB}/resultados-preliminares", [
+            'cantidad' => '1.000000',
+            'fecha_produccion' => '2026-12-20',
+            'observacion' => 'Avance privado de otra empresa',
+            'clave_idempotencia' => 'resultado-csv-b-001',
+        ])->assertCreated();
+
+        $respuesta = $this->solicitudConToken($tokenA)
+            ->get("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares/exportar")
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+        $csv = $respuesta->streamedContent();
+
+        $this->assertStringContainsString('OP-RESULT-CSV-A', $csv);
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertStringContainsString("'=WEBSERVICE", $csv);
+        $this->assertStringContainsString('Avance del turno tarde', $csv);
+        $this->assertStringContainsString('revertido', $csv);
+        $this->assertStringNotContainsString('OP-RESULT-CSV-B', $csv);
+        $this->assertStringNotContainsString('Avance privado de otra empresa', $csv);
+        $this->assertStringNotContainsString('costo_total_snapshot', $csv);
+        $this->assertStringContainsString("resultados_preliminares_orden_{$ordenA}.csv", (string) $respuesta->headers->get('content-disposition'));
+
+        $this->solicitudConToken($tokenA)
+            ->get("/api/fabricacion/ordenes/{$ordenB}/resultados-preliminares/exportar")
+            ->assertNotFound();
+        $this->solicitudConToken($tokenA)
+            ->get("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares/exportar?empresa_id={$empresaB->getKey()}")
+            ->assertUnprocessable();
+
+        $lector = User::factory()->create();
+        $empresaA->usuarios()->attach($lector->getKey(), ['rol' => 'consulta', 'activo' => true]);
+        $this->registrar->setPermissionsTeamId($empresaA->getKey());
+        try {
+            $rolLector = Role::query()->create([
+                'name' => 'lector-resultados-csv-'.$empresaA->getKey(),
+                'guard_name' => 'web',
+                'empresa_id' => $empresaA->getKey(),
+            ]);
+            $rolLector->syncPermissions([Permission::findOrCreate('fabricacion.ordenes.ver', 'web')]);
+            $lector->assignRole($rolLector);
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+        }
+        $this->solicitudConToken($this->crearToken($lector, $empresaA, 'lector-resultados-csv'))
+            ->get("/api/fabricacion/ordenes/{$ordenA}/resultados-preliminares/exportar")
+            ->assertForbidden();
+    }
+
     public function test_resultados_preliminares_estan_aislados_y_empresa_id_no_se_acepta(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000992');

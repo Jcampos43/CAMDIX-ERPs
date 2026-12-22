@@ -1,23 +1,32 @@
 # Plan maestro de finalización de CAMDIX ERP
 ## Estado vigente del plan — 2026-12-21
 
-- Rama activa: `feature/umbrales-inventario`; HEAD verificado `d682f12 feat(compras): exportar seguimiento de importaciones`. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
+- Rama activa: `feature/umbrales-inventario`; HEAD verificado antes de este bloque `07f50cd feat(fabricacion): exportar historial de mermas`. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
 - Inventario trazable, reservas, conteos y traslados permanecen cerrados según pruebas dirigidas, E2E y carreras InnoDB documentadas; reabrir solo ante cambios o fallo reproducible.
-- Fabricación operativa disponible: fórmulas/versiones, planificación, consumos y mermas trazables, resultados preliminares no contabilizados e historial de mermas. En esta etapa se incorpora su exportación CSV completa. La producción valorizada, el cierre de órdenes y los asientos permanecen bloqueados por política contable pendiente.
+- Fabricación operativa disponible: fórmulas/versiones, planificación, consumos y mermas trazables, resultados preliminares no contabilizados e historial de mermas. Los historiales de mermas y resultados preliminares por orden se pueden exportar a CSV bajo sus permisos. La producción valorizada, el cierre de órdenes y los asientos permanecen bloqueados por política contable pendiente.
 - Compras incluye órdenes/recepciones y seguimiento de embarques con exportación; no reconoce costos de importación. Capitalización aduanera requiere documentación y aprobación contable.
-- Verificación del bloque actual: PHPUnit **511/511 (6.300 aserciones)** con PHP 8.3.37; frontend **26/26**, E2E dirigido de mermas **1/1**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se modificó una base MariaDB.
+- Verificación del bloque actual: PHPUnit **512/512 (6.329 aserciones)** con PHP 8.3.37; frontend **26/26**, E2E dirigida de exportación de resultados **1/1**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se modificó una base MariaDB.
 - No inferir el estado de migraciones entre `camdix_erp`, demo, esquemas de concurrencia o restauraciones. Los recuentos registrados para la base principal el 2026-12-18 son históricos y deben volver a comprobarse solo contra el destino exacto antes de cualquier migración.
 - La emisión fiscal real sigue apagada hasta validar artefactos oficiales SUNAT vigentes. Contabilidad definitiva, WIP, costos indirectos, capitalización, variaciones y tratamiento de mermas requieren validación profesional.
 - Porcentaje vigente comunicado: ERP **79%** / MVP navegable **98%**. Mantenerlos hasta acumular evidencia adicional; no equivalen a aceptación manual ni preparación productiva.
 
 ### Continuación prioritaria
 
-1. Ampliar exportaciones operativas útiles y no contables, en particular resultados preliminares de fabricación por orden; conservar filtros, permisos, aislamiento y neutralización CSV.
-2. Seguir con brechas de integración React/API y reportes reales. Ejecutar E2E MariaDB solo en esquemas aislados existentes y autorizados; no tocar la base principal para experimentos.
+1. El CSV de resultados preliminares por orden ya está implementado y verificado. Continuar con una brecha de integración React/API o exportación operativa que aparezca en el código y cubra un flujo real pendiente.
+2. Verificar integraciones Laravel/MariaDB únicamente en esquemas aislados existentes, autorizados y con estructura compatible; no tocar la base principal ni aplicar migraciones a destinos inciertos.
 3. Preparación técnica local, seguridad y documentación operativa sin desplegar. Mantener pruebas de concurrencia MariaDB como evidencia distinta de SQLite.
 4. Mantener bloqueadas contabilización definitiva, costos finales de producción/importación y emisión fiscal hasta obtener validaciones especializadas/oficiales; la revisión manual accesible, aceptación del usuario y ensayo productivo también siguen pendientes.
 
 Actualizado: 2026-12-21. El encabezado «Estado vigente» registra el estado actual y supersede las notas históricas de fases anteriores. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
+
+## Exportación del historial de resultados preliminares — 2026-12-21
+
+- [x] Agregar `GET /api/fabricacion/ordenes/{orden}/resultados-preliminares/exportar`, limitado a la orden y empresa del contexto validado, con los permisos `fabricacion.ordenes.ver` y `reportes.exportar`.
+- [x] Exportar filas por bloques con fecha local empresarial, actor, estado, observación y datos de reversión; neutralizar celdas de texto y excluir costos, WIP e información contable.
+- [x] Integrar la descarga React y cubrir el contrato, aislamiento, rechazo de orden ajena, permiso de exportación y fórmula CSV con Feature y Playwright.
+- Verificación: PHPUnit completo **512/512, 6.329 aserciones**; Feature dirigida **1/1, 25 aserciones**; frontend **26/26**; E2E dirigida **1/1**; ESLint, Vite build, Pint y `git diff --check` aprobados. La E2E usa API simulada, no demuestra integración MariaDB real.
+- Sin migraciones ni cambios en MariaDB. No cambia el porcentaje estimado de ERP **79%** / MVP navegable **98%**.
+- Próxima tarea: seguir el plan con una brecha operativa/integración comprobable que no requiera reconocimiento contable definitivo ni emisión fiscal; revisar el esquema aislado exacto antes de cualquier E2E MariaDB o migración.
 
 ## Estado de control
 

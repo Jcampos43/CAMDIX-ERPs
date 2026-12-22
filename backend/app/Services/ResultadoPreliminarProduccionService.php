@@ -10,9 +10,11 @@ use App\Models\ReversionResultadoPreliminarProduccion;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Validation\ValidationException;
 
 class ResultadoPreliminarProduccionService
@@ -36,6 +38,57 @@ class ResultadoPreliminarProduccionService
             ->get();
 
         return ['resultados' => $resultados->all(), 'resumen' => $this->resumen($orden, $resultados)];
+    }
+
+    /** @return LazyCollection<int, array<string, int|string|null>> */
+    public function exportar(Empresa $empresa, int $ordenId): LazyCollection
+    {
+        $this->validarEsquema();
+        $orden = OrdenProduccion::query()->where('empresa_id', $empresa->getKey())->whereKey($ordenId)->firstOrFail();
+        $zonaHoraria = $empresa->zona_horaria ?: config('app.timezone', 'UTC');
+
+        return DB::table('resultados_preliminares_produccion as resultado')
+            ->join('users as usuario', 'usuario.id', '=', 'resultado.usuario_id')
+            ->leftJoin('reversiones_resultados_preliminares_produccion as reversion', function ($join): void {
+                $join->on('reversion.empresa_id', '=', 'resultado.empresa_id')
+                    ->on('reversion.resultado_id', '=', 'resultado.id');
+            })
+            ->leftJoin('users as usuario_reversion', 'usuario_reversion.id', '=', 'reversion.usuario_id')
+            ->where('resultado.empresa_id', $empresa->getKey())
+            ->where('resultado.orden_produccion_id', $orden->getKey())
+            ->select([
+                'resultado.id as id',
+                'orden.codigo as orden_codigo',
+                'resultado.fecha_produccion',
+                'resultado.cantidad',
+                'resultado.observacion',
+                'resultado.created_at as registrado_at_utc',
+                'usuario.name as registrado_por',
+                'reversion.id as reversion_id',
+                'reversion.motivo as motivo_reversion',
+                'reversion.created_at as revertido_at_utc',
+                'usuario_reversion.name as revertido_por',
+            ])
+            ->join('ordenes_produccion as orden', function ($join): void {
+                $join->on('orden.empresa_id', '=', 'resultado.empresa_id')
+                    ->on('orden.id', '=', 'resultado.orden_produccion_id');
+            })
+            ->lazyByIdDesc(250, 'resultado.id', 'id')
+            ->map(fn (object $fila): array => [
+                'id' => (int) $fila->id,
+                'orden_codigo' => (string) $fila->orden_codigo,
+                'fecha_produccion' => (string) $fila->fecha_produccion,
+                'cantidad' => (string) $this->cantidad((string) $fila->cantidad),
+                'estado' => $fila->reversion_id === null ? 'vigente' : 'revertido',
+                'observacion' => $fila->observacion,
+                'registrado_por' => (string) $fila->registrado_por,
+                'registrado_at' => CarbonImmutable::parse($fila->registrado_at_utc, 'UTC')->setTimezone($zonaHoraria)->toIso8601String(),
+                'motivo_reversion' => $fila->motivo_reversion,
+                'revertido_por' => $fila->revertido_por,
+                'revertido_at' => $fila->revertido_at_utc === null
+                    ? null
+                    : CarbonImmutable::parse($fila->revertido_at_utc, 'UTC')->setTimezone($zonaHoraria)->toIso8601String(),
+            ]);
     }
 
     /**
