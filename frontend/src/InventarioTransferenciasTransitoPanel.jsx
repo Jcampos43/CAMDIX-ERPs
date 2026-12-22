@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import { formatearFechaEnZona } from './fechasEmpresa.js';
 
@@ -48,7 +48,11 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
   const [datos, setDatos] = useState(null);
   const [pagina, setPagina] = useState(1);
   const [buscar, setBuscar] = useState('');
+  const [estado, setEstado] = useState('');
+  const [almacenId, setAlmacenId] = useState('');
+  const [productoId, setProductoId] = useState('');
   const [cargando, setCargando] = useState(true);
+  const [exportando, setExportando] = useState(false);
   const [error, setError] = useState('');
   const [formulario, setFormulario] = useState({ ...FORMULARIO_VACIO });
   const [cantidadesRecepcion, setCantidadesRecepcion] = useState({});
@@ -59,18 +63,21 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
   const solicitudActual = useRef(0);
   const clavesEnvio = useRef(new Map());
   const clavesRecepcion = useRef(new Map());
-  const buscarAplicado = useRef('');
+  const filtrosAplicados = useRef({ buscar: '', estado: '', almacen_id: '', producto_id: '' });
 
   const puedeVer = permissions?.includes('inventario.ver');
   const puedeTrasladar = !readOnly && permissions?.includes('inventario.trasladar');
+  const puedeExportar = Boolean(puedeVer && permissions?.includes('reportes.exportar'));
   const filas = collectionFrom(datos, 'traslados');
   const paginacion = paginationFrom(datos, 'traslados');
 
-  const cargar = useCallback(async (paginaSolicitada = 1, termino = buscarAplicado.current) => {
+  const cargar = useCallback(async (paginaSolicitada = 1, filtros = filtrosAplicados.current) => {
     if (!puedeVer) return;
     const solicitud = ++solicitudActual.current;
     const parametros = new URLSearchParams({ page: String(paginaSolicitada), por_pagina: '20' });
-    if (termino) parametros.set('buscar', termino);
+    Object.entries(filtros).forEach(([campo, valor]) => {
+      if (valor) parametros.set(campo, valor);
+    });
     setCargando(true);
     setError('');
 
@@ -89,8 +96,13 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
 
   useEffect(() => {
     setDatos(null);
-    buscarAplicado.current = '';
-    cargar(1, '');
+    const filtrosIniciales = { buscar: '', estado: '', almacen_id: '', producto_id: '' };
+    filtrosAplicados.current = filtrosIniciales;
+    setBuscar('');
+    setEstado('');
+    setAlmacenId('');
+    setProductoId('');
+    cargar(1, filtrosIniciales);
     return () => { solicitudActual.current += 1; };
   }, [cargar, company?.id]);
 
@@ -124,7 +136,7 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
       clavesEnvio.current.delete(key);
       setFormulario({ ...FORMULARIO_VACIO });
       onNotice?.({ type: 'success', text: respuesta?.message || 'Existencias enviadas a tránsito.' });
-      await cargar(1, buscarAplicado.current);
+      await cargar(1, filtrosAplicados.current);
     } catch (fallo) {
       setErrorFormulario(fallo.message);
     } finally {
@@ -159,8 +171,49 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
 
   function aplicarBusqueda(event) {
     event.preventDefault();
-    buscarAplicado.current = buscar.trim();
-    cargar(1, buscarAplicado.current);
+    const filtros = filtrosDelFormulario();
+    filtrosAplicados.current = filtros;
+    cargar(1, filtros);
+  }
+
+  function filtrosDelFormulario() {
+    return {
+      buscar: buscar.trim(),
+      estado,
+      almacen_id: almacenId,
+      producto_id: productoId,
+    };
+  }
+
+  async function exportar() {
+    if (!puedeExportar || exportando) return;
+
+    const filtros = filtrosDelFormulario();
+    filtrosAplicados.current = filtros;
+    void cargar(1, filtros);
+    const parametros = new URLSearchParams();
+    Object.entries(filtros).forEach(([campo, valor]) => {
+      if (valor) parametros.set(campo, valor);
+    });
+    setExportando(true);
+
+    try {
+      const sufijo = parametros.toString();
+      const archivo = await apiBlob(`/inventario/transferencias-en-transito/exportar${sufijo ? `?${sufijo}` : ''}`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `traslados_en_transito_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotice?.({ type: 'success', text: 'Historial de traslados descargado.' });
+    } catch (fallo) {
+      onNotice?.({ type: 'error', text: `No se pudo exportar el historial de traslados. ${fallo.message}` });
+    } finally {
+      setExportando(false);
+    }
   }
 
   return <section className="inventory-transit-panel" aria-labelledby="inventory-transit-title">
@@ -186,10 +239,13 @@ export default function InventarioTransferenciasTransitoPanel({ token, company, 
     </section>}
 
     <section className="table-card" aria-label="Historial de traslados en tránsito">
-      <form className="inventory-transit-filters" onSubmit={aplicarBusqueda}>
+      {puedeVer && <form className="inventory-transit-filters" onSubmit={aplicarBusqueda}>
         <label className="form-field"><span>Buscar referencia, producto o almacén</span><input type="search" maxLength={100} value={buscar} onChange={(event) => setBuscar(event.target.value)} /></label>
-        <button type="submit" className="secondary-button" disabled={cargando}>Buscar</button>
-      </form>
+        <label className="form-field"><span>Estado del traslado</span><select aria-label="Estado del traslado" value={estado} onChange={(event) => setEstado(event.target.value)}><option value="">Todos</option><option value="en_transito">En tránsito</option><option value="recibido_parcial">Recibido parcial</option><option value="recibido">Recibido</option></select></label>
+        <label className="form-field"><span>Almacén</span><SelectorRemoto id="filtro-traslado-almacen" token={token} endpoint="/almacenes?activo=1" collectionKey="almacenes" optionLabel="nombre" label="Almacén" value={almacenId} optional onChange={setAlmacenId} /></label>
+        <label className="form-field"><span>Producto inventariable</span><SelectorRemoto id="filtro-traslado-producto" token={token} endpoint="/productos?tipo=producto&controla_existencias=1&activo=1" collectionKey="productos" optionLabel="nombre" label="Producto inventariable" value={productoId} optional onChange={setProductoId} /></label>
+        <div className="inventory-transit-filter-actions"><button type="submit" className="secondary-button" disabled={cargando}>Aplicar filtros</button>{puedeExportar && <button type="button" className="secondary-button" onClick={exportar} disabled={exportando}>{exportando ? 'Exportando…' : 'Exportar CSV completo'}</button>}</div>
+      </form>}
       <div className="table-toolbar"><div><strong>{paginacion?.total ?? filas.length} traslados</strong><small>{cargando ? 'Actualizando…' : 'Empresa activa'}</small></div><button className="icon-button refresh-button" type="button" aria-label="Actualizar traslados en tránsito" onClick={() => cargar(pagina)} disabled={cargando}>↻</button></div>
       {!puedeVer ? <div className="permission-note" role="status">Tu usuario no tiene permiso para consultar traslados.</div>
         : error ? <div className="empty-state error-state"><span aria-hidden="true">!</span><strong>No se pudo cargar el historial</strong><p>{error}</p><button className="secondary-button" type="button" onClick={() => cargar(pagina)}>Reintentar</button></div>

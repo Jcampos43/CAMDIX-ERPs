@@ -3309,3 +3309,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion dirigida: `OrdenesProduccionPlanificacionApiTest` 34 pruebas / 474 aserciones; `fabricacion-reservas.spec.js` 8/8; la suite frontend 26/26, ESLint, Vite build y Pint pasaron en el checkpoint. La suite backend completa previa paso 515 pruebas / 6.368 aserciones antes de la ultima prueba de combinacion invalida; se repetira al integrar el siguiente bloque.
 - Sin prueba MariaDB/InnoDB para esta migracion; SQLite no demuestra DDL ni concurrencia del motor. Mantener el avance conservador en ERP 79% / MVP 98% hasta completar el preflight aislado.
 - Siguiente bloque independiente en curso: filtros y descarga CSV del historial de traslados en transito, preservando aislamiento y neutralizacion de formulas.
+
+## Exportación de traslados en tránsito — 2026-12-21
+
+- Se añadió `GET /api/inventario/transferencias-en-transito/exportar` con los filtros de estado, almacén, producto y búsqueda; exporta el resultado completo por bloques, no solo la página visible.
+- La consulta parte de la relación de `empresa_actual`, rechaza `empresa_id` cliente, exige `inventario.ver` y `reportes.exportar`, y neutraliza contenido CSV potencialmente ejecutable.
+- React ofrece filtros de servidor y descarga CSV con los valores aplicados.
+- Verificación del bloque: Feature de traslados **10/10 (133 aserciones)**; PHPUnit completo **517/517 (6.418 aserciones)** con PHP 8.3.37; frontend **26/26**; Playwright completo **206 aprobadas / 12 integraciones optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se modificaron esquemas MariaDB. La E2E real del flujo de exportación no se considera verificada: el intento anterior falló antes de llegar a la descarga por un selector ambiguo; se corrigió el selector, pero no se repitió la prueba contra MariaDB. En el esquema sintético aislado quedó un PAT de prueba; la revocación acotada fue rechazada por revisión automática antes de ejecutarse y no se intentó otra vía.
+- Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**.
+- Siguiente: seleccionar una brecha concreta del plan que pueda verificarse de forma aislada. Mantener pendientes de DDL en MariaDB hasta preflight de destino y autorización aplicable; conservar bloqueadas contabilización definitiva, WIP capitalizado y emisión fiscal.

@@ -6,10 +6,14 @@ use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\TrasladoInventario;
 use App\Services\InventarioService;
+use App\Support\CsvSeguro;
+use Brick\Math\BigDecimal;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TrasladoInventarioController extends Controller
 {
@@ -19,7 +23,67 @@ class TrasladoInventarioController extends Controller
     {
         $this->authorize('inventario.ver');
         $empresa = $this->empresaDelContexto($request);
-        $filtros = $request->validate([
+        $filtros = $this->validarFiltros($request, true);
+        $consulta = $this->consultaFiltrada($empresa, $filtros, true);
+
+        return response()->json(['traslados' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function exportar(Request $request): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('inventario.ver');
+        $request->headers->set('Accept', 'application/json');
+        $filtros = $this->validarFiltros($request, false);
+        $filas = $this->consultaFiltrada($this->empresaDelContexto($request), $filtros, false)
+            ->reorder('id', 'desc')
+            ->lazyByIdDesc(250, 'id');
+        $nombre = 'traslados_en_transito_'.now()->format('Ymd_His').'.csv';
+
+        return response()->streamDownload(static function () use ($filas): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'traslado_id', 'fecha_envio', 'referencia', 'estado', 'almacen_origen_codigo',
+                'almacen_origen', 'almacen_destino_codigo', 'almacen_destino', 'producto_codigo',
+                'producto', 'cantidad_enviada', 'cantidad_recibida', 'cantidad_pendiente', 'usuario',
+            ]);
+
+            foreach ($filas as $traslado) {
+                $pendiente = BigDecimal::of((string) $traslado->cantidad_enviada)
+                    ->minus((string) $traslado->cantidad_recibida)
+                    ->toScale(6)
+                    ->__toString();
+
+                fputcsv($salida, [
+                    $traslado->getKey(),
+                    CsvSeguro::texto($traslado->created_at),
+                    CsvSeguro::texto($traslado->referencia ?? ''),
+                    CsvSeguro::texto($traslado->estado),
+                    CsvSeguro::texto($traslado->almacenOrigen?->codigo ?? ''),
+                    CsvSeguro::texto($traslado->almacenOrigen?->nombre ?? ''),
+                    CsvSeguro::texto($traslado->almacenDestino?->codigo ?? ''),
+                    CsvSeguro::texto($traslado->almacenDestino?->nombre ?? ''),
+                    CsvSeguro::texto($traslado->producto?->codigo ?? ''),
+                    CsvSeguro::texto($traslado->producto?->nombre ?? ''),
+                    (string) $traslado->cantidad_enviada,
+                    (string) $traslado->cantidad_recibida,
+                    $pendiente,
+                    CsvSeguro::texto($traslado->usuario?->name ?? ''),
+                ]);
+            }
+
+            fclose($salida);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function validarFiltros(Request $request, bool $conPaginacion): array
+    {
+        $reglas = [
             'empresa_id' => ['prohibited'],
             'estado' => ['sometimes', Rule::in([
                 TrasladoInventario::ESTADO_EN_TRANSITO,
@@ -29,11 +93,19 @@ class TrasladoInventarioController extends Controller
             'almacen_id' => ['sometimes', 'integer', 'min:1'],
             'producto_id' => ['sometimes', 'integer', 'min:1'],
             'buscar' => ['sometimes', 'string', 'max:100'],
-            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
-        ]);
+        ];
 
+        if ($conPaginacion) {
+            $reglas['por_pagina'] = ['sometimes', 'integer', 'between:1,100'];
+        }
+
+        return $request->validate($reglas);
+    }
+
+    private function consultaFiltrada(Empresa $empresa, array $filtros, bool $conTrazabilidad): HasMany
+    {
         $consulta = $empresa->trasladosInventario()
-            ->with([
+            ->with($conTrazabilidad ? [
                 'usuario:id,name',
                 'almacenOrigen:id,codigo,nombre',
                 'almacenDestino:id,codigo,nombre',
@@ -44,6 +116,11 @@ class TrasladoInventarioController extends Controller
                 'recepciones.movimiento.almacen:id,codigo,nombre',
                 'recepciones.movimiento.asignacionesLotes.lote:id,codigo_lote,fecha_vencimiento',
                 'recepciones.movimiento.asignacionesSeries.serie:id,numero_serie,lote_id',
+            ] : [
+                'usuario:id,name',
+                'almacenOrigen:id,codigo,nombre',
+                'almacenDestino:id,codigo,nombre',
+                'producto:id,codigo,nombre',
             ])
             ->orderByDesc('id');
 
@@ -62,7 +139,7 @@ class TrasladoInventarioController extends Controller
             $consulta->where('producto_id', $filtros['producto_id']);
         }
 
-        if (isset($filtros['buscar'])) {
+        if (isset($filtros['buscar']) && trim($filtros['buscar']) !== '') {
             $buscar = '%'.addcslashes(trim($filtros['buscar']), '%_\\').'%';
             $consulta->where(function ($consulta) use ($buscar): void {
                 $consulta->where('referencia', 'like', $buscar)
@@ -79,7 +156,7 @@ class TrasladoInventarioController extends Controller
             });
         }
 
-        return response()->json(['traslados' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+        return $consulta;
     }
 
     public function show(Request $request, int $traslado): JsonResponse

@@ -85,7 +85,8 @@
 
 .inventory-transfer-tabs button:focus-visible,
 .inventory-transit-panel button:focus-visible,
-.inventory-transit-panel input:focus-visible {
+.inventory-transit-panel input:focus-visible,
+.inventory-transit-panel select:focus-visible {
   outline: 3px solid #3158c955;
   outline-offset: 2px;
 }
@@ -108,10 +109,17 @@
 
 .inventory-transit-filters {
   display: grid;
-  grid-template-columns: minmax(14rem, 1fr) auto;
+  grid-template-columns: minmax(14rem, 1.6fr) repeat(3, minmax(10rem, 1fr)) auto;
   align-items: end;
   gap: .85rem;
   padding: 1rem 1.15rem .5rem;
+}
+
+.inventory-transit-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .5rem;
 }
 
 .inventory-transit-panel .table-scroll table {
@@ -184,6 +192,15 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .inventory-transit-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inventory-transit-filters > .form-field:first-child,
+  .inventory-transit-filter-actions {
+    grid-column: 1 / -1;
+  }
+
   .inventory-transfer-filters > button {
     justify-self: start;
   }
@@ -203,8 +220,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .inventory-transit-filters > button {
-    justify-self: start;
+  .inventory-transit-filters > .form-field:first-child,
+  .inventory-transit-filter-actions {
+    grid-column: auto;
+  }
+
+  .inventory-transit-filter-actions {
+    align-items: stretch;
+    flex-direction: column;
   }
 
   .inventory-transfer-tabs button {

@@ -2774,9 +2774,11 @@ test('configura niveles de stock desde la empresa activa y no envía un identifi
 });
 
 test('registra y consulta traslados desde Almacenes con clave idempotente y contexto del token', async ({ page }) => {
-  const api = await interceptarApi(page, ['inventario.ver', 'inventario.trasladar', 'inventario.almacenes.ver', 'productos.ver']);
+  const api = await interceptarApi(page, ['inventario.ver', 'inventario.trasladar', 'inventario.almacenes.ver', 'productos.ver', 'reportes.exportar']);
   const solicitudes = [];
   let transferencias = [];
+  const filtrosTransito = [];
+  let filtrosExportacion = null;
   const operacion = {
     id: 708,
     tipo: 'transferencia',
@@ -2799,7 +2801,7 @@ test('registra y consulta traslados desde Almacenes con clave idempotente y cont
     contentType: 'application/json',
     body: JSON.stringify({ productos: { data: [{ id: 7, codigo: 'SKU-01', nombre: 'Producto demo', tipo: 'producto', controla_existencias: true }], current_page: 1, last_page: 1, total: 1 } }),
   }));
-  await page.route('**/api/inventario/transferencias**', async (route) => {
+  await page.route(/\/api\/inventario\/transferencias(?:\?.*)?$/, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     solicitudes.push({ method: request.method(), path: url.pathname, query: url.searchParams.toString(), body: request.postDataJSON?.() ?? null, authorization: request.headers().authorization });
@@ -2811,6 +2813,42 @@ test('registra y consulta traslados desde Almacenes con clave idempotente y cont
 
     const pagina = Number(url.searchParams.get('page') ?? 1);
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ transferencias: { data: transferencias, current_page: pagina, last_page: 1, per_page: 20, total: transferencias.length } }) });
+  });
+  const trasladoEnTransito = {
+    id: 709,
+    created_at: '2026-12-17T11:00:00Z',
+    referencia: 'TRANSITO-UI-709',
+    estado: 'en_transito',
+    cantidad_enviada: '3.000000',
+    cantidad_recibida: '1.000000',
+    usuario: { id: 8, name: 'Operador demo' },
+    almacen_origen: { id: 1, codigo: 'ALM-A', nombre: 'Almacén A' },
+    almacen_destino: { id: 2, codigo: 'ALM-B', nombre: 'Almacén B' },
+    producto: { id: 7, codigo: 'SKU-01', nombre: 'Producto demo' },
+    movimiento_salida: { asignaciones_lotes: [], asignaciones_series: [] },
+    recepciones: [],
+  };
+  await page.route(/\/api\/inventario\/transferencias-en-transito\/exportar(?:\?.*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    filtrosExportacion = url.searchParams;
+    api.solicitudes.push({ path: url.pathname, metodo: route.request().method(), query: url.searchParams.toString(), autorizacion: route.request().headers().authorization });
+    await route.fulfill({
+      status: 200,
+      contentType: 'text/csv; charset=UTF-8',
+      headers: { 'content-disposition': 'attachment; filename="traslados_en_transito_20261217_110000.csv"' },
+      body: '\uFEFFtraslado_id,referencia,estado\n709,TRANSITO-UI-709,en_transito\n',
+    });
+  });
+  await page.route(/\/api\/inventario\/transferencias-en-transito(?:\?.*)?$/, async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    filtrosTransito.push({ query: url.searchParams, authorization: request.headers().authorization });
+    api.solicitudes.push({ path: url.pathname, metodo: request.method(), query: url.searchParams.toString(), autorizacion: request.headers().authorization });
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ traslados: { data: [trasladoEnTransito], current_page: Number(url.searchParams.get('page') ?? 1), last_page: 1, per_page: 20, total: 1 } }),
+    });
   });
 
   await iniciarSesionYSeleccionarEmpresa(page);
@@ -2831,6 +2869,32 @@ test('registra y consulta traslados desde Almacenes con clave idempotente y cont
   expect(solicitudes.some(({ method, body }) => method === 'POST' && body?.almacen_origen_id === '1' && body?.almacen_destino_id === '2' && body?.producto_id === '7' && /^[0-9a-f-]{36}$/i.test(body?.clave_idempotencia ?? '') && !Object.hasOwn(body, 'empresa_id'))).toBe(true);
   expect(solicitudes.filter(({ path }) => path === '/api/inventario/transferencias').every(({ query }) => !query.includes('empresa_id'))).toBe(true);
   expect(solicitudes.every(({ authorization }) => authorization === 'Bearer pat-ui-e2e')).toBe(true);
+
+  await page.getByRole('button', { name: 'En tránsito' }).click();
+  const panelTransito = page.getByRole('region', { name: 'Historial de traslados en tránsito' });
+  await expect(panelTransito.getByRole('row').filter({ hasText: 'TRANSITO-UI-709' })).toBeVisible();
+  await panelTransito.getByLabel('Estado del traslado', { exact: true }).selectOption('en_transito');
+  await panelTransito.locator('#filtro-traslado-almacen').selectOption('1');
+  await panelTransito.locator('#filtro-traslado-producto').selectOption('7');
+  await panelTransito.getByLabel('Buscar referencia, producto o almacén').fill('TRANSITO-UI-709');
+  await panelTransito.getByRole('button', { name: 'Aplicar filtros' }).click();
+  await expect.poll(() => filtrosTransito.at(-1)?.query.toString()).toContain('estado=en_transito');
+  expect(filtrosTransito.at(-1).query.get('almacen_id')).toBe('1');
+  expect(filtrosTransito.at(-1).query.get('producto_id')).toBe('7');
+  expect(filtrosTransito.at(-1).query.get('buscar')).toBe('TRANSITO-UI-709');
+  expect(filtrosTransito.every(({ authorization }) => authorization === 'Bearer pat-ui-e2e')).toBe(true);
+  expect(filtrosTransito.every(({ query }) => !query.has('empresa_id'))).toBe(true);
+
+  const descarga = page.waitForEvent('download');
+  const respuestaExportacion = page.waitForResponse((response) => response.url().includes('/api/inventario/transferencias-en-transito/exportar?'));
+  await panelTransito.getByRole('button', { name: 'Exportar CSV completo' }).click();
+  expect((await respuestaExportacion).status()).toBe(200);
+  expect(filtrosExportacion?.get('estado')).toBe('en_transito');
+  expect(filtrosExportacion?.get('almacen_id')).toBe('1');
+  expect(filtrosExportacion?.get('producto_id')).toBe('7');
+  expect(filtrosExportacion?.get('buscar')).toBe('TRANSITO-UI-709');
+  expect(filtrosExportacion?.has('empresa_id')).toBe(false);
+  expect((await descarga).suggestedFilename()).toMatch(/^traslados_en_transito_\d{4}-\d{2}-\d{2}\.csv$/);
 });
 
 test('permite reintentar la carga de almacenes y productos para consultar el kardex', async ({ page }) => {

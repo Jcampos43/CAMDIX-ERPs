@@ -2,6 +2,22 @@ import { expect, test } from '@playwright/test';
 import process from 'node:process';
 import { navegarA } from './navegacion-erp.js';
 
+test.afterEach(async ({ page }) => {
+  const cerrarSesion = page.getByRole('button', { name: /Cerrar sesi/ });
+
+  try {
+    if (!(await cerrarSesion.isVisible())) return;
+    const respuestaCierre = page.waitForResponse((respuesta) => {
+      const url = new URL(respuesta.url());
+      return url.pathname === '/api/auth/logout' && respuesta.request().method() === 'POST';
+    }, { timeout: 5000 });
+    await cerrarSesion.click({ timeout: 5000 });
+    await respuestaCierre;
+  } catch {
+    // Preserve the original test failure when the UI/API is already unavailable.
+  }
+});
+
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = process.env.CAMDIX_E2E_API_BASE || 'http://127.0.0.1:8000/api';
 
@@ -237,7 +253,7 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   await expect(page.getByRole('heading', { name: 'Traslados entre almacenes', exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Almacén de origen', { exact: true }).selectOption(String(almacenOrigen.almacen.id));
   await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacenDestino.almacen.id));
-  await page.getByLabel('Producto inventariable', { exact: true }).selectOption(String(producto.producto.id));
+  await page.locator('#transito-producto').selectOption(String(producto.producto.id));
   await page.getByLabel(/Cantidad/).fill('2.000000');
   await page.getByLabel('Referencia', { exact: true }).fill(`TRASLADO-REAL-${suffix}`);
   await page.getByRole('button', { name: 'Registrar traslado', exact: true }).click();
@@ -274,6 +290,36 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   await expect(filaTransito.locator('td').nth(4)).toHaveText('en transito');
   await expect(filaTransito.locator('td').nth(6)).toHaveText('0.000000');
   await expect(filaTransito.locator('td').nth(7)).toHaveText('2.000000');
+
+  await page.getByLabel('Estado del traslado', { exact: true }).selectOption('en_transito');
+  await page.locator('#filtro-traslado-almacen').selectOption(String(almacenOrigen.almacen.id));
+  await page.locator('#filtro-traslado-producto').selectOption(String(producto.producto.id));
+  await page.getByLabel('Buscar referencia, producto o almacén').fill(`TRANSITO-REAL-${suffix}`);
+  const respuestaFiltros = page.waitForResponse((response) => (
+    response.url().includes('/api/inventario/transferencias-en-transito?')
+    && response.url().includes('estado=en_transito')
+    && response.url().includes(`almacen_id=${almacenOrigen.almacen.id}`)
+    && response.url().includes(`producto_id=${producto.producto.id}`)
+    && response.url().includes(encodeURIComponent(`TRANSITO-REAL-${suffix}`))
+  ));
+  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
+  expect((await respuestaFiltros).status()).toBe(200);
+  await expect(filaTransito).toBeVisible();
+
+  const respuestaExportacion = page.waitForResponse((response) => (
+    response.url().includes('/api/inventario/transferencias-en-transito/exportar?')
+    && response.url().includes('estado=en_transito')
+    && response.url().includes(`almacen_id=${almacenOrigen.almacen.id}`)
+    && response.url().includes(`producto_id=${producto.producto.id}`)
+    && response.url().includes(encodeURIComponent(`TRANSITO-REAL-${suffix}`))
+  ));
+  const descargaTraslados = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar CSV completo' }).click();
+  const respuestaCsv = await respuestaExportacion;
+  expect(respuestaCsv.status()).toBe(200);
+  expect(await respuestaCsv.headerValue('content-type')).toContain('text/csv');
+  expect((await respuestaCsv.text())).toContain(`TRANSITO-REAL-${suffix}`);
+  expect((await descargaTraslados).suggestedFilename()).toMatch(/^traslados_en_transito_\d{4}-\d{2}-\d{2}\.csv$/);
 
   const reporteAntesDeRecibir = await getJson('/reportes/inventario?pagina_transito=1&por_pagina=100');
   const posicionEnTransito = reporteAntesDeRecibir.reporte.transito.datos.find((item) => item.referencia === `TRANSITO-REAL-${suffix}`);

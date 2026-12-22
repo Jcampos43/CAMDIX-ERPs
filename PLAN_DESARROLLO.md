@@ -2289,3 +2289,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [ ] La migracion `2026_12_21_143000_add_auditoria_seleccion_manual_to_movimiento_inventario_series.php` no se aplico a MariaDB. Verificar el esquema aislado y el procedimiento de respaldo autorizado antes de habilitar auditoria individual de series en ese destino. No tocar `camdix_erp` ni los esquemas historicos.
 - [ ] Continuar con el bloque separado de historial de traslados: filtros server-side que ya soporta el API, exportacion CSV completa y pruebas de seguridad.
 - La operacion no recibe producto terminado, no capitaliza costos, no cierra WIP y no crea asientos. Mantener esas operaciones definitivas bloqueadas hasta validacion profesional.
+
+## Exportación de traslados en tránsito — 2026-12-21
+
+- [x] Agregar `GET /api/inventario/transferencias-en-transito/exportar` con búsqueda, estado, almacén y producto, transmitiendo todas las filas coincidentes por bloques.
+- [x] Mantener el ámbito en `empresa_actual`, rechazar `empresa_id` desde cliente, exigir lectura de inventario y exportación, y neutralizar celdas CSV.
+- [x] Integrar filtros y descarga en la pantalla de Almacenes; cubrir paginación mayor al tamaño visible, aislamiento, fórmulas, permisos y autenticación.
+- Verificación: PHPUnit completo **517/517 (6.418 aserciones)**; frontend **26/26**; Playwright **206 aprobadas / 12 integraciones optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se modificaron esquemas. La E2E real de esta nueva exportación sigue pendiente: un intento anterior falló antes de probarla por un selector ambiguo, ya corregido, pero no se repitió sobre Laravel/MariaDB. En el esquema sintético de concurrencia permanece un PAT de prueba creado por ese intento; la revocación limitada fue bloqueada por revisión automática antes de ejecutarse. No se debe eludir ese bloqueo.
+- ERP **79%** / MVP navegable **98%**, sin cambio. Siguiente bloque: continuar con brechas técnicas verificables independientes y no elevar avance por una exportación operativa.

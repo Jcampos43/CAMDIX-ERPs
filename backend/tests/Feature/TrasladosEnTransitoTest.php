@@ -13,6 +13,8 @@ use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -425,6 +427,78 @@ class TrasladosEnTransitoTest extends TestCase
             ->assertJsonMissing(['referencia' => 'REPORTE-TRANSITO-EMPRESA-A']);
     }
 
+    public function test_exportar_traslados_en_transito_aplica_filtros_exporta_todas_las_filas_y_aisla_empresa(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [$origenA, $destinoA, $productoA] = $this->prepararArticulo($empresaA, 'EXPORTAR-TRANSITO-A');
+        $this->registrarSaldo($tokenA, $origenA, $productoA, '30.000000', '4.5000000000');
+
+        for ($indice = 1; $indice <= 22; $indice++) {
+            $referencia = $indice === 1
+                ? '=HYPERLINK("TRANSITO-A-01")'
+                : 'TRANSITO-A-'.str_pad((string) $indice, 2, '0', STR_PAD_LEFT);
+
+            $this->solicitudConToken($tokenA)->postJson('/api/inventario/transferencias-en-transito', [
+                'almacen_origen_id' => $origenA->id,
+                'almacen_destino_id' => $destinoA->id,
+                'producto_id' => $productoA->id,
+                'cantidad' => '1.000000',
+                'referencia' => $referencia,
+                'clave_idempotencia' => sprintf('30000000-0000-4000-8000-%012d', $indice),
+            ])->assertCreated();
+        }
+
+        $pagina = $this->solicitudConToken($tokenA)->getJson(
+            '/api/inventario/transferencias-en-transito?estado=en_transito&almacen_id='.$origenA->id
+                .'&producto_id='.$productoA->id.'&buscar=TRANSITO-A&por_pagina=20'
+        )->assertOk()->assertJsonPath('traslados.total', 22);
+        $this->assertCount(20, $pagina->json('traslados.data'));
+
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        [$origenB, $destinoB, $productoB] = $this->prepararArticulo($empresaB, 'EXPORTAR-TRANSITO-B');
+        $this->registrarSaldo($tokenB, $origenB, $productoB, '5.000000', '2.0000000000');
+        $this->solicitudConToken($tokenB)->postJson('/api/inventario/transferencias-en-transito', [
+            'almacen_origen_id' => $origenB->id,
+            'almacen_destino_id' => $destinoB->id,
+            'producto_id' => $productoB->id,
+            'cantidad' => '1.000000',
+            'referencia' => 'TRANSITO-B-PRIVADO',
+            'clave_idempotencia' => '30000000-0000-4000-8000-000000000023',
+        ])->assertCreated();
+
+        $csv = $this->solicitudConToken($tokenA)->get(
+            '/api/inventario/transferencias-en-transito/exportar?estado=en_transito&almacen_id='.$origenA->id
+                .'&producto_id='.$productoA->id.'&buscar=TRANSITO-A'
+        )->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+
+        $this->assertStringContainsString('traslado_id,fecha_envio,referencia,estado,almacen_origen_codigo', $csv);
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertSame(22, substr_count($csv, 'TRANSITO-A-'));
+        $this->assertStringNotContainsString('TRANSITO-B-PRIVADO', $csv);
+        $this->assertStringNotContainsString('EXPORTAR-TRANSITO-B', $csv);
+
+        $this->solicitudConToken($tokenA)->get('/api/inventario/transferencias-en-transito/exportar?empresa_id='.$empresaB->id)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+    }
+
+    public function test_exportar_traslados_en_transito_exige_autenticacion_y_ambos_permisos(): void
+    {
+        [, $empresa, $tokenAdministrador] = $this->prepararAdministrador();
+        $tokenSoloInventario = $this->tokenConPermisos($empresa, 'solo inventario para exportar', ['inventario.ver']);
+        $tokenSoloExportacion = $this->tokenConPermisos($empresa, 'solo exportar traslados', ['reportes.exportar']);
+
+        $this->getJson('/api/inventario/transferencias-en-transito/exportar')->assertUnauthorized();
+        $this->solicitudConToken($tokenSoloInventario)
+            ->get('/api/inventario/transferencias-en-transito/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenSoloExportacion)
+            ->get('/api/inventario/transferencias-en-transito/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenAdministrador)
+            ->get('/api/inventario/transferencias-en-transito/exportar')->assertOk();
+    }
+
     private function prepararAdministrador(): array
     {
         $usuario = User::factory()->create();
@@ -479,5 +553,30 @@ class TrasladosEnTransitoTest extends TestCase
         Auth::forgetGuards();
 
         return $this->withToken($token);
+    }
+
+    /** @param list<string> $nombresPermisos */
+    private function tokenConPermisos(Empresa $empresa, string $nombreRol, array $nombresPermisos): string
+    {
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'usuario', 'activo' => true]);
+        $registrar = app(PermissionRegistrar::class);
+        $registrar->setPermissionsTeamId($empresa->id);
+        $rol = Role::query()->create([
+            'name' => $nombreRol.'-'.$empresa->id,
+            'guard_name' => 'web',
+            'empresa_id' => $empresa->id,
+        ]);
+        $rol->syncPermissions(array_map(
+            fn (string $permiso): Permission => Permission::findOrCreate($permiso, 'web'),
+            $nombresPermisos,
+        ));
+        $usuario->assignRole($rol);
+        $usuario->unsetRelation('roles')->unsetRelation('permissions');
+        $token = $usuario->createToken($nombreRol)->plainTextToken;
+        $usuario->tokens()->latest('id')->firstOrFail()->forceFill(['empresa_id' => $empresa->id])->save();
+        $registrar->setPermissionsTeamId(null);
+
+        return $token;
     }
 }
