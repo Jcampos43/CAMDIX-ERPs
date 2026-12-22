@@ -2287,7 +2287,7 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Persistir actor/motivo de seleccion manual en el historial de movimiento de serie mediante migracion aditiva; incluir UI desktop/movil con `ModalMaximizeButton` y cobertura E2E de lote y serie.
 - [x] Verificacion local SQLite dirigida: 34 pruebas / 474 aserciones; Playwright del flujo de fabricacion 8/8. La suite completa previa fue 515/6.368 antes de la prueba adicional de combinacion invalida; repetirla tras integrar el bloque logístico en curso.
 - [ ] La migracion `2026_12_21_143000_add_auditoria_seleccion_manual_to_movimiento_inventario_series.php` no se aplico a MariaDB. Verificar el esquema aislado y el procedimiento de respaldo autorizado antes de habilitar auditoria individual de series en ese destino. No tocar `camdix_erp` ni los esquemas historicos.
-- [ ] Continuar con el bloque separado de historial de traslados: filtros server-side que ya soporta el API, exportacion CSV completa y pruebas de seguridad.
+- [x] Completar el bloque de historial de traslados: filtros server-side, exportación CSV completa, aislamiento, permisos y neutralización de fórmulas.
 - La operacion no recibe producto terminado, no capitaliza costos, no cierra WIP y no crea asientos. Mantener esas operaciones definitivas bloqueadas hasta validacion profesional.
 
 ## Exportación de traslados en tránsito — 2026-12-21
@@ -2313,3 +2313,15 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificación: Feature terceros **9/9 (77 aserciones)**; PHPUnit **519/519 (6.441 aserciones)**; frontend **26/26**; Playwright **208/208 aprobadas, 12 integraciones optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados.
 - No se ejecutaron migraciones y no cambia ERP **79%** / MVP navegable **98%**.
 - La E2E real de exportación de traslados continúa sin evidencia: el lanzamiento del servicio fue rechazado por revisión automática antes de ejecutar. El PAT ficticio de una prueba anterior no se alteró. No se debe buscar una ruta alterna para borrar/revocar ese registro.
+
+## Continuidad verificada: exportación de productos e inicio local — 2026-12-21
+
+- [x] Añadir `GET /api/productos/exportar`, filtrado por búsqueda, tipo, estado y control de existencias. Exporta el conjunto completo por bloques dentro de `empresa_actual`, requiere `productos.ver` y `reportes.exportar`, rechaza `empresa_id` y neutraliza campos CSV.
+- [x] Incluir productos y servicios, categoría/unidad y afectación tributaria configurada; excluir el precio de compra referencial de esta exportación.
+- [x] Añadir la descarga al catálogo React, reutilizando búsqueda/tipo/estado activos y ocultándola si faltan permisos.
+- [x] Añadir preflight de puertos 8000, 5174 y 5173 al lanzador local, mensaje controlado ante conflicto y pruebas PowerShell para puerto ocupado/libre.
+- Verificación integrada: PHPUnit **521/521 (6.469 aserciones)**; frontend **26/26**; Playwright **210 aprobadas / 12 integraciones reales omitidas**; ESLint, Vite build, Pint `--test`, rutas, preflight PowerShell, lanzador `-CheckOnly` y diff check aprobados. Los dos E2E nuevos del catálogo están incluidos entre las pruebas aprobadas.
+- Sin cambios de esquema ni ejecución de migraciones. No se tocó MariaDB.
+- La E2E real del CSV de traslados sigue sin ejecutarse: la revisión automática bloqueó el inicio del servicio antes de que la prueba pudiera correr. El PAT de prueba previo se conserva sin alterarlo.
+- Se revisó el preview de costos de importación y no se acopló al expediente de embarque: el contrato actual recibe drivers manuales y no enlaza una recepción verificable. Añadir la relación ahora presentaría un vínculo que no persiste; queda pendiente hasta contar con IDs de orden/recepción y bases de distribución verificadas.
+- Avance conservador: ERP **79%** / MVP navegable **98%**. Siguiente tarea: evaluar si el preview de costos de importación puede derivar líneas y bases verificables desde recepciones reales, sin persistir valoración ni cambiar inventario; no asumir drivers ausentes.

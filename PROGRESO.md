@@ -3334,3 +3334,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificación integrada: Feature de terceros **9/9 (77 aserciones)**; PHPUnit completo **519/519 (6.441 aserciones)**; frontend **26/26**; Playwright completo **208 aprobadas / 12 integraciones optativas omitidas**, incluyendo 2 E2E mock de terceros y la verificación del modal de fabricación; ESLint, Vite build, Pint y `git diff --check` aprobados.
 - Sin migraciones ni DDL. ERP **79%** / MVP navegable **98%**, sin aumento por mejoras de exportación/UI.
 - Pendientes: la E2E real del CSV de traslados no pudo ejecutarse porque la revisión automática bloqueó el inicio del servicio temporal antes de ejecutarlo; el PAT ficticio de la E2E anterior sigue pendiente por el mismo límite. No se eludió el bloqueo.
+
+## Exportación de catálogo e inicio local — 2026-12-21
+
+- El catálogo de productos y servicios incorpora exportación CSV completa con filtros de búsqueda, tipo, estado y control de existencias. El backend deriva el ámbito de `empresa_actual`, exige `productos.ver` y `reportes.exportar`, rechaza el contexto recibido y neutraliza fórmulas. La exportación omite `precio_compra_referencial`.
+- React descarga el conjunto filtrado completo (no solo la página actual), reutiliza filtros visibles y oculta la acción cuando falta cualquiera de los permisos.
+- El lanzador local verifica que los puertos API/Laravel Vite/React Vite 8000, 5174 y 5173 estén disponibles y devuelve un mensaje claro si alguno está ocupado. Hay pruebas para puertos libres/ocupados y el caso del lanzador.
+- Verificación integrada: PHPUnit completo **521/521 (6.469 aserciones)**; `npm test` **26/26**; Playwright **210 aprobadas / 12 integraciones reales omitidas**; ESLint, Vite build, Pint `--test`, rutas, preflight PowerShell, `iniciar-desarrollo.ps1 -CheckOnly` y `git diff --check` aprobados.
+- No se ejecutaron migraciones ni se tocó MariaDB. El preview de costos de importación no se vinculó con embarques: no existe asociación API persistente ni drivers verificados por recepción.
+- Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**. La E2E real de exportación de traslados sigue pendiente por bloqueo antes de iniciar el servidor; el PAT ficticio preexistente permanece sin modificación.
+- Siguiente tarea concreta: evaluar si el preview de costos de importación puede derivar líneas y bases verificables desde recepciones reales; no persistir costos, cambiar inventario ni asumir drivers que el esquema no contenga.
