@@ -13,6 +13,7 @@ use App\Services\ProvisionarAdministradorInicialService;
 use App\Services\ResultadoPreliminarProduccionService;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -526,10 +527,15 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             return [$empresa, $token];
         };
 
-        [, $tokenA] = $crearMermas('94811000027', 'A', ['Dano A primero', 'Dano A segundo']);
+        [$empresaA, $tokenA] = $crearMermas('94811000027', 'A', ['Dano A primero', 'Dano A segundo']);
         [, $tokenB] = $crearMermas('94811000028', 'B', ['Dato privado empresa B']);
-        $desde = now()->toDateString();
-        $hasta = $desde;
+        $registradaUtc = DB::table('mermas_materiales_produccion')
+            ->where('empresa_id', $empresaA->getKey())
+            ->min('created_at');
+        $registro = CarbonImmutable::parse($registradaUtc, 'UTC');
+        $desde = $registro->subDay()->toDateString();
+        $hasta = $registro->addDay()->toDateString();
+        $this->assertSame(2, DB::table('mermas_materiales_produccion')->where('empresa_id', $empresaA->getKey())->count());
 
         $paginaUno = $this->solicitudConToken($tokenA)
             ->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}&pagina=1&por_pagina=1")
@@ -548,12 +554,50 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             ->assertJsonPath('reporte.paginacion.pagina', 2)
             ->assertJsonPath('reporte.datos.0.orden_codigo', 'OP-REPORTE-MERMA-A');
 
+        DB::table('mermas_materiales_produccion')
+            ->where('empresa_id', $empresaA->getKey())
+            ->where('motivo', 'Dano A primero')
+            ->update(['motivo' => '=HYPERLINK("https://example.test","x")']);
+        $respuestaCsv = $this->solicitudConToken($tokenA)
+            ->get("/api/fabricacion/mermas/exportar?desde={$desde}&hasta={$hasta}")
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+        $csv = $respuestaCsv->streamedContent();
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertStringContainsString('Dano A segundo', $csv);
+        $this->assertStringNotContainsString('Dato privado empresa B', $csv);
+        $this->assertStringContainsString('mermas_produccion_'.$desde.'_'.$hasta.'.csv', (string) $respuestaCsv->headers->get('content-disposition'));
+
+        $lector = User::factory()->create();
+        $empresaA->usuarios()->attach($lector->getKey(), ['rol' => 'consulta', 'activo' => true]);
+        $this->registrar->setPermissionsTeamId($empresaA->getKey());
+        try {
+            $rolLector = Role::query()->create([
+                'name' => 'consulta-mermas-'.$empresaA->getKey(),
+                'guard_name' => 'web',
+                'empresa_id' => $empresaA->getKey(),
+            ]);
+            $rolLector->syncPermissions([Permission::findOrCreate('fabricacion.ordenes.ver', 'web')]);
+            $lector->assignRole($rolLector);
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+        }
+        $this->solicitudConToken($this->crearToken($lector, $empresaA, 'lector-mermas'))
+            ->get("/api/fabricacion/mermas/exportar?desde={$desde}&hasta={$hasta}")
+            ->assertForbidden();
+
         $this->solicitudConToken($tokenA)
             ->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}&empresa_id=2")
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenA)
+            ->get("/api/fabricacion/mermas/exportar?desde={$desde}&hasta={$hasta}&empresa_id=2")
+            ->assertUnprocessable();
         Auth::forgetGuards();
         $this->withToken('')->getJson("/api/fabricacion/mermas?desde={$desde}&hasta={$hasta}")->assertUnauthorized();
+        $this->withToken('')->withHeader('Accept', 'application/json, text/csv')
+            ->get("/api/fabricacion/mermas/exportar?desde={$desde}&hasta={$hasta}")
+            ->assertUnauthorized();
     }
 
     public function test_merma_mayor_al_saldo_activo_se_rechaza_y_falla_el_kardex_sin_perder_la_reserva(): void
@@ -833,7 +877,7 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         $movimientosIniciales = $empresa->movimientosInventario()->count();
 
         $empresa->lotesInventario()->where('codigo_lote', 'LOTE-RESERVA-VENCE')->update([
-            'fecha_vencimiento' => now($empresa->zona_horaria ?: 'UTC')->subDay()->toDateString(),
+            'fecha_vencimiento' => now($empresa->zona_horaria ?: 'UTC')->subDays(5)->toDateString(),
         ]);
 
         $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", [

@@ -1,22 +1,23 @@
 # Plan maestro de finalización de CAMDIX ERP
-## Estado vigente del plan — 2026-12-18
+## Estado vigente del plan — 2026-12-21
 
-- La rama activa es `feature/umbrales-inventario`; el commit de cancelación auditada es `572eabe`. La candidata `v0.1.0-rc.1` conserva el commit `0f58ca8`; sin push.
-- Niveles de stock, lotes/series/vencimientos, reservas físicas, conteos trazables y traslados en tránsito ya están implementados. Sus pruebas dirigidas, E2E y carreras MariaDB que constan en el historial se consideran terminadas; no reabrirlas salvo fallo concreto o cambio de código.
-- Fabricación tiene catálogo de fórmulas versionadas, planificación inmutable y cancelación auditada. Las migraciones de cancelación `2026_12_18_100000` y `2026_12_18_101000` están aplicadas únicamente a la demo ficticia `camdix_erp_demo_20261216_d4388109`, después de respaldar y verificar una restauración; no inferir estado de otras bases.
-- Verificación vigente de cancelación: PHPUnit 462/462 (5.702 aserciones), frontend 26/26, Playwright 191 aprobadas/11 omitidas por opt-in, E2E real de cancelación 1/1, ESLint, Vite build, Pint y `git diff --check` aprobados. La rama quedó guardada en commit local `572eabe`.
-- Producción real y contabilidad integrada siguen bloqueadas para costo de WIP, capitalización, costos indirectos, variaciones y tratamiento de mermas hasta recibir validación contable especializada. Importaciones aduaneras requieren definición documental y validación de capitalización; la emisión fiscal permanece apagada mientras falte el artefacto/versionado oficial vigente comprobable.
-- Verificar siempre `migrate:status` en el destino concreto. El estado de una migración no se traslada entre `camdix_erp`, demo, esquemas de prueba y restauraciones; no migrar bases históricas de restauración.
-- Al 2026-12-18, `camdix_erp` tiene 62 migraciones `Ran` y 9 `Pending` (`2026_12_17_110000`, `160000`, `161000`, `170000`, `171000`, `180000`, `181000`, `2026_12_18_100000`, `101000`). La demo `camdix_erp_demo_20261216_d4388109` tiene 71 `Ran` y 0 `Pending`. No aplicar las pendientes a la principal hasta confirmar que todos sus datos permiten respaldo local sin cifrar y verificar una restauración; ya hay una demo aislada completamente migrada para validar fabricación.
+- Rama activa: `feature/umbrales-inventario`; HEAD verificado `d682f12 feat(compras): exportar seguimiento de importaciones`. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
+- Inventario trazable, reservas, conteos y traslados permanecen cerrados según pruebas dirigidas, E2E y carreras InnoDB documentadas; reabrir solo ante cambios o fallo reproducible.
+- Fabricación operativa disponible: fórmulas/versiones, planificación, consumos y mermas trazables, resultados preliminares no contabilizados e historial de mermas. En esta etapa se incorpora su exportación CSV completa. La producción valorizada, el cierre de órdenes y los asientos permanecen bloqueados por política contable pendiente.
+- Compras incluye órdenes/recepciones y seguimiento de embarques con exportación; no reconoce costos de importación. Capitalización aduanera requiere documentación y aprobación contable.
+- Verificación del bloque actual: PHPUnit **511/511 (6.300 aserciones)** con PHP 8.3.37; frontend **26/26**, E2E dirigido de mermas **1/1**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se modificó una base MariaDB.
+- No inferir el estado de migraciones entre `camdix_erp`, demo, esquemas de concurrencia o restauraciones. Los recuentos registrados para la base principal el 2026-12-18 son históricos y deben volver a comprobarse solo contra el destino exacto antes de cualquier migración.
+- La emisión fiscal real sigue apagada hasta validar artefactos oficiales SUNAT vigentes. Contabilidad definitiva, WIP, costos indirectos, capitalización, variaciones y tratamiento de mermas requieren validación profesional.
+- Porcentaje vigente comunicado: ERP **79%** / MVP navegable **98%**. Mantenerlos hasta acumular evidencia adicional; no equivalen a aceptación manual ni preparación productiva.
 
 ### Continuación prioritaria
 
-1. Dependencias auditadas con cero avisos conocidos; continuar revisión de controles de seguridad y documentar la política pendiente de expiración PAT/rate limits autenticados sin cambiar el comportamiento de sesiones existentes.
-2. Preparación técnica local para producción y documentación operativa; no publicar ni desplegar.
-3. Retomar fabricación operativa únicamente cuando se defina profesionalmente WIP/costo de salida; continuar el resto de áreas independientes mientras tanto.
-4. Mantener pendientes la revisión humana con lector de pantalla, la aceptación manual, la validación tributaria SUNAT y el ensayo en un entorno de producción; no afirmar 100%.
+1. Ampliar exportaciones operativas útiles y no contables, en particular resultados preliminares de fabricación por orden; conservar filtros, permisos, aislamiento y neutralización CSV.
+2. Seguir con brechas de integración React/API y reportes reales. Ejecutar E2E MariaDB solo en esquemas aislados existentes y autorizados; no tocar la base principal para experimentos.
+3. Preparación técnica local, seguridad y documentación operativa sin desplegar. Mantener pruebas de concurrencia MariaDB como evidencia distinta de SQLite.
+4. Mantener bloqueadas contabilización definitiva, costos finales de producción/importación y emisión fiscal hasta obtener validaciones especializadas/oficiales; la revisión manual accesible, aceptación del usuario y ensayo productivo también siguen pendientes.
 
-Actualizado: 2026-12-18. El encabezado «Estado vigente» registra el estado actual y supersede las notas históricas de fases anteriores. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
+Actualizado: 2026-12-21. El encabezado «Estado vigente» registra el estado actual y supersede las notas históricas de fases anteriores. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
 
 ## Estado de control
 

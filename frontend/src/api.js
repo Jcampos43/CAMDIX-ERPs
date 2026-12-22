@@ -65,7 +65,7 @@ export async function apiRequest(path, { token, method = 'GET', body, signal, se
 }
 
 export async function apiBlob(path, { token, signal, session = 'empresa' } = {}) {
-  const response = await fetchResponse(path, { token, signal, accept: 'text/csv' });
+  const response = await fetchResponse(path, { token, signal, accept: 'application/json, text/csv' });
   if (!response.ok) throw lanzarErrorRespuesta(response, await payloadDesdeRespuesta(response), session, token);
 
   return response.blob();

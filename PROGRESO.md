@@ -3271,3 +3271,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No se ejecutaron migraciones ni se modificaron bases MariaDB. Los dos DDL aditivos del seguimiento continúan pendientes de comprobación en un esquema MariaDB aislado y autorizado.
 - El avance estimado se mantiene en ERP 79% y MVP navegable 98%; no cambia la aceptación manual ni los bloqueos contables/fiscales.
 - Próximo paso: escoger del plan una mejora independiente con respaldo de pruebas y que no requiera habilitar operaciones contables definitivas.
+
+## Exportación operativa de mermas de fabricación — 2026-12-21
+
+- Añadido `GET /api/fabricacion/mermas/exportar`, con el periodo inclusivo máximo de 366 días, aislamiento desde `empresa_actual`, rechazo de `empresa_id`, permisos simultáneos `fabricacion.ordenes.ver` y `reportes.exportar`, y lectura por bloques sin paginación de pantalla. El CSV neutraliza texto con `CsvSeguro` y no incluye snapshots de costos.
+- La pantalla de fabricación descarga el historial con los filtros visibles y muestra errores de API de forma controlada. `apiBlob` anuncia aceptación de JSON y CSV para que auth y validación conserven respuestas JSON.
+- Añadidas pruebas de exportación completa, fórmula CSV, aislamiento, rechazo de ámbito cliente, permisos y auth; E2E dirigido de Playwright verifica la descarga del blob y el rango filtrado con respuestas de API simuladas. No sustituye una E2E de Laravel/MariaDB real.
+- PHP 8.3.37: suite backend **511/511 (6.300 aserciones)**; frontend **26/26**; E2E dirigido **1/1**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- Dos pruebas de reservas usaban fechas cercanas al día de expiración. Se robustecieron con margen temporal para afirmar realmente que el lote ya venció; se respeta que el lote siga utilizable durante su fecha de vencimiento y que la salida se bloquee después.
+- No se ejecutaron migraciones ni se modificaron bases MariaDB. Sin cambio de porcentaje: ERP **79%** / MVP navegable **98%**; la aceptación manual, validación contable/tributaria y preparación productiva siguen separadas.
+- Próxima tarea concreta: exportar el historial de resultados preliminares por orden con la misma separación explícita de costos y contabilización, y continuar luego con las brechas operativas no bloqueadas que marque el plan.

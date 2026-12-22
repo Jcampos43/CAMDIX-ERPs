@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO } from './fechasEmpresa.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import RecepcionesPreliminaresProduccionPanel from './RecepcionesPreliminaresProduccionPanel.jsx';
@@ -94,6 +94,8 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [hastaMermas, setHastaMermas] = useState(hoyEmpresa);
   const [cargandoMermas, setCargandoMermas] = useState(false);
   const [errorMermas, setErrorMermas] = useState('');
+  const [exportandoMermas, setExportandoMermas] = useState(false);
+  const [errorExportacionMermas, setErrorExportacionMermas] = useState('');
   const claveReserva = useRef(null);
   const claveLiberacion = useRef(null);
   const claveConsumo = useRef(null);
@@ -101,6 +103,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0, mermas: 0, costos: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
+  const puedeExportarMermas = puedeVer && permissions.includes('reportes.exportar');
   const puedeVerCostos = puedeVer && permissions.includes('fabricacion.ordenes.costos.ver');
   const puedePlanificar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('fabricacion.formulas.ver');
   const puedeCancelar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.cancelar');
@@ -134,6 +137,27 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       if (actual === solicitudes.current.mermas) setCargandoMermas(false);
     }
   }, [desdeMermas, hastaMermas, paginaMermas, puedeVer, token]);
+
+  const exportarMermas = async () => {
+    const parametros = new URLSearchParams({ desde: desdeMermas, hasta: hastaMermas });
+    setExportandoMermas(true);
+    setErrorExportacionMermas('');
+    try {
+      const archivo = await apiBlob(`/fabricacion/mermas/exportar?${parametros.toString()}`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `mermas_produccion_${desdeMermas}_${hastaMermas}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (fallo) {
+      setErrorExportacionMermas(fallo.message || 'No se pudo exportar el historial de mermas.');
+    } finally {
+      setExportandoMermas(false);
+    }
+  };
 
   const cargar = useCallback(async (paginaSolicitada = pagina, termino = buscarAplicado) => {
     if (!puedeVer) { setCargando(false); return; }
@@ -465,13 +489,14 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     <ErrorApi error={error} onRetry={() => cargar()} />
     <div className="formula-inline-actions formula-history-toggle"><button type="button" className="secondary-button" aria-expanded={mostrarHistorialMermas} aria-controls="fabricacion-historial-mermas" onClick={() => { const mostrar = !mostrarHistorialMermas; setMostrarHistorialMermas(mostrar); if (mostrar) cargarMermas(1); }} disabled={cargandoMermas}>Historial de mermas</button></div>
     {mostrarHistorialMermas && <section id="fabricacion-historial-mermas" className="formula-detail-panel formula-reservation-panel" aria-labelledby="fabricacion-historial-mermas-title">
-      <header className="formula-reservation-heading"><div><span className="eyebrow">TRAZABILIDAD OPERATIVA</span><h2 id="fabricacion-historial-mermas-title">Historial de mermas de producción</h2></div><button type="button" className="secondary-button" onClick={() => cargarMermas()} disabled={cargandoMermas}>{cargandoMermas ? 'Actualizando...' : 'Actualizar'}</button></header>
+      <header className="formula-reservation-heading"><div><span className="eyebrow">TRAZABILIDAD OPERATIVA</span><h2 id="fabricacion-historial-mermas-title">Historial de mermas de producción</h2></div><div className="formula-inline-actions">{puedeExportarMermas && <button type="button" className="secondary-button" onClick={exportarMermas} disabled={exportandoMermas || !desdeMermas || !hastaMermas}>{exportandoMermas ? 'Preparando CSV...' : 'Exportar CSV'}</button>}<button type="button" className="secondary-button" onClick={() => cargarMermas()} disabled={cargandoMermas}>{cargandoMermas ? 'Actualizando...' : 'Actualizar'}</button></div></header>
       <form className="formula-search" role="search" onSubmit={(event) => { event.preventDefault(); cargarMermas(1); }}>
         <label htmlFor="mermas-produccion-desde">Desde</label><input id="mermas-produccion-desde" type="date" value={desdeMermas} max={hastaMermas} onChange={(event) => setDesdeMermas(event.target.value)} required />
         <label htmlFor="mermas-produccion-hasta">Hasta</label><input id="mermas-produccion-hasta" type="date" value={hastaMermas} min={desdeMermas} onChange={(event) => setHastaMermas(event.target.value)} required />
         <button type="submit" className="secondary-button" disabled={cargandoMermas || !desdeMermas || !hastaMermas}>{cargandoMermas ? 'Consultando...' : 'Consultar'}</button>
       </form>
       <p className="formula-help">Consulta cantidades, motivos, orden, almacén y movimiento asociado. Este historial no presenta costos como resultado contable.</p>
+      <ErrorApi error={errorExportacionMermas} />
       <ErrorApi error={errorMermas} onRetry={() => cargarMermas()} />
       {cargandoMermas && mermas.length === 0 ? <p className="formula-loading" role="status" aria-live="polite">Consultando historial de mermas...</p>
         : mermas.length === 0 ? <p className="formula-empty-version">No hay mermas registradas para el período seleccionado.</p>

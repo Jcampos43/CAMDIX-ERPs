@@ -53,7 +53,7 @@ async function iniciarEmpresa(page, permisos, { soloLectura = false, reservasIni
     if (path === '/api/empresas') return responder(200, { empresas: [empresa] });
     if (path === '/api/empresa-activa' && method === 'GET') return responder(409, { message: 'Selecciona una empresa.' });
     if (path === '/api/empresa-activa' && method === 'PUT') return responder(200, { empresa });
-    if (path === '/api/suscripcion') return responder(200, { suscripcion: { estado: 'activa', puede_escribir: !soloLectura, solo_lectura: soloLectura, modulos_habilitados: ['inventario'] } });
+    if (path === '/api/suscripcion') return responder(200, { suscripcion: { estado: 'activa', puede_escribir: !soloLectura, solo_lectura: soloLectura, modulos_habilitados: ['inventario', 'reportes'] } });
     if (path === '/api/permisos/efectivos') return responder(200, { empresa_id: empresa.id, permisos });
     if (path === '/api/fabricacion/ordenes' && method === 'GET') return responder(200, { ordenes: { data: [orden], current_page: 1, last_page: 1, per_page: 20, total: 1 } });
     if (path === `/api/fabricacion/ordenes/${orden.id}` && method === 'GET') return responder(200, { orden });
@@ -242,14 +242,17 @@ test('fabricacion: registra merma autorizada con motivo y clave idempotente', as
   expect(mermas[0]).not.toHaveProperty('empresa_id');
 });
 
-test('fabricacion: consulta historial paginado de mermas sin exponer costos ni empresa_id', async ({ page }) => {
-  const permisos = ['fabricacion.ordenes.ver'];
+test('fabricacion: consulta y exporta el historial paginado de mermas sin exponer costos ni empresa_id', async ({ page }) => {
+  const permisos = ['fabricacion.ordenes.ver', 'reportes.exportar'];
   const consultas = [];
   const prepararOrden = async () => {
     await page.route('**/api/fabricacion/mermas**', async (route) => {
       const request = route.request();
       const url = new URL(request.url());
       consultas.push({ method: request.method(), params: Object.fromEntries(url.searchParams.entries()) });
+      if (url.pathname.endsWith('/exportar')) {
+        return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFForden,cantidad\nOP-MERMA,0.500000\n' });
+      }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         reporte: {
           periodo: { desde: url.searchParams.get('desde'), hasta: url.searchParams.get('hasta') },
@@ -282,5 +285,13 @@ test('fabricacion: consulta historial paginado de mermas sin exponer costos ni e
   expect(consultas[0].method).toBe('GET');
   expect(consultas[0].params).toMatchObject({ pagina: '1', por_pagina: '20' });
   expect(consultas[0].params).not.toHaveProperty('empresa_id');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toMatch(/^mermas_produccion_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/);
+  expect(consultas).toHaveLength(2);
+  expect(consultas[1].params).toHaveProperty('desde');
+  expect(consultas[1].params).toHaveProperty('hasta');
+  expect(consultas[1].params).not.toHaveProperty('pagina');
+  expect(consultas[1].params).not.toHaveProperty('empresa_id');
   await expect(page.getByRole('table', { name: 'Historial de mermas de producción' })).not.toContainText('costo_total_snapshot');
 });

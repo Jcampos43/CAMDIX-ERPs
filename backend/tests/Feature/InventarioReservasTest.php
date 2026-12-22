@@ -528,7 +528,7 @@ class InventarioReservasTest extends TestCase
         $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
         $reserva = $this->reservar($token, $pedido, $almacen->id, '1', 'reserva-vence');
 
-        $this->travelTo(now()->addDays(2));
+        $this->travelTo(now()->addDays(5));
         try {
             $this->despachar($token, $pedido, $almacen->id, '1', 'DESP-LOTE-VENCIDO')->assertStatus(409);
             $this->assertDatabaseHas('inventario_reservas', [

@@ -312,6 +312,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/fabricacion/ordenes/{orden}/reservas/{reserva}/mermas', [OrdenProduccionController::class, 'registrarMermaMaterial'])
         ->whereNumber(['orden', 'reserva']);
     Route::get('/fabricacion/mermas', [OrdenProduccionController::class, 'mermas']);
+    Route::get('/fabricacion/mermas/exportar', [OrdenProduccionController::class, 'exportarMermas']);
     Route::post('/fabricacion/ordenes/{orden}/cancelar', [OrdenProduccionController::class, 'cancelar'])->whereNumber('orden');
 
     Route::get('/compras/embarques', [SeguimientoImportacionController::class, 'index']);

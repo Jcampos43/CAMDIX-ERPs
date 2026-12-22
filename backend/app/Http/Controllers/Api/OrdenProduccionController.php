@@ -17,6 +17,7 @@ use App\Services\MermaMaterialProduccionService;
 use App\Services\ReporteCostosMaterialesProduccionService;
 use App\Services\ReporteMermasProduccionService;
 use App\Services\ReservaMaterialProduccionService;
+use App\Support\CsvSeguro;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrdenProduccionController extends Controller
 {
@@ -273,6 +275,53 @@ class OrdenProduccionController extends Controller
                 $filtros['por_pagina'] ?? 20,
             ),
         ]);
+    }
+
+    public function exportarMermas(Request $request, ReporteMermasProduccionService $servicio): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('fabricacion.ordenes.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $request->headers->set('Accept', 'application/json');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'desde' => ['required', 'date_format:Y-m-d'],
+            'hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:desde'],
+        ]);
+        $servicio->validarPeriodo($filtros['desde'], $filtros['hasta']);
+        $filas = $servicio->exportar($empresa, $filtros['desde'], $filtros['hasta']);
+        $nombre = 'mermas_produccion_'.$filtros['desde'].'_'.$filtros['hasta'].'.csv';
+
+        return response()->streamDownload(static function () use ($filas): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'orden', 'producto_codigo', 'producto', 'almacen_codigo', 'almacen', 'cantidad',
+                'motivo', 'usuario', 'movimiento_id', 'tipo_movimiento', 'registrada_at',
+            ]);
+
+            foreach ($filas as $fila) {
+                fputcsv($salida, [
+                    CsvSeguro::texto($fila['orden_codigo']),
+                    CsvSeguro::texto($fila['producto_codigo']),
+                    CsvSeguro::texto($fila['producto_nombre']),
+                    CsvSeguro::texto($fila['almacen_codigo']),
+                    CsvSeguro::texto($fila['almacen_nombre']),
+                    $fila['cantidad'],
+                    CsvSeguro::texto($fila['motivo']),
+                    CsvSeguro::texto($fila['usuario_nombre']),
+                    $fila['movimiento_id'],
+                    CsvSeguro::texto($fila['tipo_movimiento']),
+                    CsvSeguro::texto($fila['registrada_at']),
+                ]);
+            }
+
+            fclose($salida);
+        }, $nombre, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function costosOperativos(Request $request, string $orden, ReporteCostosMaterialesProduccionService $servicio): JsonResponse

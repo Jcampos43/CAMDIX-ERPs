@@ -125,7 +125,7 @@ test('descarga CSV con Bearer y Accept apropiados', async () => {
 
   assert.equal(request.url, '/api/reportes/ventas/exportar');
   assert.equal(request.headers.Authorization, 'Bearer pat-exportacion');
-  assert.equal(request.headers.Accept, 'text/csv');
+  assert.equal(request.headers.Accept, 'application/json, text/csv');
   assert.equal(await blob.text(), 'fecha,total\n2026-12-09,20.00\n');
 });
 

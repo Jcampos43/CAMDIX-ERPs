@@ -35,6 +35,7 @@ class SeguimientoImportacionController extends Controller
     {
         $this->authorize('reportes.exportar');
         $this->authorize('compras.importaciones.ver');
+        $request->headers->set('Accept', 'application/json');
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
             'buscar' => ['sometimes', 'string', 'max:100'],
