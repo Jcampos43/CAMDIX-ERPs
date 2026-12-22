@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Empresa;
 use App\Models\EmpresaUsuario;
+use App\Models\Producto;
 use App\Models\SeguimientoImportacion;
 use App\Models\User;
 use App\Services\CompraService;
@@ -151,6 +152,156 @@ class SeguimientoImportacionApiTest extends TestCase
             ])
             ->assertUnprocessable();
         $this->assertDatabaseCount('seguimiento_importacion_recepciones', 1);
+    }
+
+    public function test_previsualiza_costos_desde_recepciones_vinculadas_sin_escribir_movimientos(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('preview-costos-recepcion');
+        [$orden, , , $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'PREVIEW-COSTOS');
+        $recepcion = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-PREVIEW-COSTOS');
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+                'clave_idempotencia' => (string) Str::uuid(),
+                'recepcion_compra_ids' => [$recepcion->getKey()],
+            ])
+            ->assertCreated();
+
+        $recepcionesAntes = DB::table('recepciones_compra')->count();
+        $vinculosAntes = DB::table('seguimiento_importacion_recepciones')->count();
+        $operacionesAntes = DB::table('operaciones_inventario')->count();
+        $respuesta = $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/costos-importacion/previsualizar", [
+                'conceptos_costos' => [[
+                    'tipo' => 'flete',
+                    'importe' => '24.00',
+                    'moneda' => 'PEN',
+                    'fecha_reconocimiento' => '2026-12-21',
+                    'base_distribucion' => 'cantidad',
+                    'directamente_atribuible' => true,
+                ]],
+            ])
+            ->assertOk();
+
+        $respuesta->assertJsonPath('previsualizacion.origen.tipo', 'embarque')
+            ->assertJsonPath('previsualizacion.origen.id', $embarque)
+            ->assertJsonPath('previsualizacion.origen.recepciones.0.id', $recepcion->getKey())
+            ->assertJsonPath('previsualizacion.origen.base_distribucion', 'cantidad')
+            ->assertJsonPath('previsualizacion.origen.unidad_medida', 'und')
+            ->assertJsonPath('previsualizacion.total_capitalizable_preliminar', '24.0000000000')
+            ->assertJsonPath('previsualizacion.inventario_actualizado', false)
+            ->assertJsonPath('previsualizacion.contabilizacion_definitiva_habilitada', false);
+        $this->assertDatabaseCount('recepciones_compra', $recepcionesAntes);
+        $this->assertDatabaseCount('seguimiento_importacion_recepciones', $vinculosAntes);
+        $this->assertDatabaseCount('operaciones_inventario', $operacionesAntes);
+        $this->assertDatabaseCount('facturas_proveedor', 0);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/costos-importacion/previsualizar", [
+                'empresa_id' => 999999,
+                'conceptos_costos' => [[
+                    'tipo' => 'flete',
+                    'importe' => '24.00',
+                    'moneda' => 'PEN',
+                    'fecha_reconocimiento' => '2026-12-21',
+                    'base_distribucion' => 'cantidad',
+                    'directamente_atribuible' => true,
+                ]],
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['empresa_id']);
+    }
+
+    public function test_preview_de_importacion_no_revela_embarque_ajeno_y_exige_permiso_de_seguimiento(): void
+    {
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('preview-costos-tenant-a');
+        [$empresaB, $usuarioB, $tokenB] = $this->prepararAdministrador('preview-costos-tenant-b');
+        [$ordenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'PREVIEW-TENANT-A');
+        $embarqueA = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-PREVIEW-TENANT-A');
+
+        $costos = ['conceptos_costos' => [[
+            'tipo' => 'flete',
+            'importe' => '1.00',
+            'moneda' => 'PEN',
+            'fecha_reconocimiento' => '2026-12-21',
+            'base_distribucion' => 'cantidad',
+            'directamente_atribuible' => true,
+        ]]];
+        $this->solicitudConToken($tokenB)
+            ->postJson("/api/compras/embarques/{$embarqueA}/costos-importacion/previsualizar", $costos)
+            ->assertNotFound();
+
+        $tokenSinImportaciones = $this->tokenConPermisos(
+            $empresaA,
+            'preview-costos-sin-importaciones',
+            ['compras.ver', 'compras.facturas.ver'],
+        );
+        $this->solicitudConToken($tokenSinImportaciones)
+            ->postJson("/api/compras/embarques/{$embarqueA}/costos-importacion/previsualizar", $costos)
+            ->assertForbidden();
+
+        $embarqueSinRecepciones = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-PREVIEW-SIN-RECEPCION');
+        $this->solicitudConToken($tokenA)
+            ->postJson("/api/compras/embarques/{$embarqueSinRecepciones}/costos-importacion/previsualizar", $costos)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['embarque']);
+
+        $this->assertSame(0, $this->solicitudConToken($tokenB)->getJson('/api/compras/embarques')->assertOk()->json('seguimientos_importacion.total'));
+        $this->assertNotNull($usuarioB);
+    }
+
+    public function test_preview_vinculado_rechaza_bases_sin_datos_y_unidades_distintas(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('preview-costos-bases');
+        [$orden, $proveedor, , $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'PREVIEW-BASE-A');
+        $ordenDos = app(CompraService::class)->crear($empresa, $usuario, [
+            'tercero_id' => $proveedor->getKey(),
+            'numero' => 'OC-PREVIEW-BASE-DOS',
+            'fecha' => '2026-12-21',
+            'detalles' => [[
+                'producto_id' => $this->crearProductoConUnidad($empresa, 'kg', 'PREVIEW-BASE-B')->getKey(),
+                'cantidad' => '3',
+                'precio_unitario' => '5.00',
+            ]],
+        ]);
+        $ordenDos = app(CompraService::class)->aprobar($empresa, $usuario, (int) $ordenDos->getKey());
+        $recepcionUno = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $recepcionDos = app(CompraService::class)->registrarRecepcion($empresa, $usuario, (int) $ordenDos->getKey(), [
+            'almacen_id' => $almacen->getKey(),
+            'numero' => 'REC-PREVIEW-BASE-DOS',
+            'fecha' => '2026-12-21',
+            'detalles' => [[
+                'detalle_id' => $ordenDos->detalles()->firstOrFail()->getKey(),
+                'cantidad' => '1',
+                'costo_unitario' => '5.00',
+            ]],
+        ]);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey(), $ordenDos->getKey()], 'BL-PREVIEW-BASES');
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+                'clave_idempotencia' => (string) Str::uuid(),
+                'recepcion_compra_ids' => [$recepcionUno->getKey(), $recepcionDos->getKey()],
+            ])
+            ->assertCreated();
+
+        $costoPeso = ['conceptos_costos' => [[
+            'tipo' => 'flete', 'importe' => '10.00', 'moneda' => 'PEN',
+            'fecha_reconocimiento' => '2026-12-21', 'base_distribucion' => 'peso', 'directamente_atribuible' => true,
+        ]]];
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/costos-importacion/previsualizar", $costoPeso)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['conceptos_costos.0.base_distribucion']);
+
+        $costoCantidad = ['conceptos_costos' => [[
+            'tipo' => 'flete', 'importe' => '10.00', 'moneda' => 'PEN',
+            'fecha_reconocimiento' => '2026-12-21', 'base_distribucion' => 'cantidad', 'directamente_atribuible' => true,
+        ]]];
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/costos-importacion/previsualizar", $costoCantidad)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['conceptos_costos.0.base_distribucion']);
     }
 
     public function test_usuario_sin_permiso_no_puede_consultar_ni_gestionar_seguimientos(): void
@@ -410,6 +561,26 @@ class SeguimientoImportacionApiTest extends TestCase
                 'cantidad' => '2',
                 'costo_unitario' => '3.50',
             ]],
+        ]);
+    }
+
+    private function crearProductoConUnidad(Empresa $empresa, string $simbolo, string $codigo): Producto
+    {
+        $unidad = $empresa->unidadesMedida()->create([
+            'codigo' => $codigo,
+            'descripcion' => 'Unidad '.$simbolo,
+            'simbolo' => $simbolo,
+            'activo' => true,
+        ]);
+
+        return $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->getKey(),
+            'codigo' => $codigo,
+            'nombre' => 'Producto '.$codigo,
+            'tipo' => 'producto',
+            'precio_venta' => '10.00',
+            'controla_existencias' => true,
+            'activo' => true,
         ]);
     }
 

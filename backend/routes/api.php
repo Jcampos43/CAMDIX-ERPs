@@ -172,6 +172,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::patch('/facturas-proveedor/{factura}', [FacturaProveedorController::class, 'update']);
     Route::post('/facturas-proveedor/{factura}/confirmar', [FacturaProveedorController::class, 'confirmar']);
     Route::post('/compras/costos-importacion/previsualizar', [PrevisualizacionCostosContablesController::class, 'importacion']);
+    Route::post('/compras/embarques/{embarque}/costos-importacion/previsualizar', [PrevisualizacionCostosContablesController::class, 'importacionDesdeEmbarque']);
     Route::get('/documentos-financieros-venta', [DocumentoFinancieroVentaController::class, 'index']);
     Route::get('/documentos-financieros-venta/{documento}/preparacion-electronica', [DocumentoFinancieroVentaController::class, 'preparacionElectronica']);
     Route::get('/documentos-financieros-venta/{documento}', [DocumentoFinancieroVentaController::class, 'show']);

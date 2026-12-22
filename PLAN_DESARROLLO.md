@@ -2325,3 +2325,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - La E2E real del CSV de traslados sigue sin ejecutarse: la revisión automática bloqueó el inicio del servicio antes de que la prueba pudiera correr. El PAT de prueba previo se conserva sin alterarlo.
 - Se revisó el preview de costos de importación y no se acopló al expediente de embarque: el contrato actual recibe drivers manuales y no enlaza una recepción verificable. Añadir la relación ahora presentaría un vínculo que no persiste; queda pendiente hasta contar con IDs de orden/recepción y bases de distribución verificadas.
 - Avance conservador: ERP **79%** / MVP navegable **98%**. Siguiente tarea: evaluar si el preview de costos de importación puede derivar líneas y bases verificables desde recepciones reales, sin persistir valoración ni cambiar inventario; no asumir drivers ausentes.
+
+## Costos preliminares de importacion desde recepciones vinculadas - 2026-12-21
+
+- [x] Agregar POST /api/compras/embarques/{embarque}/costos-importacion/previsualizar, limitado al embarque y recepciones de empresa_actual, con permisos compras.ver, compras.facturas.ver y compras.importaciones.ver.
+- [x] Derivar cantidades desde recepciones vinculadas mediante el pivot de empresa; aceptar solo una unidad comun, rechazar devoluciones y bloquear drivers valor/peso/volumen que no esten respaldados por el esquema.
+- [x] Integrar la fuente opcional en React, ocultarla sin permiso y descartar expedientes/resultados cuando cambia la empresa activa. Las lineas manuales siguen disponibles cuando no se escoge una fuente.
+- Verificacion: Feature de importaciones 13/13 (104 aserciones); PHPUnit completo 524/524 (6.510 aserciones); frontend unitario 26/26; Playwright 211 aprobadas / 12 integraciones reales omitidas y E2E dirigida de cambio de empresa 2/2; ESLint, Vite build, Pint y git diff --check aprobados.
+- No hubo migraciones ni cambios en MariaDB. La vista previa no persiste valores ni actualiza inventario, facturas, CxP o contabilidad.
+- Esta entrada actualiza la nota previa que indicaba que el preview no estaba enlazado. El enlace es operativo y preliminar; no completa la capitalizacion de importaciones ni habilita asientos. Mantener ERP 79% / MVP navegable 98%.
+- Proximo pendiente: validar una fuente de valor/peso/volumen y el expediente de gastos de importacion antes de extender drivers; si no hay datos fuente, continuar con otro bloque independiente del plan.

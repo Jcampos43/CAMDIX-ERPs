@@ -103,7 +103,7 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, fal
     escrituras: [],
     eliminaciones: [],
   };
-  const politicaContable = { escrituras: [], importaciones: [], producciones: [] };
+  const politicaContable = { escrituras: [], importaciones: [], importacionesDesdeEmbarque: [], producciones: [] };
   const controlPerfilEmpresa = { intentosCarga: 0, fallos: 0, permitirRecuperacion: false };
   const controlSeries = { intentosCarga: 0, fallos: 0, escrituras: 0, permitirRecuperacion: false };
   const controlAfectacionesTributarias = { intentosCarga: 0, fallos: 0, escrituras: 0, permitirRecuperacion: false };
@@ -301,6 +301,15 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, fal
       return responder(200, { ordenes: [{ id: 51, codigo: 'OP-E2E-51', estado: 'en_proceso', producto_nombre_snapshot: 'Producto demo' }] });
     }
 
+    if (politicaContableE2E && path === '/api/compras/embarques' && metodo === 'GET') {
+      const embarque = Number(empresaActiva?.id) === Number(segundaEmpresa.id)
+        ? { id: 72, referencia_transporte: 'BL-EMPRESA-B', proveedor: { razon_social: 'Proveedor B' }, cantidad_recepciones: 1 }
+        : { id: 71, referencia_transporte: 'BL-IMPORTACION-E2E', proveedor: { razon_social: 'Proveedor demo' }, cantidad_recepciones: 1 };
+      return responder(200, { seguimientos_importacion: { data: [
+        embarque,
+      ], current_page: 1, total: 1 } });
+    }
+
     if (politicaContableE2E && path === '/api/compras/costos-importacion/previsualizar' && metodo === 'POST') {
       const body = request.postDataJSON();
       politicaContable.importaciones.push(body);
@@ -308,6 +317,17 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, fal
         estado: 'preliminar_no_contabilizado', moneda_base: 'PEN', total_capitalizable_preliminar: '10.0000000000',
         lineas_destino: [{ referencia: body.lineas_destino[0].referencia, importe_costos_asignado_preliminar: '10.0000000000' }],
         costos_excluidos: [], contabilizacion_definitiva_habilitada: false, advertencia: 'Solo vista previa.',
+      } });
+    }
+
+    if (politicaContableE2E && /^\/api\/compras\/embarques\/\d+\/costos-importacion\/previsualizar$/.test(path) && metodo === 'POST') {
+      const body = request.postDataJSON();
+      politicaContable.importacionesDesdeEmbarque.push({ path, body });
+      return responder(200, { previsualizacion: {
+        estado: 'preliminar_no_contabilizado', moneda_base: 'PEN', total_capitalizable_preliminar: '24.0000000000',
+        lineas_destino: [{ referencia: 'REC-701-DET-800', importe_costos_asignado_preliminar: '24.0000000000' }],
+        costos_excluidos: [], contabilizacion_definitiva_habilitada: false,
+        advertencia: 'Simulación basada en una recepción vinculada. No persiste importes.',
       } });
     }
 
@@ -7697,6 +7717,7 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   await navegarA(page, 'Política contable');
 
   await expect(page.getByText('Contabilización definitiva deshabilitada')).toBeVisible();
+  await expect(page.getByLabel('Fuente verificable de recepción (opcional)')).toHaveCount(0);
   expect(await escanearContrasteVisible(page), 'Política contable').toEqual([]);
   expect(await escanearNombresAccesibles(page), 'Controles de política contable').toEqual([]);
   await page.getByLabel('Base de distribución predeterminada').selectOption('peso');
@@ -7723,6 +7744,56 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   expect(api.politicaContable.importaciones[0]).not.toHaveProperty('empresa_id');
   expect(api.politicaContable.producciones[0].body).not.toHaveProperty('empresa_id');
   expect(api.solicitudes.some(({ path, metodo, autorizacion }) => path === '/api/configuracion/politica-contable' && metodo === 'PUT' && autorizacion === 'Bearer pat-ui-e2e')).toBe(true);
+});
+
+test('previsualiza costos usando recepciones vinculadas sin enviar empresas ni líneas manuales', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'configuracion.ver', 'compras.ver', 'compras.facturas.ver', 'compras.importaciones.ver',
+  ], { politicaContableE2E: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación');
+  await expect(fuente).toBeVisible();
+  await expect(fuente).toContainText('BL-IMPORTACION-E2E');
+  await fuente.selectOption('71');
+  await page.getByLabel('Importe', { exact: true }).fill('24.00');
+  await page.getByRole('button', { name: 'Calcular vista previa' }).first().click();
+
+  await expect(page.getByRole('heading', { name: 'Resultado · preliminar no contabilizado' })).toBeVisible();
+  await expect(page.getByText('REC-701-DET-800')).toBeVisible();
+  expect(api.politicaContable.importacionesDesdeEmbarque).toEqual([{
+    path: '/api/compras/embarques/71/costos-importacion/previsualizar',
+    body: { conceptos_costos: [{
+      tipo: 'flete', importe: '24.00', moneda: 'PEN', fecha_reconocimiento: expect.any(String),
+      base_distribucion: 'cantidad', directamente_atribuible: true, necesario_para_proceso_siguiente: false,
+    }] },
+  }]);
+  expect(api.politicaContable.importacionesDesdeEmbarque[0].body).not.toHaveProperty('empresa_id');
+  expect(api.politicaContable.importacionesDesdeEmbarque[0].body).not.toHaveProperty('lineas_destino');
+});
+
+test('al cambiar empresa se descarta el embarque de importación seleccionado y su resultado', async ({ page }) => {
+  const permisos = ['configuracion.ver', 'compras.ver', 'compras.facturas.ver', 'compras.importaciones.ver'];
+  const api = await interceptarApi(page, permisos, {
+    politicaContableE2E: true,
+    empresas: [empresa, segundaEmpresa],
+    permisosPorEmpresa: { [empresa.id]: permisos, [segundaEmpresa.id]: permisos },
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  const fuente = page.getByLabel('Fuente de recepción para la vista previa de importación');
+  await expect(fuente).toContainText('BL-IMPORTACION-E2E');
+  await fuente.selectOption('71');
+  await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
+
+  await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
+  await navegarA(page, 'Política contable');
+  await expect(fuente).toHaveValue('');
+  await expect(fuente).toContainText('BL-EMPRESA-B');
+  await expect(fuente).not.toContainText('BL-IMPORTACION-E2E');
+  expect([...new Set(api.solicitudes.filter(({ path }) => path === '/api/compras/embarques').map(({ empresa_id_efectiva }) => empresa_id_efectiva))]).toEqual([empresa.id, segundaEmpresa.id]);
 });
 
 test('suscripcion de solo lectura bloquea cambios y simulaciones de politica contable', async ({ page }) => {

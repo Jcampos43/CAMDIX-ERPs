@@ -3344,3 +3344,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No se ejecutaron migraciones ni se tocó MariaDB. El preview de costos de importación no se vinculó con embarques: no existe asociación API persistente ni drivers verificados por recepción.
 - Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**. La E2E real de exportación de traslados sigue pendiente por bloqueo antes de iniciar el servidor; el PAT ficticio preexistente permanece sin modificación.
 - Siguiente tarea concreta: evaluar si el preview de costos de importación puede derivar líneas y bases verificables desde recepciones reales; no persistir costos, cambiar inventario ni asumir drivers que el esquema no contenga.
+
+## Vista preliminar de importacion desde recepciones - 2026-12-21
+
+- El preview de costos ahora puede tomar como destino las recepciones ya enlazadas a un embarque. El backend valida empresa, embarque, permiso y membresia; deriva cantidades desde el pivot con empresa y requiere una unidad comun. Rechaza devoluciones y drivers que carecen de evidencia.
+- React ofrece seleccion de expediente solo con permiso, omite campos manuales al usar la fuente y descarta la seleccion/lista al cambiar de empresa.
+- Verificacion: 13 pruebas Feature (104 aserciones); suite backend 524 pruebas (6.510 aserciones); frontend 26/26; Playwright 211 aprobadas / 12 integraciones MariaDB optativas omitidas, mas E2E dirigida de cambio de empresa (2/2); ESLint, build, Pint y Git check aprobados.
+- Sin migraciones ni cambios MariaDB. El preview no guarda costos, no capitaliza inventario ni crea facturas, obligaciones o asientos. La contabilizacion definitiva y emision fiscal siguen bloqueadas.
+- ERP 79% / MVP navegable 98%, sin incremento por una simulacion preliminar. Siguiente tarea: seguir con una brecha independiente verificable; no inventar drivers de importacion sin datos de origen.

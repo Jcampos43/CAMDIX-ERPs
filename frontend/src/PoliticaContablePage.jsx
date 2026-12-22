@@ -56,7 +56,12 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const [costos, setCostos] = useState(() => initialCosts(company.codigo_moneda));
   const [importBusy, setImportBusy] = useState(false);
   const [importResult, setImportResult] = useState(null);
+  const [importResultCompanyId, setImportResultCompanyId] = useState(null);
   const [importError, setImportError] = useState('');
+  const [importShipments, setImportShipments] = useState([]);
+  const [importShipmentsCompanyId, setImportShipmentsCompanyId] = useState(null);
+  const [selectedImportShipment, setSelectedImportShipment] = useState('');
+  const [importShipmentsError, setImportShipmentsError] = useState('');
   const [orders, setOrders] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState('');
   const [production, setProduction] = useState(initialProduction);
@@ -66,6 +71,10 @@ export default function PoliticaContablePage({ token, company, permissions, read
 
   const canManage = !readOnly && permissions?.includes('configuracion.gestionar');
   const canPreviewImport = !readOnly && permissions?.includes('compras.ver') && permissions?.includes('compras.facturas.ver');
+  const canPreviewImportFromShipment = canPreviewImport && permissions?.includes('compras.importaciones.ver');
+  const importShipmentsForCompany = importShipmentsCompanyId === company.id ? importShipments : [];
+  const selectedImportShipmentForCompany = importShipmentsCompanyId === company.id ? selectedImportShipment : '';
+  const importResultForCompany = importResultCompanyId === company.id ? importResult : null;
   const canPreviewProduction = !readOnly && permissions?.includes('fabricacion.ordenes.ver') && permissions?.includes('fabricacion.ordenes.costos.ver');
   const configuration = politica?.configuracion;
   const accountMap = useMemo(() => configuration?.marco?.mapeo_cuentas ?? [], [configuration]);
@@ -101,6 +110,30 @@ export default function PoliticaContablePage({ token, company, permissions, read
     return () => controller.abort();
   }, [token, company.id, canPreviewProduction]);
 
+  useEffect(() => {
+    if (!canPreviewImportFromShipment) {
+      return undefined;
+    }
+    const controller = new AbortController();
+    apiRequest('/compras/embarques?por_pagina=100', { token, signal: controller.signal })
+      .then((payload) => {
+        if (controller.signal.aborted) return;
+        setImportShipments(collectionFrom(payload, 'seguimientos_importacion'));
+        setSelectedImportShipment('');
+        setImportShipmentsError('');
+        setImportShipmentsCompanyId(company.id);
+      })
+      .catch((requestError) => {
+        if (!controller.signal.aborted) {
+          setImportShipments([]);
+          setSelectedImportShipment('');
+          setImportShipmentsError(requestError.message);
+          setImportShipmentsCompanyId(company.id);
+        }
+      });
+    return () => controller.abort();
+  }, [token, company.id, canPreviewImportFromShipment]);
+
   async function guardarPolitica(event) {
     event.preventDefault();
     setSaving(true);
@@ -129,12 +162,19 @@ export default function PoliticaContablePage({ token, company, permissions, read
     setImportError('');
     setImportResult(null);
     try {
+      const conceptos = cuerpoDeLineas(costos).map((costo) => selectedImportShipmentForCompany
+        ? { ...costo, base_distribucion: costo.base_distribucion || 'cantidad' }
+        : costo);
       const body = {
-        lineas_destino: cuerpoDeLineas(lineas),
-        conceptos_costos: cuerpoDeLineas(costos),
+        ...(!selectedImportShipmentForCompany ? { lineas_destino: cuerpoDeLineas(lineas) } : {}),
+        conceptos_costos: conceptos,
       };
-      const payload = await apiRequest('/compras/costos-importacion/previsualizar', { token, method: 'POST', body });
+      const endpoint = selectedImportShipmentForCompany
+        ? `/compras/embarques/${selectedImportShipmentForCompany}/costos-importacion/previsualizar`
+        : '/compras/costos-importacion/previsualizar';
+      const payload = await apiRequest(endpoint, { token, method: 'POST', body });
       setImportResult(payload?.previsualizacion ?? null);
+      setImportResultCompanyId(company.id);
     } catch (requestError) {
       setImportError(requestError.message);
     } finally {
@@ -200,7 +240,15 @@ export default function PoliticaContablePage({ token, company, permissions, read
         <header><div><span className="eyebrow">SIMULACIÓN · SIN REGISTRO</span><h2 id="import-preview-title">Previsualizar costos de importación</h2></div><span className="policy-chip">Moneda base: {company.codigo_moneda}</span></header>
         <p className="accounting-policy-note">Ingresa bases de asignación de las líneas y cargos reales del expediente. Esta pantalla no guarda compras ni actualiza existencias.</p>
         <form className="accounting-preview-form" onSubmit={previsualizarImportacion}>
-          <fieldset className="accounting-repeatable-fieldset"><legend>Líneas de destino</legend>
+          {canPreviewImportFromShipment && <label><span>Fuente verificable de recepción (opcional)</span><select aria-label="Fuente de recepción para la vista previa de importación" value={selectedImportShipmentForCompany} onChange={(event) => {
+            const value = event.target.value;
+            setSelectedImportShipment(value);
+            setImportResult(null);
+            if (value) setCostos((actuales) => actuales.map((costo) => ({ ...costo, base_distribucion: 'cantidad' })));
+          }}><option value="">Simulación manual sin fuente vinculada</option>{importShipmentsForCompany.map((shipment) => <option key={shipment.id} value={shipment.id} disabled={!shipment.cantidad_recepciones}>{shipment.referencia_transporte} · {shipment.proveedor?.razon_social ?? 'Proveedor'} · {shipment.cantidad_recepciones} recepciones</option>)}</select></label>}
+          {importShipmentsError && canPreviewImportFromShipment && <div className="form-error" role="alert">{importShipmentsError}<button className="text-button" type="button" onClick={() => setImportShipmentsError('')}>Cerrar</button></div>}
+          {selectedImportShipmentForCompany && <p className="accounting-policy-note">Las líneas y cantidades provienen de recepciones vinculadas a este embarque. Solo se distribuye por cantidad cuando todas las líneas usan la misma unidad; peso, volumen y valor requieren datos de origen verificados. Esta vista sigue siendo preliminar.</p>}
+          {!selectedImportShipmentForCompany && <fieldset className="accounting-repeatable-fieldset"><legend>Líneas de destino</legend>
             {lineas.map((linea, index) => <div className="accounting-line-row" key={`linea-${index}`}>
               <label><span>Referencia</span><input value={linea.referencia} onChange={(event) => cambiarFila(lineas, setLineas, index, 'referencia', event.target.value)} maxLength={80} required /></label>
               {BASES.map(([key, label]) => <label key={key}><span>Base: {label}</span><input inputMode="decimal" value={linea[`base_${key}`]} onChange={(event) => cambiarFila(lineas, setLineas, index, `base_${key}`, event.target.value)} placeholder="0" /></label>)}
@@ -208,6 +256,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
             </div>)}
             <button className="secondary-button" type="button" onClick={() => setLineas((actuales) => [...actuales, { referencia: '', base_valor: '', base_cantidad: '', base_peso: '', base_volumen: '' }])}>Añadir línea de destino</button>
           </fieldset>
+          }
           <fieldset className="accounting-repeatable-fieldset"><legend>Cargos y tipo de cambio</legend>
             {costos.map((costo, index) => <div className="accounting-cost-row" key={`costo-${index}`}>
               <label><span>Concepto</span><select value={costo.tipo} onChange={(event) => cambiarFila(costos, setCostos, index, 'tipo', event.target.value)}>{CONCEPTOS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
@@ -215,7 +264,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
               <label><span>Moneda</span><input value={costo.moneda} onChange={(event) => cambiarFila(costos, setCostos, index, 'moneda', event.target.value.toUpperCase())} maxLength={3} required /></label>
               <label><span>Tipo de cambio histórico</span><input inputMode="decimal" value={costo.tipo_cambio} onChange={(event) => cambiarFila(costos, setCostos, index, 'tipo_cambio', event.target.value)} placeholder={company.codigo_moneda} /></label>
               <label><span>Fecha de reconocimiento</span><input type="date" value={costo.fecha_reconocimiento} onChange={(event) => cambiarFila(costos, setCostos, index, 'fecha_reconocimiento', event.target.value)} required /></label>
-              <label><span>Base</span><select value={costo.base_distribucion} onChange={(event) => cambiarFila(costos, setCostos, index, 'base_distribucion', event.target.value)}><option value="">Predeterminada ({baseDistribucion})</option>{BASES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+              <label><span>Base</span><select value={costo.base_distribucion} onChange={(event) => cambiarFila(costos, setCostos, index, 'base_distribucion', event.target.value)} disabled={Boolean(selectedImportShipmentForCompany)}>{selectedImportShipmentForCompany ? <option value="cantidad">Cantidad · recepción verificada</option> : <><option value="">Predeterminada ({baseDistribucion})</option>{BASES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</>}</select></label>
               <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.directamente_atribuible} onChange={(event) => cambiarFila(costos, setCostos, index, 'directamente_atribuible', event.target.checked)} /><span>Directamente atribuible</span></label>
               {costo.tipo === 'almacenamiento' && <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.necesario_para_proceso_siguiente} onChange={(event) => cambiarFila(costos, setCostos, index, 'necesario_para_proceso_siguiente', event.target.checked)} /><span>Necesario antes de siguiente etapa</span></label>}
               {costos.length > 1 && <button className="secondary-button accounting-remove-button" type="button" onClick={() => setCostos((actuales) => actuales.filter((_, i) => i !== index))} aria-label={`Retirar costo ${index + 1}`}>Retirar</button>}
@@ -225,7 +274,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
           {importError && <div className="form-error" role="alert">{importError}</div>}
           <button className="primary-button" type="submit" disabled={importBusy}>{importBusy ? 'Calculando…' : 'Calcular vista previa'}</button>
         </form>
-        {importResult && <ResultadoImportacion resultado={importResult} />}
+        {importResultForCompany && <ResultadoImportacion resultado={importResultForCompany} />}
       </section>}
 
       {canPreviewProduction && <section className="accounting-policy-card" aria-labelledby="production-preview-title">

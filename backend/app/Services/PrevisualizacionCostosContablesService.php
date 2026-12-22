@@ -4,8 +4,11 @@ namespace App\Services;
 
 use App\Models\Empresa;
 use App\Models\OrdenProduccion;
+use App\Models\RecepcionCompra;
+use App\Models\SeguimientoImportacion;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -250,6 +253,103 @@ class PrevisualizacionCostosContablesService
             'inventario_actualizado' => false,
             'advertencia' => 'La vista previa no se vincula a una recepcion real ni capitaliza costos. Verifica reconocimiento, recuperabilidad tributaria, tipo de cambio y atribucion con el responsable contable.',
         ];
+    }
+
+    /**
+     * Deriva exclusivamente cantidades de recepciones ya asociadas a un embarque.
+     * El callback de vista previa no escribe registros ni cambia inventario.
+     *
+     * @param  array{conceptos_costos:list<array<string,mixed>>}  $datos
+     * @return array<string, mixed>
+     */
+    public function importacionDesdeEmbarque(Empresa $empresa, int $embarqueId, array $datos): array
+    {
+        $embarque = SeguimientoImportacion::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->whereKey($embarqueId)
+            ->firstOrFail();
+        $recepciones = RecepcionCompra::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->whereIn('id', DB::table('seguimiento_importacion_recepciones')
+                ->select('recepcion_compra_id')
+                ->where('empresa_id', $empresa->getKey())
+                ->where('seguimiento_importacion_id', $embarque->getKey()))
+            ->with(['detalles.detalleCompra', 'detalles.devoluciones'])
+            ->orderBy('id')
+            ->get();
+
+        if ($recepciones->isEmpty()) {
+            throw ValidationException::withMessages([
+                'embarque' => 'El embarque aún no tiene recepciones vinculadas para usar como fuente.',
+            ]);
+        }
+
+        $lineas = [];
+        $simbolos = [];
+        foreach ($recepciones as $recepcion) {
+            foreach ($recepcion->detalles as $detalle) {
+                if ($detalle->devoluciones->isNotEmpty()) {
+                    throw ValidationException::withMessages([
+                        'embarque' => 'El embarque incluye una recepción con devoluciones. Usa una base de distribución revisada manualmente.',
+                    ]);
+                }
+
+                $simbolo = $detalle->detalleCompra?->simbolo_unidad;
+                if (! is_string($simbolo) || trim($simbolo) === '') {
+                    throw ValidationException::withMessages([
+                        'embarque' => 'Una línea de recepción no tiene una unidad de medida verificable.',
+                    ]);
+                }
+                $simbolos[$simbolo] = true;
+                $lineas[] = [
+                    'referencia' => 'REC-'.$recepcion->getKey().'-DET-'.$detalle->getKey(),
+                    'base_cantidad' => (string) $detalle->cantidad,
+                ];
+            }
+        }
+
+        if ($lineas === []) {
+            throw ValidationException::withMessages([
+                'embarque' => 'El embarque no contiene líneas de recepción para distribuir costos.',
+            ]);
+        }
+        if (count($simbolos) !== 1) {
+            $errores = [];
+            foreach (array_keys($datos['conceptos_costos']) as $indice) {
+                $errores["conceptos_costos.$indice.base_distribucion"] = 'No se puede distribuir por cantidad entre unidades de medida distintas sin una conversión documentada.';
+            }
+            throw ValidationException::withMessages($errores);
+        }
+
+        foreach ($datos['conceptos_costos'] as $indice => &$costo) {
+            $base = $costo['base_distribucion'] ?? 'cantidad';
+            if ($base !== 'cantidad') {
+                throw ValidationException::withMessages([
+                    "conceptos_costos.$indice.base_distribucion" => 'El embarque solo aporta cantidades recibidas con una unidad común. Usa la vista manual para valor, peso o volumen.',
+                ]);
+            }
+            $costo['base_distribucion'] = 'cantidad';
+        }
+        unset($costo);
+
+        $previsualizacion = $this->importacion($empresa, [
+            'lineas_destino' => $lineas,
+            'conceptos_costos' => $datos['conceptos_costos'],
+        ]);
+        $previsualizacion['origen'] = [
+            'tipo' => 'embarque',
+            'id' => (int) $embarque->getKey(),
+            'referencia_transporte' => $embarque->referencia_transporte,
+            'recepciones' => $recepciones->map(fn (RecepcionCompra $recepcion): array => [
+                'id' => (int) $recepcion->getKey(),
+                'numero' => $recepcion->numero,
+            ])->values()->all(),
+            'base_distribucion' => 'cantidad',
+            'unidad_medida' => array_key_first($simbolos),
+        ];
+        $previsualizacion['advertencia'] = 'Simulación basada en cantidades de recepciones vinculadas. No usa costos de producto, peso ni volumen como drivers; no guarda costos, no actualiza inventario ni crea obligaciones o asientos. Confirma conceptos, recuperabilidad, tipo de cambio y política con el responsable contable.';
+
+        return $previsualizacion;
     }
 
     private function razonExclusion(array $costo, array $configuracion): ?string

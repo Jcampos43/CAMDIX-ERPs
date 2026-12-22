@@ -64,7 +64,48 @@ class PrevisualizacionCostosContablesController extends Controller
             'conceptos_costos.*.directamente_atribuible' => ['required', 'boolean'],
             'conceptos_costos.*.necesario_para_proceso_siguiente' => ['sometimes', 'boolean'],
         ]);
-        foreach ($datos['conceptos_costos'] as &$costo) {
+        $datos['conceptos_costos'] = $this->normalizarCostos($datos['conceptos_costos']);
+
+        return response()->json(['previsualizacion' => $servicio->importacion($empresa, $datos)]);
+    }
+
+    public function importacionDesdeEmbarque(
+        Request $request,
+        string $embarque,
+        PrevisualizacionCostosContablesService $servicio,
+    ): JsonResponse {
+        $this->authorize('compras.ver');
+        $this->authorize('compras.facturas.ver');
+        $this->authorize('compras.importaciones.ver');
+        $empresa = $this->empresaActual($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'lineas_destino' => ['prohibited'],
+            'conceptos_costos' => ['required', 'array', 'min:1', 'max:100'],
+            'conceptos_costos.*.tipo' => ['required', 'string', Rule::in([
+                'flete', 'seguro', 'derechos_arancelarios', 'tributo_recuperable',
+                'tributo_no_recuperable', 'manipulacion', 'almacenamiento',
+                'administrativo', 'financiero', 'venta', 'diferencia_cambio', 'otro',
+            ])],
+            'conceptos_costos.*.importe' => ['required', 'string', 'regex:/^\d{1,20}(?:\.\d{1,10})?$/'],
+            'conceptos_costos.*.moneda' => ['required', 'string', 'regex:/^[A-Z]{3}$/'],
+            'conceptos_costos.*.tipo_cambio' => ['sometimes', 'string', 'regex:/^\d{1,10}(?:\.\d{1,10})?$/'],
+            'conceptos_costos.*.fecha_reconocimiento' => ['required', 'date_format:Y-m-d'],
+            'conceptos_costos.*.base_distribucion' => ['sometimes', 'string', 'in:valor,cantidad,peso,volumen'],
+            'conceptos_costos.*.directamente_atribuible' => ['required', 'boolean'],
+            'conceptos_costos.*.necesario_para_proceso_siguiente' => ['sometimes', 'boolean'],
+        ]);
+        $datos['conceptos_costos'] = $this->normalizarCostos($datos['conceptos_costos']);
+
+        return response()->json([
+            'previsualizacion' => $servicio->importacionDesdeEmbarque($empresa, (int) $embarque, $datos),
+        ]);
+    }
+
+    /** @param list<array<string, mixed>> $costos */
+    private function normalizarCostos(array $costos): array
+    {
+        foreach ($costos as &$costo) {
             foreach (['directamente_atribuible', 'necesario_para_proceso_siguiente'] as $campoBooleano) {
                 if (array_key_exists($campoBooleano, $costo)) {
                     $costo[$campoBooleano] = filter_var($costo[$campoBooleano], FILTER_VALIDATE_BOOLEAN);
@@ -73,7 +114,7 @@ class PrevisualizacionCostosContablesController extends Controller
         }
         unset($costo);
 
-        return response()->json(['previsualizacion' => $servicio->importacion($empresa, $datos)]);
+        return $costos;
     }
 
     private function empresaActual(Request $request): Empresa

@@ -1161,3 +1161,10 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - La migracion aditiva `2026_12_21_143000_add_auditoria_seleccion_manual_to_movimiento_inventario_series.php` amplia solo el historial de movimientos de serie y exige una membresia de la misma empresa para el actor. No la apliques sin el preflight, destino y respaldo autorizado que exigen las reglas de operacion.
 - Mientras falte esa columna, las asignaciones manuales de series individuales responden de forma controlada (503); no omitas el registro de actor/motivo para permitir la operacion. La seleccion de lotes que deja que el sistema elija series dentro del lote conserva la auditoria de lote y no equivale a escoger series individualmente.
 - Esta operacion solo consume materiales de la orden con el costo promedio vigente. No recibe producto terminado, liquida WIP ni crea asientos.
+
+## Costos preliminares de importacion enlazados
+
+- La API puede derivar lineas y cantidades solo de recepciones ya vinculadas al embarque consultado dentro de empresa_actual; debe consultar el pivot con empresa_id y el identificador del embarque validados.
+- La vista enlazada admite reparto por cantidad solo si todas las lineas comparten unidad verificable. No inferir valor, peso, volumen ni costo desde campos que la recepcion no contiene; rechazar devoluciones hasta tener una base neta definida.
+- Es una simulacion sin persistencia: no modifica recepciones, asociaciones, inventario, facturas, cuentas por pagar, costo de producto, WIP ni asientos.
+- Mantener los permisos de lectura de compras, facturas y seguimiento de importaciones, y prohibir empresa_id y lineas manuales en la solicitud enlazada. Los costos capitalizados y la contabilizacion definitiva siguen bloqueados por aprobacion profesional.
