@@ -3423,3 +3423,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion: E2E dirigida **6/6**; Playwright completo **220/232 aprobadas, 12 integraciones reales opt-in omitidas**; `npm test` **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit. Pint no aplica: no se modifico PHP.
 - No hay cambios de backend, permisos, API, migraciones ni MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio.
 - Siguiente pendiente localizado: el panel de reservas de pedidos y la consulta de Kardex todavia precargan hasta 100 almacenes/productos; sustituir esos catalogos por busqueda remota preservando el formulario y filtros aplicados.
+
+## Busqueda paginada de almacenes en reservas y Kardex - 2026-12-22
+
+- [x] El panel de reservas de pedidos consulta almacenes activos con `SelectorRemoto`; sus errores y reintentos quedan locales al selector y no bloquean la lectura de reservas/disponibilidades.
+- [x] Kardex busca almacenes y productos inventariables con paginacion remota en vez de precargar 100; conserva objetos/etiquetas seleccionados en los filtros aplicados para impresion y exportacion.
+- [x] Comprobar que las consultas de catalogo no incluyan `empresa_id`, mantengan `controla_existencias=1` para productos y pidan como maximo 25 filas por pagina.
+- Verificacion: E2E dirigida **4/4**; Playwright completo **220/232 aprobadas y 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit; Pint no aplica.
+- El backend devuelve `almacen_nombre` en disponibilidad de reservas y la UI usa ese campo; no hubo cambios backend, migraciones o escrituras MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio.
+- Siguiente: revisar catálogos locales aún limitados en funciones menos visibles del frontend; luego priorizar una integración MariaDB opt-in que pueda correrse con base aislada y configuración explícitamente autorizada.

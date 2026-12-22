@@ -2713,20 +2713,29 @@ test('consulta, pagina, imprime y exporta el kardex del almacen y producto activ
   const api = await interceptarApi(page, ['inventario.ver', 'reportes.exportar']);
   const consultas = [];
   const exportaciones = [];
+  const catalogos = { almacenes: [], productos: [] };
   await page.addInitScript(() => {
     window.__impresiones = 0;
     window.print = () => { window.__impresiones += 1; };
   });
-  await page.route('**/api/almacenes**', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ almacenes: { data: [{ id: 5, codigo: 'ALM-01', nombre: 'Almacén central', activo: true }], current_page: 1, last_page: 1, total: 1 } }),
-  }));
-  await page.route('**/api/productos**', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ productos: { data: [{ id: 7, codigo: 'PROD-01', nombre: 'Producto demostrativo', controla_existencias: true, activo: true }], current_page: 1, last_page: 1, total: 1 } }),
-  }));
+  await page.route('**/api/almacenes**', (route) => {
+    const request = route.request();
+    catalogos.almacenes.push({ query: new URL(request.url()).searchParams, authorization: request.headers().authorization });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ almacenes: { data: [{ id: 5, codigo: 'ALM-01', nombre: 'Almacén central', activo: true }], current_page: 1, last_page: 1, total: 1 } }),
+    });
+  });
+  await page.route('**/api/productos**', (route) => {
+    const request = route.request();
+    catalogos.productos.push({ query: new URL(request.url()).searchParams, authorization: request.headers().authorization });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ productos: { data: [{ id: 7, codigo: 'PROD-01', nombre: 'Producto demostrativo', controla_existencias: true, activo: true }], current_page: 1, last_page: 1, total: 1 } }),
+    });
+  });
   await page.route('**/api/inventario/kardex?**', (route) => {
     const solicitud = route.request();
     const url = new URL(solicitud.url());
@@ -2759,8 +2768,10 @@ test('consulta, pagina, imprime y exporta el kardex del almacen y producto activ
 
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, 'Kardex');
-  await page.getByLabel(/^Almacén/).selectOption('5');
-  await page.getByLabel(/^Producto con control de existencias/).selectOption('7');
+  await page.getByLabel('Almacén', { exact: true }).selectOption('5');
+  await page.getByLabel('Producto con control de existencias', { exact: true }).selectOption('7');
+  expect(catalogos.almacenes.every(({ query, authorization }) => Number(query.get('por_pagina')) <= 25 && !query.has('empresa_id') && authorization === 'Bearer pat-ui-e2e')).toBe(true);
+  expect(catalogos.productos.every(({ query, authorization }) => query.get('controla_existencias') === '1' && Number(query.get('por_pagina')) <= 25 && !query.has('empresa_id') && authorization === 'Bearer pat-ui-e2e')).toBe(true);
   await page.getByRole('button', { name: 'Consultar kardex', exact: true }).click();
   await expect(page.getByText('REFERENCIA-1', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Siguiente', exact: true }).click();
@@ -3017,17 +3028,19 @@ test('permite reintentar la carga de almacenes y productos para consultar el kar
 
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, 'Kardex');
-  await expect(page.getByRole('alert')).toContainText('Almacenes temporalmente no disponibles.');
-  await expect(page.getByRole('combobox', { name: 'Almacén' })).toBeDisabled();
-  await expect(page.getByRole('combobox', { name: 'Producto con control de existencias' })).toBeDisabled();
+  const selectorAlmacen = page.locator('.selector-remoto').first();
+  await expect(selectorAlmacen.getByRole('alert')).toContainText('No se pudieron cargar las opciones.');
+  await expect(page.getByRole('combobox', { name: 'Almacén', exact: true })).toBeDisabled();
+  await expect(page.getByRole('combobox', { name: 'Producto con control de existencias', exact: true })).toBeEnabled();
 
-  await page.getByRole('alert').getByRole('button', { name: 'Reintentar', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Almacén' })).toBeEnabled();
-  await expect(page.getByRole('combobox', { name: 'Producto con control de existencias' })).toBeEnabled();
+  await selectorAlmacen.getByRole('button', { name: 'Reintentar', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Almacén', exact: true })).toBeEnabled();
   expect(solicitudes.almacenes).toHaveLength(2);
-  expect(solicitudes.productos).toHaveLength(2);
+  expect(solicitudes.productos).toHaveLength(1);
   expect([...solicitudes.almacenes, ...solicitudes.productos].every(({ autorizacion }) => autorizacion === 'Bearer pat-ui-e2e')).toBe(true);
   expect([...solicitudes.almacenes, ...solicitudes.productos].every(({ query }) => !query.has('empresa_id'))).toBe(true);
+  expect([...solicitudes.almacenes, ...solicitudes.productos].every(({ query }) => Number(query.get('por_pagina')) <= 25)).toBe(true);
+  expect(solicitudes.productos.every(({ query }) => query.get('controla_existencias') === '1')).toBe(true);
 });
 
 test('los formularios de catalogos y almacenes caben en movil', async ({ page }) => {
@@ -3653,7 +3666,7 @@ test('asocia errores 422 de líneas comerciales al renglón enviado por la API',
 });
 
 test('gestiona reservas explícitas por línea con reintentos idempotentes usando el contrato API mockeado', async ({ page }) => {
-  await interceptarApi(page, ['ventas.ver', 'inventario.ver', 'inventario.reservas.crear', 'inventario.reservas.liberar']);
+  const api = await interceptarApi(page, ['ventas.ver', 'inventario.ver', 'inventario.reservas.crear', 'inventario.reservas.liberar']);
   const operacionesReserva = [];
   const operacionesLiberacion = [];
   let fallosConsulta = 2;
@@ -3687,7 +3700,7 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
       }
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         reservas: { data: reservas, current_page: 1, last_page: 1, per_page: 50, total: reservas.length },
-        disponibilidades: [{ detalle_id: 433, almacen_id: 1, cantidad_disponible: disponible }],
+        disponibilidades: [{ detalle_id: 433, almacen_id: 1, almacen_nombre: 'Almacén principal', cantidad_disponible: disponible }],
       }) });
     }
     return route.fallback();
@@ -3740,7 +3753,7 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
   await detalleFisico.locator('summary').click();
   await expect(detalleFisico.getByText(/Lote LOTE-MOCK-FEFO/)).toBeVisible();
 
-  await panel.getByLabel('Almacén para reservar Producto demo').selectOption('1');
+  await panel.getByLabel('Almacén para reservar Producto demo', { exact: true }).selectOption('1');
   await expect(panel.getByRole('cell', { name: '3.5', exact: true })).toBeVisible();
   await panel.getByLabel('Cantidad a reservar de Producto demo').fill('2.500000');
   await panel.getByRole('button', { name: 'Registrar reserva' }).click();
@@ -3754,6 +3767,14 @@ test('gestiona reservas explícitas por línea con reintentos idempotentes usand
   expect(operacionesReserva[0].body.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   expect('empresa_id' in operacionesReserva[0].body).toBe(false);
   expect(operacionesReserva[0].authorization).toMatch(/^Bearer /);
+  const solicitudesAlmacenes = api.solicitudes.filter(({ path }) => path === '/api/almacenes');
+  expect(solicitudesAlmacenes.length).toBeGreaterThan(0);
+  expect(solicitudesAlmacenes.every(({ query }) => {
+    const parametros = new URLSearchParams(query);
+    return parametros.get('activo') === '1'
+      && Number(parametros.get('por_pagina')) <= 25
+      && !parametros.has('empresa_id');
+  })).toBe(true);
 
   await panel.getByLabel('Cantidad a liberar de la reserva 551').fill('0.500000');
   await panel.getByLabel('Motivo de liberación de la reserva 551').fill('Reasignación de existencias autorizada');

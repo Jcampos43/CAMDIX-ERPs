@@ -1197,4 +1197,6 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Recepciones y despachos buscan almacenes activos con `SelectorRemoto` y paginacion del servidor; el catalogo no se debe cargar con un maximo fijo de 100.
 - Mantener el documento visible aunque la busqueda de almacenes falle; el selector ofrece su propio reintento y el servidor vuelve a validar pertenencia/estado al registrar.
 - Al cambiar el almacen del despacho, invalidar las selecciones manuales de lote y volver a cargar la trazabilidad asociada al almacen vigente.
+- El panel de reservas y el Kardex usan busqueda/paginacion remota para almacenes; el Kardex tambien pagina productos con control de existencias y conserva los filtros aplicados al consultar/imprimir/exportar.
+- Las disponibilidades de reserva muestran `almacen_nombre` devuelto por la API; no depender de una precarga completa de almacenes para describir existencias o historial.
 - No enviar `empresa_id`; la empresa se deriva exclusivamente del contexto autenticado de la API.

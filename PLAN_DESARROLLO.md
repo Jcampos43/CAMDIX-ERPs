@@ -2409,3 +2409,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificacion: Playwright dirigida **6/6**, suite completa **220/232 aprobadas y 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, Vite build y diff check. No se modifico PHP.
 - Sin cambios de esquema, API o MariaDB. ERP **79%** / MVP navegable **98%**; la corrida usa mocks, no prueba contencion real.
 - Proxima tarea verificable: migrar las precargas de almacenes/productos del panel de reservas y Kardex a selectores con busqueda/paginacion, conservando disponibilidad y filtros aplicados.
+
+## Almacenes remotos en reservas y filtros paginados de Kardex - 2026-12-22
+
+- [x] Sustituir la precarga de 100 almacenes del panel de reservas por busqueda remota; conservar consulta de disponibilidad, idempotencia de escritura y reintentos.
+- [x] Sustituir los catalogos locales de 100 almacenes/productos en Kardex por selectores remotos, con `controla_existencias=1` para productos.
+- [x] Mantener las etiquetas de los filtros aplicados aun si se buscan otras opciones antes de ejecutar/consultar/exportar.
+- Verificacion: E2E dirigida **4/4**, suite Playwright **220/232 aprobadas, 12 integraciones MariaDB opt-in omitidas**, frontend **26/26**, ESLint y build. Sin cambios PHP; `git diff --check` pendiente del cierre del commit.
+- No cambia logica de negocio, permisos, APIs ni esquema. La E2E usa mocks y no representa contencion real de MariaDB.
+- ERP **79%** / MVP navegable **98%**. Proximo: continuar con catalogos remotos faltantes verificables, despues priorizar una E2E opt-in con un esquema de prueba aislado autorizado.
