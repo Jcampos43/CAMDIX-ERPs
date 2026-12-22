@@ -2374,3 +2374,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Sin migraciones, cambios backend ni escrituras MariaDB. Los documentos confirmados y el reconocimiento de CxP no cambian.
 - ERP **79%** / MVP navegable **98%**, sin cambio.
 - Próximo punto verificable: sustituir la precarga fija de clientes/proveedores en formularios de cobros y pagos por búsqueda y paginación remota. No alterar la política de obligaciones ni crear deuda desde cobros/pagos no confirmados.
+
+## Búsqueda remota de clientes y proveedores en tesorería - 2026-12-22
+
+- [x] Reemplazar la lista local de hasta 100 terceros del formulario de cobros/pagos por el selector remoto existente y su búsqueda/paginación de servidor.
+- [x] Preservar el tercero de una cuota precargada, su etiqueta, el flujo de revalidación y las consultas de cartera asociadas.
+- [x] Probar selección de clientes y proveedores localizables después de una búsqueda y confirmar que sus consultas no incluyen `empresa_id`.
+- Verificación: E2E de tesorería **11/11**; Playwright completo **218 aprobadas / 12 integraciones reales opt-in omitidas**; pruebas frontend **26/26**; ESLint y Vite build aprobados. El `git diff --check` se ejecuta antes del commit.
+- No se alteró backend, esquema, API financiera ni MariaDB. E2E real sigue pendiente para un esquema MariaDB aislado autorizado.
+- ERP **79%** / MVP navegable **98%**, sin cambio.
+- Próxima tarea: revisar los selectores locales de cajas, sesiones, bancos y medios de pago; ampliar solo aquellos que puedan superar el límite con búsqueda/paginación remota y pruebas de operación.

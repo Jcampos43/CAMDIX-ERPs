@@ -3385,3 +3385,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Sin cambios backend, migraciones ni escrituras MariaDB. No se alteró el flujo de reconocimiento de cuentas por pagar.
 - ERP **79%** / MVP navegable **98%**, sin cambio: corregir un límite de consulta de interfaz no acredita módulos ni aceptación de extremo a extremo.
 - Próximo: revisar y corregir los selectores limitados a 100 clientes/proveedores en cobros y pagos, conservando la precarga de vencimientos y el contexto activo. Costos definitivos de importación, WIP y asientos siguen bloqueados por validación profesional.
+
+## Búsqueda remota de clientes y proveedores en cobros/pagos - 2026-12-22
+
+- Los formularios de cobro y pago usan `SelectorRemoto` para buscar clientes/proveedores en el API, sin limitar la elección a los primeros 100. La carga de vencimientos sigue filtrada por el tercero elegido y usa paginación propia.
+- Se conservó la precarga desde vencimientos: el tercero del documento se muestra aun si no está en la página inicial del selector, y la cuota se vuelve a validar antes del registro.
+- E2E dirigido de tesorería: **11/11**; Playwright completo: **218 aprobadas / 12 integraciones MariaDB optativas omitidas**; frontend **26/26**; ESLint y Vite build aprobados. Las pruebas verifican búsqueda para cobro/pago, selección del tercero y consulta de cartera sin `empresa_id`.
+- Sin cambios backend, migraciones ni escrituras MariaDB. La política de obligaciones, aplicaciones y saldos no cambió.
+- ERP **79%** / MVP navegable **98%**, sin cambio; sigue pendiente aceptación manual y E2E con MariaDB aislada.
+- Próximo: revisar si los selectores de cajas, sesiones, cuentas bancarias y medios de pago necesitan paginación remota; quitar límites fijos que puedan impedir operaciones, sin cambiar permisos ni origen de fondos.

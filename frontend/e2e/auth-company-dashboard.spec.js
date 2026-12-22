@@ -442,6 +442,13 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
 
     if (path === '/api/terceros' && metodo === 'GET') {
       const busqueda = url.searchParams.get('buscar');
+      const tipo = url.searchParams.get('tipo');
+      if (permisos.includes('test.treasury.party.search') && busqueda === 'Cliente fuera del límite de 100' && tipo === 'cliente') {
+        return responder(200, { terceros: { data: [{ id: 178, razon_social: 'Cliente fuera del límite de 100', numero_documento: '20222222222', tipo: 'cliente' }], current_page: 1, last_page: 1, total: 1 } });
+      }
+      if (permisos.includes('test.treasury.party.search') && busqueda === 'Proveedor fuera del límite de 100' && tipo === 'proveedor') {
+        return responder(200, { terceros: { data: [{ id: 182, razon_social: 'Proveedor fuera del límite de 100', numero_documento: '20333333333', tipo: 'proveedor' }], current_page: 1, last_page: 1, total: 1 } });
+      }
       if (busqueda === controlTerceros.consultaDemorada) {
         await new Promise((resolve) => setTimeout(resolve, 600));
         return responder(200, { terceros: { data: [{ id: 91, razon_social: 'Cliente resultado antiguo', tipo: 'cliente' }], current_page: 1, total: 1 } });
@@ -449,7 +456,6 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
       if (busqueda === 'Cliente nuevo') {
         return responder(200, { terceros: { data: [{ id: 92, razon_social: 'Cliente resultado vigente', tipo: 'cliente' }], current_page: 1, total: 1 } });
       }
-      const tipo = url.searchParams.get('tipo');
       if (permisos.includes('test.remote.selectors')) {
         const pagina = Number(url.searchParams.get('page') || 1);
         const tercero = pagina === 1
@@ -5546,7 +5552,7 @@ test('asocia errores 422 del cobro a su campo de importe', async ({ page }) => {
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente').selectOption('77');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -5568,6 +5574,32 @@ test('asocia errores 422 del cobro a su campo de importe', async ({ page }) => {
   expect(api.tesoreria.cobro.importe_total).toBe('15.00');
 });
 
+test('cobros y pagos buscan clientes y proveedores más allá del primer límite local', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos',
+    'caja.ver', 'caja.registrar_ingresos', 'caja.registrar_egresos', 'test.treasury.party.search',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+
+  for (const escenario of [
+    { modulo: /Cobros/, accion: 'Registrar cobro', parte: 'Cliente', termino: 'Cliente fuera del límite de 100', id: '178', endpoint: '/api/cuentas-por-cobrar', parametro: 'tercero_id' },
+    { modulo: /Pagos/, accion: 'Registrar pago', parte: 'Proveedor', termino: 'Proveedor fuera del límite de 100', id: '182', endpoint: '/api/cuentas-por-pagar', parametro: 'proveedor_id' },
+  ]) {
+    await navegarA(page, escenario.modulo);
+    await page.getByRole('button', { name: escenario.accion }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('searchbox', { name: `Buscar ${escenario.parte.toLowerCase()}` }).fill(escenario.termino);
+    const selector = dialog.getByRole('combobox', { name: escenario.parte, exact: true });
+    await expect(selector).toBeEnabled();
+    await selector.selectOption(escenario.id);
+
+    await expect.poll(() => api.solicitudes.some(({ path, query }) => path === escenario.endpoint
+      && new URLSearchParams(query).get(escenario.parametro) === escenario.id
+      && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+    await dialog.getByRole('button', { name: 'Cerrar' }).click();
+  }
+});
+
 test('cobros suma varias aplicaciones conservando importes mayores al entero seguro de JavaScript', async ({ page }) => {
   const importeAplicacion = '9007199254740993.01';
   const importeExacto = '9007199254740993.03';
@@ -5580,7 +5612,7 @@ test('cobros suma varias aplicaciones conservando importes mayores al entero seg
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente').selectOption('77');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -5613,7 +5645,7 @@ test('pagos suma varias aplicaciones conservando importes mayores al entero segu
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Proveedor').selectOption('82');
+  await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -5643,7 +5675,7 @@ test('pagos aplica una sola operación a varias facturas del mismo proveedor', a
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Proveedor').selectOption('82');
+  await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -5695,7 +5727,7 @@ test('permite reintentar la carga de cuotas en el formulario de pagos', async ({
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Proveedor').selectOption('82');
+  await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   const error = dialog.getByRole('alert').filter({ hasText: 'No se pudieron consultar los vencimientos' });
   await expect(error).toBeVisible();
   expect(intentos).toBeGreaterThan(0);
@@ -5742,7 +5774,7 @@ test('bloquea el registro de cobros si falla la consulta de vencimientos', async
   await navegarA(page, /Cobros/);
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente').selectOption('77');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   const error = dialog.getByRole('alert').filter({ hasText: 'No se pudieron consultar los vencimientos' });
   await expect(error).toBeVisible();
 
@@ -5771,7 +5803,7 @@ test('cobros impide enviar aplicaciones que superan el importe recibido', async 
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente').selectOption('77');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -5793,7 +5825,7 @@ test('pagos impide enviar aplicaciones que superan el importe pagado', async ({ 
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Proveedor').selectOption('82');
+  await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
   await dialog.getByLabel('Medio de pago').selectOption('6');
@@ -6240,7 +6272,7 @@ test('asocia errores 422 del pago al proveedor seleccionado', async ({ page }) =
   await page.getByRole('button', { name: 'Registrar pago' }).click();
 
   const dialog = page.getByRole('dialog');
-  const proveedor = dialog.getByLabel('Proveedor');
+  const proveedor = dialog.getByLabel('Proveedor', { exact: true });
   await proveedor.selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
   await dialog.getByLabel('Sesión abierta').selectOption('31');
@@ -7289,7 +7321,7 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
 
   await page.getByRole('button', { name: /Preparar cobro para Cliente con vencimiento/ }).click();
   let dialog = page.getByRole('dialog', { name: 'Registrar cobro' });
-  await expect(dialog.getByLabel('Cliente')).toHaveValue('77');
+  await expect(dialog.getByLabel('Cliente', { exact: true })).toHaveValue('77');
   await expect(dialog.getByLabel('Importe total')).toHaveValue('75.00');
   await expect(dialog.getByLabel('Importe en PEN para cuota 1')).toHaveValue('75.00');
   for (const [width, height, expectedColumns] of [[1366, 768, 3], [1920, 1080, 4], [2560, 1440, 4]]) {
@@ -7329,7 +7361,7 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
   await expect(page.getByText('Proveedor con vencimiento')).toBeVisible();
   await page.getByRole('button', { name: /Preparar pago para Proveedor con vencimiento/ }).click();
   dialog = page.getByRole('dialog', { name: 'Registrar pago' });
-  await expect(dialog.getByLabel('Proveedor')).toHaveValue('82');
+  await expect(dialog.getByLabel('Proveedor', { exact: true })).toHaveValue('82');
   await expect(dialog.getByLabel('Importe total')).toHaveValue('75.00');
   await expect(dialog.getByLabel('Importe en PEN para cuota 1')).toHaveValue('75.00');
   await expect.poll(() => api.solicitudes.some(({ path, metodo }) => path === '/api/cuentas-por-pagar/52' && metodo === 'GET')).toBe(true);

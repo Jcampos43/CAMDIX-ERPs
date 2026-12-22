@@ -2,6 +2,7 @@ import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, rangoFechasDentroDeLimite, sumarDiasISO } from './fechasEmpresa.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
+import SelectorRemoto from './SelectorRemoto.jsx';
 
 const fechaHoy = (zonaHoraria) => fechaISOEnZona(new Date(), zonaHoraria);
 
@@ -546,7 +547,8 @@ export function AplicarSaldoNotaCredito({ token, nota, onApplied }) {
 function OperacionFormulario({ token, company, permissions, tipo, initialTarget = null, onClose, onSaved }) {
   const esCobro = tipo === 'cobro';
   const endpoint = esCobro ? '/cobros' : '/pagos';
-  const [options, setOptions] = useState({ terceros: [], cajas: [], sesiones: [], bancos: [], medios: [] });
+  const [options, setOptions] = useState({ cajas: [], sesiones: [], bancos: [], medios: [] });
+  const [initialPartyLabel, setInitialPartyLabel] = useState('');
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [optionsError, setOptionsError] = useState('');
   const [accounts, setAccounts] = useState([]);
@@ -602,7 +604,6 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
     setOptionsLoading(true);
     setOptionsError('');
     const requests = {
-      terceros: `/terceros?tipo=${esCobro ? 'cliente' : 'proveedor'}&por_pagina=100`,
       medios: '/medios-pago?por_pagina=100',
     };
     if (permissions?.includes('caja.ver')) {
@@ -617,7 +618,6 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
       catch (requestError) { errors.push(`${key}: ${requestError.message}`); }
     }));
     setOptions({
-      terceros: collectionFrom(result.terceros, 'terceros'),
       cajas: collectionFrom(result.cajas, 'cajas'),
       sesiones: collectionFrom(result.sesiones, 'sesiones_caja'),
       bancos: collectionFrom(result.bancos, 'cuentas_bancarias'),
@@ -625,7 +625,7 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
     });
     setOptionsError(errors.join(' '));
     setOptionsLoading(false);
-  }, [esCobro, permissions, token]);
+  }, [permissions, token]);
 
   useEffect(() => {
     // Carga asíncrona de catálogos; actualiza el estado al responder la API.
@@ -679,11 +679,7 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
         const saldo = String(balance);
         const sameCurrency = account.moneda === initialTarget.moneda;
         const party = esCobro ? account.cliente : account.proveedor;
-        if (party) {
-          setOptions((current) => current.terceros.some((item) => Number(item.id) === Number(partyId))
-            ? current
-            : { ...current, terceros: [party, ...current.terceros] });
-        }
+        if (party) setInitialPartyLabel(`${party.razon_social}${party.numero_documento ? ` · ${party.numero_documento}` : ''}`);
         setAccounts([account]);
         setAccountsPagination(null);
         setApplications([{
@@ -860,9 +856,34 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
     {optionsError && <Notice type="error" text={`No se pudieron cargar todos los catálogos. ${optionsError}`} onRetry={loadOptions} />}
     {error && <Notice type="error" text={error} />}
     <form className="treasury-form" onSubmit={submit}>
-      {optionsLoading ? <Loading text="Cargando clientes, proveedores y medios de pago…" /> : <>
+      {optionsLoading ? <Loading text="Cargando cajas, cuentas y medios de pago…" /> : <>
         <div className="treasury-form-grid">
-          <Field label={partyLabel(esCobro)} required error={buscarErrorCampo('cliente_id', 'proveedor_id')}><select value={values.tercero_id} disabled={Boolean(initialTarget)} onChange={(event) => { const id = event.target.value; accountsRequest.current += 1; update('tercero_id', id); setApplications([]); limpiarErroresCampos('aplicaciones'); setAccounts([]); setAccountsPagination(null); setAccountsError(''); setAccountsLoading(false); if (id) loadAccounts(id, 1); }} required><option value="">Selecciona un tercero</option>{options.terceros.map((item) => <option key={item.id} value={item.id}>{item.razon_social} · {item.numero_documento || item.id}</option>)}</select></Field>
+          <div className="form-field"><span>{partyLabel(esCobro)} <b>*</b></span><SelectorRemoto
+            id={`operacion-${tipo}-tercero`}
+            token={token}
+            endpoint={`/terceros?tipo=${esCobro ? 'cliente' : 'proveedor'}`}
+            collectionKey="terceros"
+            optionLabel="razon_social"
+            label={partyLabel(esCobro)}
+            value={values.tercero_id}
+            initialLabel={initialPartyLabel}
+            contextKey={company?.id ?? ''}
+            required
+            disabled={Boolean(initialTarget)}
+            attributes={atributosErrorCampo('cliente_id', 'proveedor_id')}
+            onChange={(id) => {
+              setInitialPartyLabel('');
+              accountsRequest.current += 1;
+              update('tercero_id', id);
+              setApplications([]);
+              limpiarErroresCampos('aplicaciones');
+              setAccounts([]);
+              setAccountsPagination(null);
+              setAccountsError('');
+              setAccountsLoading(false);
+              if (id) loadAccounts(id, 1);
+            }}
+          />{renderErrorCampo('cliente_id', 'proveedor_id')}</div>
           <Field label="Origen del dinero" required error={buscarErrorCampo('origen_tipo')}><select value={values.origen_tipo} onChange={(event) => updateOriginType(event.target.value)}><option value="caja" disabled={!canUseCash}>Caja</option><option value="banco" disabled={!canUseBank}>Banco</option></select></Field>
           {values.origen_tipo === 'caja' ? <>
             <Field label="Caja" required error={buscarErrorCampo('caja_id')}><select value={values.caja_id} onChange={(event) => { limpiarErroresCampos('caja_id', 'sesion_caja_id'); const caja = options.cajas.find((item) => String(item.id) === event.target.value); const moneda = caja?.moneda ?? values.moneda; setValues((current) => ({ ...current, caja_id: event.target.value, sesion_caja_id: '', moneda, tipo_cambio: moneda === company.codigo_moneda ? '1' : '', ...(initialTarget && moneda !== initialTarget.moneda ? { importe_total: '' } : {}) })); setApplications((current) => current.map((application) => ({ ...application, importe_operacion: moneda === application.moneda_cuenta ? application.importe_cuenta : '' }))); }} required><option value="">Selecciona una caja</option>{options.cajas.map((item) => <option key={item.id} value={item.id}>{item.codigo} · {item.nombre} ({item.moneda})</option>)}</select></Field>

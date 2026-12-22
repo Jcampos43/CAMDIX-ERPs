@@ -487,7 +487,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(page.getByRole('heading', { name: 'Cobros' })).toBeVisible();
   await page.getByRole('button', { name: 'Registrar cobro' }).click();
   const dialogCobro = page.getByRole('dialog');
-  await dialogCobro.getByLabel('Cliente').selectOption(String(cliente.tercero.id));
+  await dialogCobro.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
   await dialogCobro.getByLabel('Origen del dinero').selectOption('caja');
   await dialogCobro.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
   await dialogCobro.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
@@ -512,7 +512,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
     await expect(page.getByRole('heading', { name: 'Pagos' })).toBeVisible();
     await page.getByRole('button', { name: 'Registrar pago' }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Proveedor').selectOption(String(proveedor.tercero.id));
+    await dialog.getByLabel('Proveedor', { exact: true }).selectOption(String(proveedor.tercero.id));
     await dialog.getByLabel('Origen del dinero').selectOption('caja');
     await dialog.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
     await dialog.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
