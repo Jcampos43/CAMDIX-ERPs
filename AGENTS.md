@@ -1188,3 +1188,7 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - En cobros y pagos, cajas, sesiones abiertas, cuentas bancarias y medios de pago deben usar `SelectorRemoto` con consulta paginada del servidor.
 - Filtrar sesiones abiertas por la caja elegida y reiniciar su contexto al cambiar de caja; ocultar resultados mientras se consulta un filtro/contexto nuevo.
 - No regresar a precargas locales de tamano fijo ni enviar `empresa_id`; conservar permisos y validaciones del backend.
+
+## Conciliacion bancaria
+- El selector de cuenta al registrar un extracto debe usar busqueda/paginacion remota; no precargar un maximo fijo de cuentas.
+- Permitir abrir el formulario aunque el catalogo este vacio, comunicar que no hay opciones y mantener deshabilitado el registro hasta seleccionar una cuenta valida.

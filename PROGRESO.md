@@ -3404,3 +3404,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No hubo cambios de backend, migraciones, API financiera ni escrituras MariaDB. El origen se vuelve a validar en la API al registrar el movimiento.
 - ERP **79%** / MVP navegable **98%**, sin cambio. Estas pruebas no sustituyen las integraciones reales MariaDB ni la aceptacion manual.
 - Siguiente: continuar con el siguiente pendiente verificable de `PLAN_DESARROLLO.md`, empezando por las integraciones/contenciones reales que puedan ejecutarse de forma segura en un esquema aislado autorizado; conservar los bloqueos profesionales de contabilidad y SUNAT.
+
+## Busqueda remota en conciliacion bancaria - 2026-12-22
+
+- [x] Sustituir la precarga de 100 cuentas bancarias en conciliacion por `SelectorRemoto`, con busqueda/paginacion del servidor y contexto de empresa.
+- [x] Retirar la dependencia del catalogo precargado para mostrar extractos; la API incluye la cuenta relacionada en sus resultados.
+- [x] Mantener accesible el formulario cuando no hay cuentas activas y bloquear el registro hasta escoger una.
+- Verificacion: E2E dirigida **4/4**; Playwright **220 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**; ESLint y Vite build aprobados. PHPUnit backend **524/524 (6.510 aserciones)** en esta sesion, sin cambios de backend; `git diff --check` aprobado. Pint no aplica.
+- No se modifico el backend, el contrato de conciliacion, el esquema ni MariaDB.
+- ERP **79%** / MVP navegable **98%**, sin cambio; las E2E MariaDB omitidas no cuentan como evidencia de integracion real.
+- Siguiente: revisar los selectores de almacen de reservas, recepciones/despachos y otros formularios con `por_pagina=100`; priorizar un flujo completo sin alterar movimientos ni permisos.

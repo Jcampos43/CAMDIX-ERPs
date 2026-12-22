@@ -4973,7 +4973,14 @@ test('registra extracto, concilia coincidencia exacta aunque la fecha difiera, p
   await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
-  await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaBancaria.id));
+  await page.getByRole('searchbox', { name: 'Buscar cuenta bancaria' }).fill('Banco PEN');
+  const selectorCuenta = page.getByRole('combobox', { name: 'Cuenta bancaria', exact: true });
+  await expect(selectorCuenta).toBeEnabled();
+  await selectorCuenta.selectOption(String(cuentaBancaria.id));
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/cuentas-bancarias'
+    && new URLSearchParams(query).get('buscar') === 'Banco PEN'
+    && new URLSearchParams(query).get('activo') === '1'
+    && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
   await page.getByLabel('Desde').fill('2026-12-07');
   await page.getByLabel('Hasta').fill('2026-12-07');
   await page.getByLabel('Saldo inicial').fill('100.00');
@@ -5033,7 +5040,7 @@ test('importa movimientos desde CSV normalizado, los permite revisar y mantiene 
   await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
-  await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaBancaria.id));
+  await page.getByRole('combobox', { name: 'Cuenta bancaria', exact: true }).selectOption(String(cuentaBancaria.id));
   await page.getByLabel('Desde').fill('2026-12-07');
   await page.getByLabel('Hasta').fill('2026-12-07');
   await page.getByLabel('Saldo inicial').fill('100.00');
@@ -5096,7 +5103,7 @@ test('la carga inicial retrasada de extractos no oculta uno recién registrado',
   await expect(page.getByRole('button', { name: 'Nuevo extracto' })).toBeEnabled();
   await expect.poll(() => cargaInicialIniciada).toBe(true);
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
-  await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaBancaria.id));
+  await page.getByRole('combobox', { name: 'Cuenta bancaria', exact: true }).selectOption(String(cuentaBancaria.id));
   await page.getByLabel('Desde').fill('2026-12-07');
   await page.getByLabel('Hasta').fill('2026-12-07');
   await page.getByLabel('Saldo inicial').fill('100.00');
@@ -5110,6 +5117,29 @@ test('la carga inicial retrasada de extractos no oculta uno recién registrado',
   await expect.poll(() => cargaInicialCompletada).toBe(true);
   await page.getByRole('button', { name: 'Volver a extractos' }).click();
   await expect(page.getByText('#78', { exact: true })).toBeVisible();
+});
+
+test('conciliacion deja abrir el formulario sin cuentas y bloquea el registro hasta seleccionar una', async ({ page }) => {
+  const api = await interceptarApi(page, ['bancos.conciliar']);
+  await page.route('**/api/cuentas-bancarias**', async (route) => {
+    const requestUrl = new URL(route.request().url());
+    if (route.request().method() !== 'GET' || requestUrl.pathname !== '/api/cuentas-bancarias') return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ cuentas_bancarias: { data: [], current_page: 1, last_page: 1, total: 0 } }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, /Conciliaci/);
+  await page.getByRole('button', { name: 'Nuevo extracto' }).click();
+  const selector = page.getByRole('combobox', { name: 'Cuenta bancaria', exact: true });
+  await expect(selector).toBeEnabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Sin coincidencias' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Registrar extracto' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Cancelar', exact: true })).toBeVisible();
+  expect(api.solicitudes.some(({ path, metodo }) => path === '/api/conciliaciones-bancarias/extractos' && metodo === 'POST')).toBe(false);
 });
 
 test('un detalle retrasado no reemplaza el extracto que se seleccionó después', async ({ page }) => {

@@ -2392,3 +2392,11 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Verificar PHPUnit **524/524 (6.510 aserciones)** con PHP 8.3, E2E dirigida **13/13**, Playwright **219 aprobadas / 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, build y diff check.
 - No cambia el contrato de cobros/pagos, sus permisos, la validacion API, las reglas de aplicacion ni la base de datos. No se ejecutaron migraciones.
 - ERP **79%** / MVP navegable **98%**. Pendientes contables, SUNAT, integraciones MariaDB opt-in y aceptacion manual siguen abiertos.
+
+## Selector de cuenta bancaria para conciliacion - 2026-12-22
+
+- [x] Consultar cuentas activas con `SelectorRemoto`, busqueda y paginacion del API, sin `empresa_id` del cliente.
+- [x] Abrir el formulario sin cuentas y bloquear el registro mientras no exista seleccion valida.
+- [x] Verificar E2E dirigida **4/4**, Playwright **220 aprobadas / 12 integraciones MariaDB opt-in omitidas**, frontend **26/26**, ESLint y build.
+- No hay cambios de API, backend, permisos, migraciones o MariaDB; el servicio conserva la validacion transaccional de la cuenta por empresa.
+- ERP **79%** / MVP navegable **98%**. Siguiente brecha: selectores de almacen en reservas y recepciones/despachos que siguen usando una pagina fija, sujeto a revisar el efecto en el flujo y la trazabilidad.

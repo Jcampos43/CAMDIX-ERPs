@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { BANK_STATEMENT_CSV_MAX_BYTES, parseBankStatementCsv } from './bankStatementCsv.js';
 import { fechaISOEnZona } from './fechasEmpresa.js';
+import SelectorRemoto from './SelectorRemoto.jsx';
 
 const hoy = (zonaHoraria) => fechaISOEnZona(new Date(), zonaHoraria);
 
@@ -56,7 +57,6 @@ function fechaDentroDeRango(fecha, desde, hasta) {
 export function ConciliacionBancariaPage({ token, company }) {
   const [extractos, setExtractos] = useState([]);
   const [paginacion, setPaginacion] = useState(null);
-  const [cuentas, setCuentas] = useState([]);
   const [extractoActual, setExtractoActual] = useState(null);
   const [crearVisible, setCrearVisible] = useState(false);
   const [lineaCandidatos, setLineaCandidatos] = useState(null);
@@ -68,14 +68,13 @@ export function ConciliacionBancariaPage({ token, company }) {
   const [valores, setValores] = useState(() => valoresIniciales());
   const [archivoCsv, setArchivoCsv] = useState('');
   const [cargando, setCargando] = useState(true);
-  const [cargandoCuentas, setCargandoCuentas] = useState(true);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const idempotencyKey = useRef('');
   const huellaPayload = useRef('');
   const clavesAcciones = useRef(new Map());
-  const solicitudes = useRef({ extractos: 0, cuentas: 0, detalle: 0, candidatos: 0 });
+  const solicitudes = useRef({ extractos: 0, detalle: 0, candidatos: 0 });
 
   function claveDeAccion(tipo, lineaId, payload) {
     const llave = `${tipo}:${extractoActual?.id}:${lineaId}`;
@@ -120,22 +119,6 @@ export function ConciliacionBancariaPage({ token, company }) {
     }
   }, [token]);
 
-  const cargarCuentas = useCallback(async () => {
-    const solicitudActual = ++solicitudes.current.cuentas;
-    setCargandoCuentas(true);
-    setCuentas([]);
-    try {
-      const respuesta = await apiRequest('/cuentas-bancarias?activo=1&por_pagina=100', { token });
-      if (solicitudActual !== solicitudes.current.cuentas) return;
-      setCuentas(collectionFrom(respuesta, 'cuentas_bancarias'));
-    } catch (solicitudError) {
-      if (solicitudActual !== solicitudes.current.cuentas) return;
-      setError(solicitudError.message);
-    } finally {
-      if (solicitudActual === solicitudes.current.cuentas) setCargandoCuentas(false);
-    }
-  }, [token]);
-
   const cargarDetalle = useCallback(async (id) => {
     const solicitudActual = ++solicitudes.current.detalle;
     solicitudes.current.candidatos += 1;
@@ -161,18 +144,16 @@ export function ConciliacionBancariaPage({ token, company }) {
   }, [token]);
 
   useEffect(() => {
-    // Carga la lista y las cuentas bancarias; el estado cambia al resolverse las solicitudes.
+    // La lista se actualiza por pagina; las cuentas se cargan al abrir el formulario.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarExtractos();
-    cargarCuentas();
     const secuencias = solicitudes.current;
     return () => {
       secuencias.extractos += 1;
-      secuencias.cuentas += 1;
       secuencias.detalle += 1;
       secuencias.candidatos += 1;
     };
-  }, [cargarCuentas, cargarExtractos]);
+  }, [cargarExtractos]);
 
   const lineas = lineasDe(extractoActual);
   const cerrado = Boolean(extractoActual?.cerrado_at || extractoActual?.estado === 'cerrado');
@@ -418,7 +399,7 @@ export function ConciliacionBancariaPage({ token, company }) {
     <div className="page-heading"><div><span className="eyebrow">BANCOS Â· CONTROL DE EXTRACTOS</span><h1>Conciliación bancaria</h1><p>Importa líneas normalizadas del estado bancario, vincula cada una con un movimiento exacto y cierra el período revisado.</p></div>
       <div className="treasury-heading-actions">
         {extractoActual && <button className="secondary-button" onClick={() => { solicitudes.current.detalle += 1; solicitudes.current.candidatos += 1; setExtractoActual(null); setLineaCandidatos(null); setCandidatos([]); setPaginacionCandidatos(null); setCargandoCandidatos(false); setAviso(''); setError(''); }}>Volver a extractos</button>}
-        {!extractoActual && <button className="primary-button" onClick={iniciarCreacion} disabled={cargandoCuentas || cuentas.length === 0}>Nuevo extracto</button>}
+        {!extractoActual && <button className="primary-button" onClick={iniciarCreacion}>Nuevo extracto</button>}
         {extractoActual && <button className="primary-button" onClick={cerrarExtracto} disabled={ocupado || cerrado || lineas.length === 0 || faltanConciliar > 0 || !resumen?.coincide}>Cerrar extracto</button>}
       </div>
     </div>
@@ -427,9 +408,9 @@ export function ConciliacionBancariaPage({ token, company }) {
 
     {crearVisible && <section className="bank-reconciliation-card" aria-labelledby="new-bank-statement-title">
       <header className="bank-reconciliation-card-header"><div><span className="eyebrow">BANCO Â· CARGA NORMALIZADA</span><h2 id="new-bank-statement-title">Registrar extracto</h2></div><button className="icon-button" aria-label="Cancelar nuevo extracto" onClick={() => setCrearVisible(false)} disabled={ocupado}>Ã—</button></header>
-      {cargandoCuentas ? <Loading text="Cargando cuentas bancarias…" /> : cuentas.length === 0 ? <EmptyState title="No hay cuentas disponibles" text="Registra primero una cuenta bancaria activa." /> : <form onSubmit={crearExtracto}>
+      <form onSubmit={crearExtracto}>
         <div className="treasury-form-grid bank-reconciliation-fields">
-          <Field label="Cuenta bancaria" required><select aria-label="Cuenta bancaria" value={valores.cuenta_bancaria_id} onChange={(event) => setValores({ ...valores, cuenta_bancaria_id: event.target.value })} required><option value="">Selecciona una cuenta</option>{cuentas.filter((cuenta) => cuenta.activo !== false).map((cuenta) => <option key={cuenta.id} value={cuenta.id}>{cuenta.codigo} · {cuenta.nombre} ({cuenta.moneda})</option>)}</select></Field>
+          <div className="form-field"><span>Cuenta bancaria <b>*</b></span><SelectorRemoto id="extracto-cuenta-bancaria" token={token} endpoint="/cuentas-bancarias?activo=1" collectionKey="cuentas_bancarias" optionLabel={(cuenta) => `${cuenta.codigo} · ${cuenta.nombre} (${cuenta.moneda})`} label="Cuenta bancaria" value={valores.cuenta_bancaria_id} contextKey={company?.id ?? ''} required onChange={(id) => setValores((actual) => ({ ...actual, cuenta_bancaria_id: id }))} /></div>
           <Field label="Desde" required><input type="date" value={valores.fecha_desde} onChange={(event) => setValores({ ...valores, fecha_desde: event.target.value })} required /></Field>
           <Field label="Hasta" required><input type="date" min={valores.fecha_desde} value={valores.fecha_hasta} onChange={(event) => setValores({ ...valores, fecha_hasta: event.target.value })} required /></Field>
           <Field label="Saldo inicial" required><input inputMode="decimal" aria-label="Saldo inicial" value={valores.saldo_inicial} onChange={(event) => setValores({ ...valores, saldo_inicial: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
@@ -456,12 +437,12 @@ export function ConciliacionBancariaPage({ token, company }) {
           Saldo final calculado: {saldoCalculado === null ? '—' : decimal(`${saldoCalculado / 100n}.${String(saldoCalculado % 100n).padStart(2, '0')}`)}
           {valores.saldo_final && (totalCoincide ? ' · Coincide con el saldo bancario.' : ' · Revisa los saldos y movimientos.')}
         </div>
-        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setCrearVisible(false)} disabled={ocupado}>Cancelar</button><button className="primary-button" disabled={ocupado || cuentas.length === 0}>{ocupado ? 'Guardando extracto…' : 'Registrar extracto'}</button></div>
-      </form>}
+        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setCrearVisible(false)} disabled={ocupado}>Cancelar</button><button className="primary-button" disabled={ocupado || !valores.cuenta_bancaria_id}>{ocupado ? 'Guardando extracto…' : 'Registrar extracto'}</button></div>
+      </form>
     </section>}
 
     {extractoActual ? <section className="bank-reconciliation-card" aria-labelledby="bank-statement-detail-title">
-      <header className="bank-reconciliation-card-header"><div><span className="eyebrow">EXTRACTO #{extractoActual.id} Â· {extractoActual.cuenta_bancaria?.nombre ?? cuentas.find((cuenta) => Number(cuenta.id) === Number(extractoActual.cuenta_bancaria_id))?.nombre ?? 'Cuenta bancaria'}</span><h2 id="bank-statement-detail-title">{extractoActual.fecha_desde} al {extractoActual.fecha_hasta}</h2></div><span className={`badge ${cerrado ? 'badge-positive' : 'badge-neutral'}`}>{cerrado ? 'Cerrado' : 'En revisión'}</span></header>
+      <header className="bank-reconciliation-card-header"><div><span className="eyebrow">EXTRACTO #{extractoActual.id} Â· {extractoActual.cuenta_bancaria?.nombre ?? 'Cuenta bancaria'}</span><h2 id="bank-statement-detail-title">{extractoActual.fecha_desde} al {extractoActual.fecha_hasta}</h2></div><span className={`badge ${cerrado ? 'badge-positive' : 'badge-neutral'}`}>{cerrado ? 'Cerrado' : 'En revisión'}</span></header>
       <div className="treasury-detail-grid bank-statement-summary">
         <Detail label="Saldo inicial" value={`${moneda} ${decimal(extractoActual.saldo_inicial)}`} />
         <Detail label="Saldo final bancario" value={`${moneda} ${decimal(extractoActual.saldo_final)}`} />
@@ -490,7 +471,7 @@ export function ConciliacionBancariaPage({ token, company }) {
       <div className="table-toolbar"><div><strong>{paginacion?.total ?? extractos.length} extractos</strong><small>{cargando ? 'Actualizando…' : 'Importaciones bancarias por cuenta y período'}</small></div><button className="icon-button refresh-button" aria-label="Actualizar extractos" onClick={() => cargarExtractos(paginacion?.current_page ?? 1)} disabled={cargando}>↻</button></div>
       {cargando ? <Loading text="Cargando extractos bancarios…" /> : extractos.length === 0 ? <EmptyState title="No hay extractos" text="Registra el saldo y las líneas de un extracto bancario para iniciar una conciliación." /> : <><div className="table-scroll"><table><caption className="sr-only">Extractos bancarios de la empresa activa</caption><thead><tr><th>Período</th><th>Cuenta bancaria</th><th>Saldos</th><th>Estado</th><th>Registrado</th><th>Acción</th></tr></thead><tbody>{extractos.map((extracto) => <tr key={extracto.id}>
         <td>{extracto.fecha_desde} al {extracto.fecha_hasta}<small className="treasury-subline">#{extracto.id}</small></td>
-        <td>{extracto.cuenta_bancaria?.nombre ?? cuentas.find((cuenta) => Number(cuenta.id) === Number(extracto.cuenta_bancaria_id))?.nombre ?? `Cuenta #${extracto.cuenta_bancaria_id}`}<small className="treasury-subline">{extracto.cuenta_bancaria?.moneda ?? extracto.moneda ?? ''}</small></td>
+        <td>{extracto.cuenta_bancaria?.nombre ?? `Cuenta #${extracto.cuenta_bancaria_id}`}<small className="treasury-subline">{extracto.cuenta_bancaria?.moneda ?? extracto.moneda ?? ''}</small></td>
         <td>Inicial {decimal(extracto.saldo_inicial)}<small className="treasury-subline">Final {decimal(extracto.saldo_final)}</small></td>
         <td><span className={`badge ${extracto.estado === 'cerrado' ? 'badge-positive' : 'badge-neutral'}`}>{extracto.estado ?? 'En revisión'}</span></td>
         <td>{extracto.created_at ?? '—'}</td>
