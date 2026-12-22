@@ -1181,3 +1181,4 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 
 - En listas multiselección con filtros por varios estados, paginar cada consulta del servidor y conservar los registros seleccionados por ID entre páginas y búsquedas; la página visible no es el conjunto completo de la selección.
 - Mantener validaciones de relaciones entre las selecciones acumuladas, como proveedor común, aunque los registros se eligieran en páginas distintas. Mostrar un resumen accesible del conjunto seleccionado.
+- El formulario de facturas de proveedor busca y pagina las órdenes recibidas y parcialmente recibidas en el servidor. Las órdenes adicionales seleccionadas se conservan por ID al buscar otras páginas y pueden retirarse desde un resumen accesible; no sustituir esta consulta por un límite fijo local.

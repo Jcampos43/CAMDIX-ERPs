@@ -2364,3 +2364,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Sin cambios backend, migraciones ni escrituras MariaDB. El expediente enlaza documentos de compra; no capitaliza importación ni crea obligaciones.
 - ERP **79%** / MVP navegable **98%**, sin cambio.
 - Próximo: continuar un límite verificable de módulos comerciales/logísticos; no inferir bases de reparto de costos de importación ausentes de las recepciones.
+
+## Búsqueda paginada para facturas de proveedor - 2026-12-22
+
+- [x] Buscar órdenes recibidas y parcialmente recibidas por número/proveedor mediante la API y consultar 25 filas por estado/página.
+- [x] Conservar las órdenes consolidadas al buscar o cargar más resultados; mostrar y permitir retirar la selección acumulada.
+- [x] Añadir E2E de consolidación desde una búsqueda que encuentra una orden fuera del primer resultado cargado.
+- Verificación: E2E dirigido **3/3**; Playwright completo **217 aprobadas / 12 integraciones reales opt-in omitidas**; `npm test` **26/26**; ESLint y Vite build aprobados; `git diff --check` aprobado. No se modificó PHP; Pint no aplica.
+- Sin migraciones, cambios backend ni escrituras MariaDB. Los documentos confirmados y el reconocimiento de CxP no cambian.
+- ERP **79%** / MVP navegable **98%**, sin cambio.
+- Próximo punto verificable: sustituir la precarga fija de clientes/proveedores en formularios de cobros y pagos por búsqueda y paginación remota. No alterar la política de obligaciones ni crear deuda desde cobros/pagos no confirmados.

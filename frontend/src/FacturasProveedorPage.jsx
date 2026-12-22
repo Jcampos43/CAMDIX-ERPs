@@ -1,5 +1,5 @@
 import { cloneElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest } from './api.js';
+import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona } from './fechasEmpresa.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 
@@ -90,12 +90,19 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
   const [formularioAbierto, setFormularioAbierto] = useState(false);
   const [facturaEnEdicion, setFacturaEnEdicion] = useState(null);
   const [detalleFactura, setDetalleFactura] = useState(null);
+  const ordenesRequest = useRef(0);
   const [cargandoOrdenes, setCargandoOrdenes] = useState(false);
+  const [busquedaOrdenes, setBusquedaOrdenes] = useState('');
+  const [busquedaOrdenesActiva, setBusquedaOrdenesActiva] = useState(false);
+  const [paginaOrdenes, setPaginaOrdenes] = useState(1);
+  const [paginacionOrdenes, setPaginacionOrdenes] = useState(null);
+  const [errorCargaOrdenes, setErrorCargaOrdenes] = useState('');
   const [formularioListo, setFormularioListo] = useState(false);
   const [ordenes, setOrdenes] = useState([]);
   const [ordenId, setOrdenId] = useState('');
   const [ordenSeleccionada, setOrdenSeleccionada] = useState(null);
   const [ordenesAdicionalesIds, setOrdenesAdicionalesIds] = useState([]);
+  const [ordenesAdicionalesDetalle, setOrdenesAdicionalesDetalle] = useState([]);
   const [lineas, setLineas] = useState([]);
   const [cargandoLineas, setCargandoLineas] = useState(false);
   const [values, setValues] = useState({
@@ -217,6 +224,56 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     })));
   }
 
+  const cargarOrdenesDisponibles = useCallback(async (termino = '', paginaSolicitada = 1, acumular = false) => {
+    const solicitud = ++ordenesRequest.current;
+    setCargandoOrdenes(true);
+    setErrorCargaOrdenes('');
+    try {
+      const parametros = (estado) => {
+        const query = new URLSearchParams({ estado, page: String(paginaSolicitada), por_pagina: '25' });
+        if (termino.trim()) query.set('buscar', termino.trim());
+        return query.toString();
+      };
+      const [recibidas, parciales] = await Promise.all([
+        apiRequest(`/compras?${parametros('recibida')}`, { token }),
+        apiRequest(`/compras?${parametros('recepcion_parcial')}`, { token }),
+      ]);
+      if (solicitud !== ordenesRequest.current) return false;
+
+      const recibidasActuales = collectionFrom(recibidas, 'compras');
+      const parcialesActuales = collectionFrom(parciales, 'compras');
+      const filas = [...recibidasActuales, ...parcialesActuales];
+      const paginacionRecibidas = paginationFrom(recibidas, 'compras');
+      const paginacionParciales = paginationFrom(parciales, 'compras');
+      setOrdenes((actuales) => {
+        const base = acumular ? actuales : [];
+        return [...new Map([...base, ...filas].map((orden) => [Number(orden.id), orden])).values()];
+      });
+      setPaginaOrdenes(paginaSolicitada);
+      setPaginacionOrdenes({
+        last_page: Math.max(1, Number(paginacionRecibidas?.last_page ?? 1), Number(paginacionParciales?.last_page ?? 1)),
+        total: Number(paginacionRecibidas?.total ?? recibidasActuales.length) + Number(paginacionParciales?.total ?? parcialesActuales.length),
+      });
+      return true;
+    } catch (requestError) {
+      if (solicitud === ordenesRequest.current) {
+        setErrorCargaOrdenes(requestError.message);
+        if (!acumular) setOrdenes([]);
+      }
+      throw requestError;
+    } finally {
+      if (solicitud === ordenesRequest.current) setCargandoOrdenes(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    if (!formularioAbierto || !formularioListo || !busquedaOrdenesActiva) return undefined;
+    const temporizador = window.setTimeout(() => {
+      cargarOrdenesDisponibles(busquedaOrdenes, 1).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(temporizador);
+  }, [busquedaOrdenes, busquedaOrdenesActiva, cargarOrdenesDisponibles, formularioAbierto, formularioListo]);
+
   async function abrirFormulario(facturaParaEditar = null) {
     setFormularioAbierto(true);
     setFormularioListo(false);
@@ -227,19 +284,17 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     setOrdenId('');
     setOrdenSeleccionada(null);
     setOrdenesAdicionalesIds([]);
+    setOrdenesAdicionalesDetalle([]);
+    setBusquedaOrdenes('');
+    setBusquedaOrdenesActiva(false);
+    setPaginaOrdenes(1);
+    setPaginacionOrdenes(null);
+    setErrorCargaOrdenes('');
     setLineas([]);
     setDetalleFactura(null);
-    setCargandoOrdenes(true);
     try {
-      const [recibidas, parciales] = await Promise.all([
-        apiRequest('/compras?estado=recibida&por_pagina=100', { token }),
-        apiRequest('/compras?estado=recepcion_parcial&por_pagina=100', { token }),
-      ]);
-      const resultados = [
-        ...(recibidas?.compras?.data ?? []),
-        ...(parciales?.compras?.data ?? []),
-      ];
-      setOrdenes(resultados);
+      const cargada = await cargarOrdenesDisponibles('', 1);
+      if (!cargada) return;
       setDetalleFactura(null);
 
       if (facturaParaEditar) {
@@ -271,6 +326,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
         setOrdenId(String(ordenPrincipal.id));
         setOrdenSeleccionada(ordenPrincipal);
         setOrdenesAdicionalesIds(idsOrdenesCargar.filter((id) => Number(id) !== Number(ordenPrincipal.id)).map(String));
+        setOrdenesAdicionalesDetalle(ordenesCargadas.filter((orden) => Number(orden?.id) !== Number(ordenPrincipal.id)).filter(Boolean));
         setCargandoLineas(true);
         setLineas(lineasDeOrden(ordenesCargadas, factura.detalles ?? []));
       } else {
@@ -300,14 +356,15 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
       setLineas([]);
     } finally {
       setCargandoLineas(false);
-      setCargandoOrdenes(false);
     }
   }
 
   function cerrarFormulario() {
     if (saving) return;
+    ordenesRequest.current += 1;
     setFormularioAbierto(false);
     setFormularioListo(false);
+    setCargandoOrdenes(false);
     setFacturaEnEdicion(null);
     setErroresCampos({});
     setError('');
@@ -318,6 +375,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     setOrdenId(id);
     setOrdenSeleccionada(null);
     setOrdenesAdicionalesIds([]);
+    setOrdenesAdicionalesDetalle([]);
     setLineas([]);
     if (!id) return;
 
@@ -357,10 +415,12 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
         throw new Error('Solo puedes consolidar órdenes que tengan la misma moneda.');
       }
       const recibos = lineasDeOrden(todas);
+      setOrdenesAdicionalesDetalle(adicionales.filter(Boolean));
       setLineas(recibos);
       if (!recibos.length) setError('Las órdenes seleccionadas no tienen líneas recibidas disponibles para facturar.');
     } catch (requestError) {
       setOrdenesAdicionalesIds([]);
+      setOrdenesAdicionalesDetalle([]);
       setLineas(lineasDeOrden(ordenSeleccionada));
       setError(requestError.message);
     } finally {
@@ -498,12 +558,14 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
         {cargandoOrdenes ? <div className="table-loading" role="status"><span className="spinner" /> Cargando órdenes y recepciones…</div> : <div className="form-actions"><button type="button" className="secondary-button" onClick={cerrarFormulario} disabled={saving}>Cancelar</button><button type="button" className="primary-button" onClick={() => abrirFormulario(facturaEnEdicion ? { id: facturaEnEdicion } : null)} disabled={saving}>Reintentar carga</button></div>}
       </div> : <form className="profile-form" onSubmit={guardarBorrador}>
         <header><span className="eyebrow">{facturaEnEdicion ? 'EDITAR BORRADOR' : 'NUEVO DOCUMENTO DEL PROVEEDOR'}</span><h2>{facturaEnEdicion ? 'Editar borrador' : 'Registrar borrador'}</h2><p>La obligación se reconocerá después de revisar y confirmar este documento.</p></header>
-        <Campo label="Orden de compra recibida" required error={buscarErrorCampo('orden_compra_id', 'proveedor_id')}><select value={ordenId} onChange={(event) => seleccionarOrden(event.target.value)} required disabled={cargandoOrdenes || saving || cargandoLineas}><option value="">Selecciona una orden con recepciones</option>{ordenes.map((orden) => <option key={orden.id} value={orden.id}>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}</option>)}</select></Campo>
+        <Campo label="Orden de compra recibida" required error={buscarErrorCampo('orden_compra_id', 'proveedor_id')}><select value={ordenId} onChange={(event) => seleccionarOrden(event.target.value)} required disabled={cargandoOrdenes || saving || cargandoLineas}><option value="">Selecciona una orden con recepciones</option>{ordenSeleccionada && !ordenes.some((orden) => Number(orden.id) === Number(ordenSeleccionada.id)) && <option value={ordenSeleccionada.id}>{ordenSeleccionada.numero} · {ordenSeleccionada.proveedor?.razon_social ?? `Proveedor ${ordenSeleccionada.tercero_id}`}</option>}{ordenes.map((orden) => <option key={orden.id} value={orden.id}>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}</option>)}</select></Campo>
+        <label className="form-field invoice-order-search"><span>Buscar órdenes por número o proveedor</span><input type="search" value={busquedaOrdenes} onChange={(event) => { ordenesRequest.current += 1; setCargandoOrdenes(true); setErrorCargaOrdenes(''); setBusquedaOrdenes(event.target.value); setBusquedaOrdenesActiva(true); setPaginaOrdenes(1); }} placeholder="Escribe un número o proveedor" disabled={saving || cargandoLineas} /></label>
         {formularioListo && ordenId && !ordenSeleccionada && !cargandoLineas && <div className="form-actions"><button type="button" className="secondary-button" onClick={() => seleccionarOrden(ordenId)}>Reintentar carga de la orden</button></div>}
         {ordenSeleccionada && <div className="inline-info"><span>↙</span> Proveedor: {ordenSeleccionada.proveedor?.razon_social}. La API validará que las cantidades e importes no superen lo recibido ni estén duplicados.</div>}
-        {ordenSeleccionada && <fieldset className="invoice-extra-orders" disabled={cargandoLineas || saving}>
+        {ordenSeleccionada && <fieldset className="invoice-extra-orders" disabled={cargandoLineas || cargandoOrdenes || saving}>
           <legend>Consolidar otras órdenes</legend>
           <p>Solo se permiten órdenes del mismo proveedor y moneda. Cada línea conserva su recepción y orden de origen.</p>
+          {ordenesAdicionalesDetalle.length > 0 && <div className="invoice-selected-orders" aria-label="Órdenes adicionales seleccionadas">{ordenesAdicionalesDetalle.map((orden) => <button type="button" key={orden.id} className="invoice-selected-order" aria-label={`Retirar orden ${orden.numero}`} onClick={() => seleccionarOrdenesAdicionales(ordenesAdicionalesIds.filter((id) => id !== String(orden.id)))}>{orden.numero} ×</button>)}</div>}
           {ordenes.filter((orden) => Number(orden.id) !== Number(ordenSeleccionada.id)).map((orden) => {
             const compatible = Number(orden.tercero_id) === Number(ordenSeleccionada.tercero_id) && orden.moneda === ordenSeleccionada.moneda;
             const checked = ordenesAdicionalesIds.includes(String(orden.id));
@@ -516,6 +578,10 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
               <span>{orden.numero} · {orden.proveedor?.razon_social ?? `Proveedor ${orden.tercero_id}`}{!compatible && <small>Proveedor o moneda diferente</small>}</span>
             </label>;
           })}
+          {cargandoOrdenes && <span className="table-loading" role="status">Buscando órdenes…</span>}
+          {errorCargaOrdenes && <span className="field-validation-error" role="alert">{errorCargaOrdenes}</span>}
+          {!cargandoOrdenes && !errorCargaOrdenes && ordenes.length === 0 && <span className="invoice-orders-empty">No hay órdenes que coincidan con la búsqueda.</span>}
+          {paginacionOrdenes && paginaOrdenes < paginacionOrdenes.last_page && <button type="button" className="secondary-button invoice-orders-more" onClick={() => cargarOrdenesDisponibles(busquedaOrdenes, paginaOrdenes + 1, true).catch(() => {})} disabled={cargandoOrdenes || saving}>Cargar más órdenes</button>}
           {renderErrorCampo('ordenes_compra_ids')}
         </fieldset>}
         <div className="form-row invoice-form-grid">

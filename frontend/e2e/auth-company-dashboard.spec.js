@@ -523,6 +523,10 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
 
     if (path === '/api/compras' && metodo === 'GET') {
       const estado = url.searchParams.get('estado');
+      const buscar = url.searchParams.get('buscar');
+      if (permisos.includes('test.factura.proveedor.orders.search') && estado === 'recibida' && buscar === 'OC-00999') {
+        return responder(200, { compras: { data: [{ id: 999, numero: 'OC-00999', estado: 'recibida', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' } }], current_page: 1, last_page: 1, total: 1 } });
+      }
       if (estado === 'recibida' && controlCargaOrdenesFactura.fallarProximaCarga) {
         controlCargaOrdenesFactura.fallarProximaCarga = false;
         controlCargaOrdenesFactura.fallos += 1;
@@ -569,6 +573,16 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
         detalles: [{ id: 902, producto: { codigo: 'INS-03', nombre: 'Insumo parcial' }, cantidad: '5.000000', cantidad_recibida: '2.000000', precio_unitario: '12.50' }],
         recepciones: [{ id: 702, numero: 'REC-00702', detalles: [
           { id: 802, compra_detalle_id: 902, cantidad: '2.000000', detalle_compra: { producto: { nombre: 'Insumo parcial', codigo: 'INS-03' } } },
+        ] }],
+      } });
+    }
+
+    if (path === '/api/compras/999' && metodo === 'GET') {
+      return responder(200, { compra: {
+        id: 999, numero: 'OC-00999', estado: 'recibida', tercero_id: 82, moneda: 'PEN', proveedor: { razon_social: 'Proveedor demo' },
+        detalles: [{ id: 990, producto: { codigo: 'INS-99', nombre: 'Insumo de orden antigua' } }],
+        recepciones: [{ id: 799, numero: 'REC-00799', detalles: [
+          { id: 899, compra_detalle_id: 990, cantidad: '3.000000', detalle_compra: { producto: { codigo: 'INS-99', nombre: 'Insumo de orden antigua' } } },
         ] }],
       } });
     }
@@ -5442,6 +5456,32 @@ test('consolida en el formulario recepciones de órdenes del mismo proveedor', a
   expect(api.documentosProveedor.body.ordenes_compra_ids).toEqual([501, 502]);
   expect(api.documentosProveedor.body.detalles).toHaveLength(2);
   expect(api.documentosProveedor.body.detalles.map((linea) => linea.recepcion_compra_id)).toEqual([701, 702]);
+});
+
+test('permite localizar y consolidar una orden antigua fuera de la primera página', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'compras.ver', 'compras.facturas.ver', 'compras.facturas.registrar', 'test.factura.proveedor.orders.search', 'test.factura.proveedor.validation',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Facturas de proveedor');
+  await page.getByRole('button', { name: /Nueva factura/ }).click();
+
+  const formulario = page.locator('.invoice-form-card');
+  await formulario.getByLabel('Orden de compra recibida').selectOption('501');
+  await formulario.getByLabel('Buscar órdenes por número o proveedor').fill('OC-00999');
+  const ordenAntigua = formulario.getByRole('checkbox', { name: 'OC-00999 · Proveedor demo' });
+  await expect(ordenAntigua).toBeVisible();
+  await ordenAntigua.check();
+  await formulario.getByLabel('Cantidad a facturar Insumo inicial').fill('1');
+  await formulario.getByLabel('Importe de línea Insumo inicial').fill('20.00');
+  await formulario.getByLabel('Cantidad a facturar Insumo de orden antigua').fill('1');
+  await formulario.getByLabel('Importe de línea Insumo de orden antigua').fill('15.00');
+  await formulario.getByLabel('Número del comprobante').fill('FV-ORDEN-ANTIGUA');
+  await formulario.getByRole('button', { name: 'Guardar borrador' }).click();
+
+  await expect(page.getByRole('alert')).toContainText('La cantidad supera lo recibido.');
+  expect(api.documentosProveedor.body.ordenes_compra_ids).toEqual([501, 999]);
+  expect(api.documentosProveedor.body.detalles.map((linea) => linea.recepcion_compra_id)).toEqual([701, 799]);
 });
 
 test('no conserva una orden anterior ni permite guardar una factura si falla la carga inicial', async ({ page }) => {

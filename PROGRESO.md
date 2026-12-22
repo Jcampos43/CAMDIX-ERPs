@@ -3376,3 +3376,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificación: E2E de importaciones **1/1**, Playwright completo **216 aprobadas / 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.
 - No se tocó backend, esquema ni MariaDB. ERP 79% / MVP navegable 98% sigue igual.
 - Próximo: seguir con un límite verificable de módulos comerciales/logísticos; drivers de importación sin fuente real permanecen fuera de alcance.
+
+## Búsqueda paginada de órdenes para facturas de proveedor - 2026-12-22
+
+- El formulario de facturas de proveedor ahora consulta órdenes recibidas y parcialmente recibidas con búsqueda por número/proveedor y páginas de 25 por estado. Se retiró la dependencia de cargar solamente 100 órdenes.
+- La selección de órdenes adicionales conserva sus IDs y detalles al cambiar búsqueda o cargar páginas, mantiene la validación de proveedor/moneda y permite retirar cada orden desde un resumen accesible.
+- E2E dirigido: **3/3**; pruebas frontend: **26/26**; suite Playwright: **217 aprobadas / 12 integraciones MariaDB optativas omitidas**; ESLint y Vite build aprobados; `git diff --check` aprobado. Pint no aplica: no se modificó PHP.
+- Sin cambios backend, migraciones ni escrituras MariaDB. No se alteró el flujo de reconocimiento de cuentas por pagar.
+- ERP **79%** / MVP navegable **98%**, sin cambio: corregir un límite de consulta de interfaz no acredita módulos ni aceptación de extremo a extremo.
+- Próximo: revisar y corregir los selectores limitados a 100 clientes/proveedores en cobros y pagos, conservando la precarga de vencimientos y el contexto activo. Costos definitivos de importación, WIP y asientos siguen bloqueados por validación profesional.
