@@ -194,7 +194,7 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
           <label>Observacion opcional<textarea rows={3} maxLength={1000} value={observacion} onChange={(event) => setObservacion(event.target.value)} disabled={guardando} /></label>
           </div>
           <p id="resultado-preliminar-alcance" className="formula-help">El servidor limita el acumulado al objetivo. Registrar el avance no es una recepcion de inventario ni una confirmacion contable.</p>
-          <footer><button type="button" className="secondary-button" onClick={() => setFormulario(false)} disabled={guardando}>Cancelar</button><button type="submit" className="primary-button" disabled={guardando || !cantidadValida(cantidad) || !fecha}>{guardando ? 'Registrando...' : 'Guardar avance'}</button></footer>
+          <footer className="formula-dialog-actions"><button type="button" className="secondary-button" onClick={() => setFormulario(false)} disabled={guardando}>Cancelar</button><button type="submit" className="primary-button" disabled={guardando || !cantidadValida(cantidad) || !fecha}>{guardando ? 'Registrando...' : 'Guardar avance'}</button></footer>
         </form>
       </section>
     </div>}
@@ -203,7 +203,7 @@ export default function RecepcionesPreliminaresProduccionPanel({ token, company,
       <section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="reversion-resultado-title">
         <header><div><span className="eyebrow">ORDEN {orden.codigo}</span><h2 id="reversion-resultado-title">Revertir avance preliminar</h2></div><ModalMaximizeButton /><button type="button" className="text-button" onClick={() => setResultadoReversion(null)} disabled={revirtiendo}>Cerrar</button></header>
         {errorReversion && <p className="formula-alert" role="alert" aria-live="assertive">{errorReversion}</p>}
-        <form onSubmit={revertir}><p>Se conservaran el registro original y el motivo. Esta operacion no modifica inventario ni contabilidad.</p><div className="formula-form-grid"><label>Motivo<textarea rows={4} maxLength={500} value={motivoReversion} onChange={(event) => setMotivoReversion(event.target.value)} required disabled={revirtiendo} /></label></div><footer><button type="button" className="secondary-button" onClick={() => setResultadoReversion(null)} disabled={revirtiendo}>Cancelar</button><button type="submit" className="primary-button" disabled={revirtiendo || motivoReversion.trim().length < 3}>{revirtiendo ? 'Revirtiendo...' : 'Confirmar reversión'}</button></footer></form>
+        <form onSubmit={revertir}><p>Se conservaran el registro original y el motivo. Esta operacion no modifica inventario ni contabilidad.</p><div className="formula-form-grid"><label>Motivo<textarea rows={4} maxLength={500} value={motivoReversion} onChange={(event) => setMotivoReversion(event.target.value)} required disabled={revirtiendo} /></label></div><footer className="formula-dialog-actions"><button type="button" className="secondary-button" onClick={() => setResultadoReversion(null)} disabled={revirtiendo}>Cancelar</button><button type="submit" className="primary-button" disabled={revirtiendo || motivoReversion.trim().length < 3}>{revirtiendo ? 'Revirtiendo...' : 'Confirmar reversión'}</button></footer></form>
       </section>
     </div>}
   </section>;

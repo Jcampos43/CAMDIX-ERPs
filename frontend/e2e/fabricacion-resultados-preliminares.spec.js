@@ -63,6 +63,15 @@ test('registra y revierte un resultado preliminar sin ocultar su limite operativ
 
   await panel.getByRole('button', { name: 'Registrar avance' }).click();
   const dialog = page.getByRole('dialog', { name: 'Registrar avance preliminar' });
+  const layoutEscritorio = await dialog.evaluate((element) => ({
+    header: getComputedStyle(element.querySelector('header')).position,
+    actions: getComputedStyle(element.querySelector('.formula-dialog-actions')).position,
+    width: element.getBoundingClientRect().width,
+    viewport: window.innerWidth,
+  }));
+  expect(layoutEscritorio.header).toBe('sticky');
+  expect(layoutEscritorio.actions).toBe('sticky');
+  expect(layoutEscritorio.width).toBeGreaterThan(layoutEscritorio.viewport * 0.8);
   await dialog.getByLabel('Cantidad reportada').fill('2.000000');
   await dialog.getByLabel('Fecha de produccion').fill('2026-12-21');
   await dialog.getByLabel('Observacion opcional').fill('Primer lote revisado');
@@ -74,6 +83,19 @@ test('registra y revierte un resultado preliminar sin ocultar su limite operativ
 
   await panel.getByRole('button', { name: 'Revertir registro' }).click();
   const reversion = page.getByRole('dialog', { name: 'Revertir avance preliminar' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const layoutMovil = await reversion.evaluate((element) => ({
+    header: getComputedStyle(element.querySelector('header')).position,
+    actions: getComputedStyle(element.querySelector('.formula-dialog-actions')).position,
+    width: element.getBoundingClientRect().width,
+    viewport: window.innerWidth,
+    height: element.getBoundingClientRect().height,
+    viewportHeight: window.innerHeight,
+  }));
+  expect(layoutMovil.header).toBe('sticky');
+  expect(layoutMovil.actions).toBe('sticky');
+  expect(layoutMovil.width).toBe(layoutMovil.viewport);
+  expect(layoutMovil.height).toBe(layoutMovil.viewportHeight);
   await reversion.getByLabel('Motivo').fill('Se corrigio el conteo del turno.');
   await reversion.getByRole('button', { name: 'Confirmar reversión' }).click();
   await expect(panel.getByText('revertido')).toBeVisible();
