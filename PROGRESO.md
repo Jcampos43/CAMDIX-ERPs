@@ -3360,3 +3360,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - E2E dirigida: 3/3; frontend unitario: 26/26; ESLint y Vite build: aprobados.
 - Sin migraciones ni cambios MariaDB. ERP 79% / MVP navegable 98% permanece igual.
 - Siguiente tarea: seguir con una brecha técnica independiente y verificable; no inferir bases de distribución de importaciones ausentes del esquema.
+
+## Selector de órdenes para costos preliminares - 2026-12-22
+
+- La vista de costos preliminares de fabricación ya no carga solo las primeras 100 órdenes: usa el selector remoto compartido con búsqueda y paginación.
+- La empresa forma parte del contexto del selector. Al cambiar de empresa, la orden elegida, el resultado preliminar y cualquier error del cálculo anterior quedan ocultos; la solicitud no envía `empresa_id`.
+- Verificación: E2E dirigido de producción/importaciones 7/7; Playwright completo 216 aprobadas / 12 integraciones reales opt-in omitidas; pruebas frontend 26/26; ESLint, Vite build y `git diff --check` aprobados.
+- Sin cambios backend, migraciones ni escrituras MariaDB. ERP 79% / MVP navegable 98%, sin variación.
+- Próximo punto: continuar una brecha verificable independiente; no deducir drivers aduaneros de valor, peso o volumen si las recepciones no contienen esos datos.

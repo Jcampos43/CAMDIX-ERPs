@@ -87,7 +87,7 @@ const cotizacionImprimible = {
   cuotas: [],
 };
 
-async function interceptarApi(page, permisos, { politicaContableE2E = false, importacionesSelectorPaginasE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
+async function interceptarApi(page, permisos, { politicaContableE2E = false, importacionesSelectorPaginasE2E = false, produccionSelectorPaginasE2E = false, demorarPrevisualizacionProduccionEmpresaAE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
   const solicitudes = [];
   const selecciones = [];
   let intentosPermisos = 0;
@@ -298,6 +298,27 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
     }
 
     if (politicaContableE2E && path === '/api/fabricacion/ordenes' && metodo === 'GET') {
+      if (produccionSelectorPaginasE2E) {
+        const pagina = Number(url.searchParams.get('page') || 1);
+        const buscar = url.searchParams.get('buscar') || '';
+        const esSegundaEmpresa = Number(empresaActiva?.id) === Number(segundaEmpresa.id);
+        const ordenDeLaOtraEmpresa = esSegundaEmpresa
+          ? { id: 301, codigo: 'OP-EMPRESA-B', estado: 'en_proceso', producto_nombre_snapshot: 'Producto B' }
+          : { id: 251, codigo: 'OP-E2E-26', estado: 'en_proceso', producto_nombre_snapshot: 'Producto demo' };
+        const ordenes = buscar
+          ? [ordenDeLaOtraEmpresa]
+          : esSegundaEmpresa
+            ? [ordenDeLaOtraEmpresa]
+          : pagina === 1
+            ? Array.from({ length: 25 }, (_, indice) => ({ id: 200 + indice, codigo: `OP-E2E-${String(indice + 1).padStart(2, '0')}`, estado: 'en_proceso', producto_nombre_snapshot: 'Producto demo' }))
+            : [ordenDeLaOtraEmpresa];
+        return responder(200, { ordenes: {
+          data: ordenes,
+          current_page: buscar ? 1 : pagina,
+          last_page: buscar || esSegundaEmpresa ? 1 : 2,
+          total: buscar || esSegundaEmpresa ? 1 : 26,
+        } });
+      }
       return responder(200, { ordenes: [{ id: 51, codigo: 'OP-E2E-51', estado: 'en_proceso', producto_nombre_snapshot: 'Producto demo' }] });
     }
 
@@ -349,8 +370,13 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
     if (politicaContableE2E && /^\/api\/fabricacion\/ordenes\/\d+\/costos-preliminares$/.test(path) && metodo === 'POST') {
       const body = request.postDataJSON();
       politicaContable.producciones.push({ path, body });
+      if (demorarPrevisualizacionProduccionEmpresaAE2E && Number(empresaActiva?.id) === Number(empresa.id)) {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+      }
+      const codigoOrden = path.endsWith('/251/costos-preliminares') ? 'OP-E2E-26'
+        : path.endsWith('/301/costos-preliminares') ? 'OP-EMPRESA-B' : 'OP-E2E-51';
       return responder(200, { previsualizacion: {
-        orden: { codigo: 'OP-E2E-51' }, moneda: 'PEN', estado: 'preliminar_no_contabilizado', advertencia: 'Solo vista previa.',
+        orden: { codigo: codigoOrden }, moneda: 'PEN', estado: 'preliminar_no_contabilizado', advertencia: 'Solo vista previa.',
         costos: {
           costo_elegible_preliminar: '12.0000000000', costo_produccion_terminada_preliminar: '10.0000000000',
           wip_final_declarado: '2.0000000000', costo_unitario_terminado_preliminar: '1.2500000000',
@@ -7746,7 +7772,7 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   await page.getByRole('button', { name: 'Calcular vista previa' }).nth(0).click();
   await expect(page.getByText('10.0000000000', { exact: true }).first()).toBeVisible();
 
-  await page.getByLabel('Orden de producción').selectOption('51');
+  await page.getByLabel('Orden de producción', { exact: true }).selectOption('51');
   await page.getByLabel('Unidades procesadas').fill('10');
   await page.getByLabel('Unidades conformes').fill('8');
   await page.getByLabel('Capacidad normal').fill('20');
@@ -7759,6 +7785,97 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   expect(api.politicaContable.importaciones[0]).not.toHaveProperty('empresa_id');
   expect(api.politicaContable.producciones[0].body).not.toHaveProperty('empresa_id');
   expect(api.solicitudes.some(({ path, metodo, autorizacion }) => path === '/api/configuracion/politica-contable' && metodo === 'PUT' && autorizacion === 'Bearer pat-ui-e2e')).toBe(true);
+});
+
+test('busca y pagina ordenes de produccion para la vista previa sin enviar empresa_id', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'configuracion.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver',
+  ], { politicaContableE2E: true, produccionSelectorPaginasE2E: true });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  const orden = page.getByLabel('Orden de producción', { exact: true });
+  const busqueda = page.getByLabel('Buscar orden de producción', { exact: true });
+  await expect(page.getByText('26 resultados · página 1 de 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Página siguiente de orden de producción' }).click();
+  await expect(orden).toContainText('OP-E2E-26');
+  await orden.selectOption('251');
+  await busqueda.fill('OP-E2E-26');
+  await expect(page.getByText('1 resultados · página 1 de 1')).toBeVisible();
+  await expect(orden).toHaveValue('251');
+
+  await page.getByLabel('Unidades procesadas').fill('10');
+  await page.getByLabel('Unidades conformes').fill('8');
+  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByRole('button', { name: 'Calcular vista previa' }).last().click();
+  await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toBeVisible();
+
+  const consultas = api.solicitudes.filter(({ path }) => path === '/api/fabricacion/ordenes');
+  expect(consultas.some(({ query }) => new URLSearchParams(query).get('page') === '2')).toBe(true);
+  expect(consultas.some(({ query }) => new URLSearchParams(query).get('buscar') === 'OP-E2E-26')).toBe(true);
+  expect(consultas.every(({ query }) => !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+  const escritura = api.politicaContable.producciones.find(({ path }) => path.endsWith('/251/costos-preliminares'));
+  expect(escritura).toBeDefined();
+  expect(escritura.body).not.toHaveProperty('empresa_id');
+});
+
+test('al cambiar empresa oculta la orden seleccionada y el resultado preliminar anterior', async ({ page }) => {
+  const permisos = ['configuracion.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver'];
+  await interceptarApi(page, permisos, {
+    politicaContableE2E: true,
+    produccionSelectorPaginasE2E: true,
+    empresas: [empresa, segundaEmpresa],
+    permisosPorEmpresa: { [empresa.id]: permisos, [segundaEmpresa.id]: permisos },
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+
+  const orden = page.getByLabel('Orden de producción', { exact: true });
+  await page.getByRole('button', { name: 'Página siguiente de orden de producción' }).click();
+  await orden.selectOption('251');
+  await page.getByLabel('Unidades procesadas').fill('10');
+  await page.getByLabel('Unidades conformes').fill('8');
+  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByRole('button', { name: 'Calcular vista previa' }).click();
+  await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toBeVisible();
+
+  await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
+  await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
+  await navegarA(page, 'Política contable');
+  await expect(orden).toHaveValue('');
+  await expect(orden).toContainText('OP-EMPRESA-B');
+  await expect(orden).not.toContainText('OP-E2E-26');
+  await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toHaveCount(0);
+});
+
+test('descarta una vista preliminar que responde después de cambiar de empresa', async ({ page }) => {
+  const permisos = ['configuracion.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver'];
+  await interceptarApi(page, permisos, {
+    politicaContableE2E: true,
+    produccionSelectorPaginasE2E: true,
+    demorarPrevisualizacionProduccionEmpresaAE2E: true,
+    empresas: [empresa, segundaEmpresa],
+    permisosPorEmpresa: { [empresa.id]: permisos, [segundaEmpresa.id]: permisos },
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Política contable');
+  const orden = page.getByLabel('Orden de producción', { exact: true });
+  await page.getByRole('button', { name: 'Página siguiente de orden de producción' }).click();
+  await orden.selectOption('251');
+  await page.getByLabel('Unidades procesadas').fill('10');
+  await page.getByLabel('Unidades conformes').fill('8');
+  await page.getByLabel('Capacidad normal').fill('20');
+
+  const respuestaPrevia = page.waitForResponse((respuesta) => respuesta.url().endsWith('/fabricacion/ordenes/251/costos-preliminares'));
+  await page.getByRole('button', { name: 'Calcular vista previa' }).click();
+  await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
+  await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
+  await respuestaPrevia;
+
+  await navegarA(page, 'Política contable');
+  await expect(orden).toHaveValue('');
+  await expect(orden).toContainText('OP-EMPRESA-B');
+  await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toHaveCount(0);
 });
 
 test('previsualiza costos usando recepciones vinculadas sin enviar empresas ni líneas manuales', async ({ page }) => {

@@ -2344,3 +2344,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificación: Playwright dirigido 3/3 (preview, cambio de empresa, página 2/búsqueda); pruebas frontend 26/26; ESLint y Vite build aprobados. Sin cambios backend o migraciones.
 - El alcance sigue siendo una vista preliminar de distribución por cantidad; no implica capitalización ni contabilización. ERP 79% / MVP navegable 98%, sin cambio.
 - Próximo: continuar un bloque independiente del plan con datos fuente comprobables; los drivers de valor, peso y volumen esperan campos reales y revisión profesional.
+
+## Selector paginado de órdenes para costos preliminares - 2026-12-22
+
+- [x] Reemplazar la consulta limitada a 100 órdenes por `SelectorRemoto`, con búsqueda y paginación de servidor.
+- [x] Limpiar la orden seleccionada al cambiar de empresa y ocultar cálculos/errores de otra empresa; no incluir `empresa_id` en las solicitudes.
+- [x] Mantener la selección opcional de importación y sus pruebas de paginación/cambio de contexto en la misma pantalla.
+- Verificación: siete E2E dirigidas de producción/importaciones pasaron; suite Playwright **216 pasaron / 12 integraciones opt-in omitidas**; pruebas frontend **26/26**; ESLint y build aprobados.
+- No hubo cambios backend ni migraciones. Las vistas preliminares no habilitan WIP, valoración final ni asientos.
+- ERP **79%** / MVP navegable **98%**, sin cambio.
+- Próximo: seguir con una brecha funcional independiente y respaldada por datos reales del esquema; no ampliar drivers de importación sin atributos de valor/peso/volumen verificables.

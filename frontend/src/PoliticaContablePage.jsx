@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { apiRequest, collectionFrom } from './api.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { apiRequest } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './politica-contable.css';
 
@@ -56,24 +56,37 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const [lineas, setLineas] = useState(initialLines);
   const [costos, setCostos] = useState(() => initialCosts(company.codigo_moneda));
   const [importBusy, setImportBusy] = useState(false);
+  const [importBusyCompanyId, setImportBusyCompanyId] = useState(null);
   const [importResult, setImportResult] = useState(null);
   const [importResultCompanyId, setImportResultCompanyId] = useState(null);
   const [importError, setImportError] = useState('');
+  const [importErrorCompanyId, setImportErrorCompanyId] = useState(null);
   const [importShipmentsCompanyId, setImportShipmentsCompanyId] = useState(null);
   const [selectedImportShipment, setSelectedImportShipment] = useState('');
-  const [orders, setOrders] = useState([]);
   const [selectedOrder, setSelectedOrder] = useState('');
+  const [selectedOrderCompanyId, setSelectedOrderCompanyId] = useState(null);
   const [production, setProduction] = useState(initialProduction);
   const [productionBusy, setProductionBusy] = useState(false);
+  const [productionBusyCompanyId, setProductionBusyCompanyId] = useState(null);
   const [productionResult, setProductionResult] = useState(null);
+  const [productionResultCompanyId, setProductionResultCompanyId] = useState(null);
   const [productionError, setProductionError] = useState('');
+  const [productionErrorCompanyId, setProductionErrorCompanyId] = useState(null);
+  const vistaImportacionRequestRef = useRef(0);
+  const vistaProduccionRequestRef = useRef(0);
 
   const canManage = !readOnly && permissions?.includes('configuracion.gestionar');
   const canPreviewImport = !readOnly && permissions?.includes('compras.ver') && permissions?.includes('compras.facturas.ver');
   const canPreviewImportFromShipment = canPreviewImport && permissions?.includes('compras.importaciones.ver');
   const selectedImportShipmentForCompany = importShipmentsCompanyId === company.id ? selectedImportShipment : '';
   const importResultForCompany = importResultCompanyId === company.id ? importResult : null;
+  const importErrorForCompany = importErrorCompanyId === company.id ? importError : '';
   const canPreviewProduction = !readOnly && permissions?.includes('fabricacion.ordenes.ver') && permissions?.includes('fabricacion.ordenes.costos.ver');
+  const selectedOrderForCompany = selectedOrderCompanyId === company.id ? selectedOrder : '';
+  const importBusyForCompany = importBusy && importBusyCompanyId === company.id;
+  const productionBusyForCompany = productionBusy && productionBusyCompanyId === company.id;
+  const productionResultForCompany = productionResultCompanyId === company.id ? productionResult : null;
+  const productionErrorForCompany = productionErrorCompanyId === company.id ? productionError : '';
   const configuration = politica?.configuracion;
   const accountMap = useMemo(() => configuration?.marco?.mapeo_cuentas ?? [], [configuration]);
 
@@ -96,17 +109,11 @@ export default function PoliticaContablePage({ token, company, permissions, read
   }, [token, company.id]);
 
   useEffect(() => {
-    if (!canPreviewProduction) {
-      return undefined;
-    }
-    const controller = new AbortController();
-    apiRequest('/fabricacion/ordenes?por_pagina=100', { token, signal: controller.signal })
-      .then((payload) => setOrders(collectionFrom(payload, 'ordenes')))
-      .catch((requestError) => {
-        if (!controller.signal.aborted) setProductionError(requestError.message);
-      });
-    return () => controller.abort();
-  }, [token, company.id, canPreviewProduction]);
+    return () => {
+      vistaImportacionRequestRef.current += 1;
+      vistaProduccionRequestRef.current += 1;
+    };
+  }, []);
 
   async function guardarPolitica(event) {
     event.preventDefault();
@@ -132,8 +139,13 @@ export default function PoliticaContablePage({ token, company, permissions, read
 
   async function previsualizarImportacion(event) {
     event.preventDefault();
+    const empresaId = company.id;
+    const solicitud = ++vistaImportacionRequestRef.current;
     setImportBusy(true);
+    setImportBusyCompanyId(empresaId);
     setImportError('');
+    setImportErrorCompanyId(null);
+    setImportResultCompanyId(null);
     setImportResult(null);
     try {
       const conceptos = cuerpoDeLineas(costos).map((costo) => selectedImportShipmentForCompany
@@ -147,31 +159,46 @@ export default function PoliticaContablePage({ token, company, permissions, read
         ? `/compras/embarques/${selectedImportShipmentForCompany}/costos-importacion/previsualizar`
         : '/compras/costos-importacion/previsualizar';
       const payload = await apiRequest(endpoint, { token, method: 'POST', body });
+      if (solicitud !== vistaImportacionRequestRef.current) return;
       setImportResult(payload?.previsualizacion ?? null);
-      setImportResultCompanyId(company.id);
+      setImportResultCompanyId(empresaId);
     } catch (requestError) {
+      if (solicitud !== vistaImportacionRequestRef.current) return;
       setImportError(requestError.message);
+      setImportErrorCompanyId(empresaId);
     } finally {
-      setImportBusy(false);
+      if (solicitud === vistaImportacionRequestRef.current) {
+        setImportBusy(false);
+      }
     }
   }
 
   async function previsualizarProduccion(event) {
     event.preventDefault();
+    const empresaId = company.id;
+    const solicitud = ++vistaProduccionRequestRef.current;
     setProductionBusy(true);
+    setProductionBusyCompanyId(empresaId);
     setProductionError('');
+    setProductionErrorCompanyId(null);
     setProductionResult(null);
     try {
-      const payload = await apiRequest(`/fabricacion/ordenes/${selectedOrder}/costos-preliminares`, {
+      const payload = await apiRequest(`/fabricacion/ordenes/${selectedOrderForCompany}/costos-preliminares`, {
         token,
         method: 'POST',
         body: production,
       });
+      if (solicitud !== vistaProduccionRequestRef.current) return;
       setProductionResult(payload?.previsualizacion ?? null);
+      setProductionResultCompanyId(empresaId);
     } catch (requestError) {
+      if (solicitud !== vistaProduccionRequestRef.current) return;
       setProductionError(requestError.message);
+      setProductionErrorCompanyId(empresaId);
     } finally {
-      setProductionBusy(false);
+      if (solicitud === vistaProduccionRequestRef.current) {
+        setProductionBusy(false);
+      }
     }
   }
 
@@ -228,11 +255,16 @@ export default function PoliticaContablePage({ token, company, permissions, read
             optionDisabled={(embarque) => !embarque.cantidad_recepciones}
             optional
             onChange={(value) => {
-            setSelectedImportShipment(value);
-            setImportShipmentsCompanyId(company.id);
-            setImportResult(null);
-            if (value) setCostos((actuales) => actuales.map((costo) => ({ ...costo, base_distribucion: 'cantidad' })));
-          }} /></label>}
+              vistaImportacionRequestRef.current += 1;
+              setSelectedImportShipment(value);
+              setImportShipmentsCompanyId(company.id);
+              setImportBusy(false);
+              setImportResult(null);
+              setImportResultCompanyId(null);
+              setImportError('');
+              setImportErrorCompanyId(null);
+              if (value) setCostos((actuales) => actuales.map((costo) => ({ ...costo, base_distribucion: 'cantidad' })));
+            }} /></label>}
           {selectedImportShipmentForCompany && <p className="accounting-policy-note">Las líneas y cantidades provienen de recepciones vinculadas a este embarque. Solo se distribuye por cantidad cuando todas las líneas usan la misma unidad; peso, volumen y valor requieren datos de origen verificados. Esta vista sigue siendo preliminar.</p>}
           {!selectedImportShipmentForCompany && <fieldset className="accounting-repeatable-fieldset"><legend>Líneas de destino</legend>
             {lineas.map((linea, index) => <div className="accounting-line-row" key={`linea-${index}`}>
@@ -257,8 +289,8 @@ export default function PoliticaContablePage({ token, company, permissions, read
             </div>)}
             <button className="secondary-button" type="button" onClick={() => setCostos((actuales) => [...actuales, ...initialCosts(company.codigo_moneda)])}>Añadir cargo</button>
           </fieldset>
-          {importError && <div className="form-error" role="alert">{importError}</div>}
-          <button className="primary-button" type="submit" disabled={importBusy}>{importBusy ? 'Calculando…' : 'Calcular vista previa'}</button>
+          {importErrorForCompany && <div className="form-error" role="alert">{importErrorForCompany}</div>}
+          <button className="primary-button" type="submit" disabled={importBusyForCompany}>{importBusyForCompany ? 'Calculando…' : 'Calcular vista previa'}</button>
         </form>
         {importResultForCompany && <ResultadoImportacion resultado={importResultForCompany} />}
       </section>}
@@ -267,7 +299,29 @@ export default function PoliticaContablePage({ token, company, permissions, read
         <header><div><span className="eyebrow">SIMULACIÓN · SIN LIQUIDACIÓN</span><h2 id="production-preview-title">Previsualizar producción parcial</h2></div></header>
         <p className="accounting-policy-note">La mano de obra, los indirectos, capacidad y WIP son entradas declaradas. Los materiales provienen del snapshot operativo de la orden seleccionada.</p>
         <form className="accounting-preview-form" onSubmit={previsualizarProduccion}>
-          <label><span>Orden de producción</span><select value={selectedOrder} onChange={(event) => setSelectedOrder(event.target.value)} required><option value="">Seleccionar orden…</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.codigo} · {order.producto?.nombre ?? order.producto_nombre_snapshot ?? order.estado}</option>)}</select></label>
+          <label><span>Orden de producción</span><SelectorRemoto
+            key={company.id}
+            id="orden-produccion-preview"
+            token={token}
+            endpoint="/fabricacion/ordenes"
+            collectionKey="ordenes"
+            optionLabel={(orden) => `${orden.codigo} · ${orden.producto?.nombre ?? orden.producto_nombre_snapshot ?? orden.estado}`}
+            label="Orden de producción"
+            emptyLabel="Seleccionar orden de producción"
+            value={selectedOrderForCompany}
+            contextKey={company.id}
+            required
+            onChange={(value) => {
+              vistaProduccionRequestRef.current += 1;
+              setSelectedOrder(value);
+              setSelectedOrderCompanyId(company.id);
+              setProductionBusy(false);
+              setProductionResult(null);
+              setProductionResultCompanyId(null);
+              setProductionError('');
+              setProductionErrorCompanyId(null);
+            }}
+          /></label>
           <div className="accounting-line-row accounting-production-grid">
             {[
               ['unidades_procesadas', 'Unidades procesadas'], ['unidades_buenas', 'Unidades conformes'], ['capacidad_normal_unidades', 'Capacidad normal'],
@@ -276,10 +330,10 @@ export default function PoliticaContablePage({ token, company, permissions, read
               ['wip_inicial_importe', 'WIP inicial declarado'], ['wip_final_importe', 'WIP final declarado'],
             ].map(([key, label]) => <label key={key}><span>{label}</span><input inputMode="decimal" value={production[key]} onChange={(event) => setProduction((current) => ({ ...current, [key]: event.target.value }))} required={!key.endsWith('_importe')} /></label>)}
           </div>
-          {productionError && <div className="form-error" role="alert">{productionError}<button className="text-button" type="button" onClick={() => setProductionError('')}>Cerrar</button></div>}
-          <button className="primary-button" type="submit" disabled={productionBusy || !selectedOrder}>{productionBusy ? 'Calculando…' : 'Calcular vista previa'}</button>
+          {productionErrorForCompany && <div className="form-error" role="alert">{productionErrorForCompany}<button className="text-button" type="button" onClick={() => { setProductionError(''); setProductionErrorCompanyId(null); }}>Cerrar</button></div>}
+          <button className="primary-button" type="submit" disabled={productionBusyForCompany || !selectedOrderForCompany}>{productionBusyForCompany ? 'Calculando…' : 'Calcular vista previa'}</button>
         </form>
-        {productionResult && <ResultadoProduccion resultado={productionResult} />}
+        {productionResultForCompany && <ResultadoProduccion resultado={productionResultForCompany} />}
       </section>}
     </>}
   </section>;

@@ -1173,5 +1173,6 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 
 - Para catálogos que pueden superar una página, reutilizar `SelectorRemoto` con búsqueda y paginación del servidor; no cargar listas arbitrarias limitadas a una sola página.
 - Incluir el identificador del contexto validado en `contextKey` cuando cambie la empresa modifica el conjunto de opciones. El selector debe ocultar resultados anteriores mientras carga el nuevo contexto; remóntalo con una `key` basada en empresa si también debe borrar selección local.
+- Los cálculos y errores asociados a una orden/registro empresarial deben mostrarse solo cuando coincida el `company.id` que los produjo; descartar o ignorar respuestas tardías al cambiar de empresa.
 - Mantener el ámbito de empresa en la API autenticada y no agregar `empresa_id` a los parámetros del selector. Etiquetar claramente la opción vacía y deshabilitar opciones que no cumplan requisitos verificables.
 - Cubrir búsqueda, paginación, selección, cambio de empresa y ausencia de `empresa_id` en solicitudes con Playwright.

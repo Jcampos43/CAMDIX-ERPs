@@ -15,6 +15,8 @@ function etiquetaOpcion(row, labelKey) {
 
   if (row?.codigo && row?.descripcion) return `${row.codigo} — ${row.descripcion}`;
 
+  if (typeof labelKey === 'function') return String(labelKey(row) ?? '');
+
   return String(row?.[labelKey] ?? row?.nombre ?? row?.descripcion ?? row?.id ?? '');
 }
 
