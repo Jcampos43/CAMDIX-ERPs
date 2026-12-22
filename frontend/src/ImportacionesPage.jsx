@@ -34,6 +34,9 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   const [createOpen, setCreateOpen] = useState(false);
   const [orders, setOrders] = useState([]);
   const [orderSearch, setOrderSearch] = useState('');
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderPageInfo, setOrderPageInfo] = useState(null);
+  const [selectedOrderRecords, setSelectedOrderRecords] = useState({});
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState('');
   const [values, setValues] = useState({ referencia_transporte: '', transportista: '', fecha_estimada_arribo: '', ordenes_compra_ids: [] });
@@ -118,30 +121,45 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   }, [load]);
 
   const availableOrders = useMemo(() => {
-    const needle = orderSearch.trim().toLocaleLowerCase('es-PE');
-    return orders.filter((order) => ['aprobada', 'recepcion_parcial'].includes(order.estado)
-      && (!needle || `${order.numero} ${order.proveedor?.razon_social ?? ''}`.toLocaleLowerCase('es-PE').includes(needle)));
-  }, [orderSearch, orders]);
+    return orders.filter((order) => ['aprobada', 'recepcion_parcial'].includes(order.estado));
+  }, [orders]);
 
-  const loadOrders = useCallback(async (searchTerm = '') => {
+  const loadOrders = useCallback(async (searchTerm = '', pageNumber = orderPage) => {
     const request = ++orderRequest.current;
     setOrdersLoading(true);
     setOrdersError('');
     try {
-      const queryParams = searchTerm.trim() ? `&buscar=${encodeURIComponent(searchTerm.trim())}` : '';
+      const parametros = (estado) => {
+        const query = new URLSearchParams({ estado, page: String(pageNumber), por_pagina: '25' });
+        if (searchTerm.trim()) query.set('buscar', searchTerm.trim());
+        return query.toString();
+      };
       const [approved, partial] = await Promise.all([
-        apiRequest(`/compras?estado=aprobada&page=1&por_pagina=100${queryParams}`, { token }),
-        apiRequest(`/compras?estado=recepcion_parcial&page=1&por_pagina=100${queryParams}`, { token }),
+        apiRequest(`/compras?${parametros('aprobada')}`, { token }),
+        apiRequest(`/compras?${parametros('recepcion_parcial')}`, { token }),
       ]);
       if (request !== orderRequest.current) return;
-      const unique = new Map([...collectionFrom(approved, 'compras'), ...collectionFrom(partial, 'compras')].map((order) => [Number(order.id), order]));
+      const ordersApproved = collectionFrom(approved, 'compras');
+      const ordersPartial = collectionFrom(partial, 'compras');
+      const unique = new Map([...ordersApproved, ...ordersPartial].map((order) => [Number(order.id), order]));
+      const approvedPagination = paginationFrom(approved, 'compras');
+      const partialPagination = paginationFrom(partial, 'compras');
       setOrders([...unique.values()]);
+      setOrderPageInfo({
+        current_page: pageNumber,
+        last_page: Math.max(1, Number(approvedPagination?.last_page ?? 1), Number(partialPagination?.last_page ?? 1)),
+        total: Number(approvedPagination?.total ?? ordersApproved.length) + Number(partialPagination?.total ?? ordersPartial.length),
+      });
     } catch (requestError) {
-      if (request === orderRequest.current) setOrdersError(requestError.message);
+      if (request === orderRequest.current) {
+        setOrdersError(requestError.message);
+        setOrders([]);
+        setOrderPageInfo(null);
+      }
     } finally {
       if (request === orderRequest.current) setOrdersLoading(false);
     }
-  }, [token]);
+  }, [orderPage, token]);
 
   useEffect(() => {
     if (!createOpen) return undefined;
@@ -155,14 +173,19 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
   function startCreate() {
     setValues({ referencia_transporte: '', transportista: '', fecha_estimada_arribo: '', ordenes_compra_ids: [] });
     setOrderSearch('');
+    setOrderPage(1);
+    setOrders([]);
+    setOrdersError('');
+    setOrderPageInfo(null);
+    setSelectedOrderRecords({});
     setSaveError('');
     idempotency.current = null;
     setCreateOpen(true);
   }
 
   const selectedOrders = useMemo(() => values.ordenes_compra_ids
-    .map((id) => orders.find((order) => Number(order.id) === Number(id)))
-    .filter(Boolean), [orders, values.ordenes_compra_ids]);
+    .map((id) => selectedOrderRecords[id])
+    .filter(Boolean), [selectedOrderRecords, values.ordenes_compra_ids]);
   const selectedSupplier = selectedOrders[0]?.tercero_id ?? selectedOrders[0]?.proveedor?.id;
 
   function toggleOrder(order) {
@@ -178,6 +201,12 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
       ...previous,
       ordenes_compra_ids: alreadySelected ? previous.ordenes_compra_ids.filter((id) => id !== Number(order.id)) : [...previous.ordenes_compra_ids, Number(order.id)],
     }));
+    setSelectedOrderRecords((previous) => {
+      const records = { ...previous };
+      if (alreadySelected) delete records[Number(order.id)];
+      else records[Number(order.id)] = order;
+      return records;
+    });
   }
 
   async function createShipment(formEvent) {
@@ -304,10 +333,12 @@ export default function ImportacionesPage({ token, permissions = [], readOnly = 
       <div className="form-field"><label htmlFor="shipment-reference">Referencia de transporte *</label><input id="shipment-reference" value={values.referencia_transporte} onChange={(event) => setValues((previous) => ({ ...previous, referencia_transporte: event.target.value }))} maxLength={120} required disabled={saving} /></div>
       <div className="form-field"><label htmlFor="shipment-carrier">Transportista</label><input id="shipment-carrier" value={values.transportista} onChange={(event) => setValues((previous) => ({ ...previous, transportista: event.target.value }))} maxLength={180} disabled={saving} /></div>
       <div className="form-field"><label htmlFor="shipment-eta">Arribo estimado</label><input id="shipment-eta" type="date" value={values.fecha_estimada_arribo} onChange={(event) => setValues((previous) => ({ ...previous, fecha_estimada_arribo: event.target.value }))} disabled={saving} /></div>
-      <fieldset className="import-order-picker"><legend>Órdenes aprobadas o con recepción parcial *</legend><label className="search-box"><span className="sr-only">Buscar órdenes y proveedores</span><input value={orderSearch} onChange={(event) => setOrderSearch(event.target.value)} placeholder="Buscar orden o proveedor" /></label>
+      <fieldset className="import-order-picker"><legend>Órdenes aprobadas o con recepción parcial *</legend><label className="search-box"><span className="sr-only">Buscar órdenes y proveedores</span><input value={orderSearch} onChange={(event) => { setOrderSearch(event.target.value); setOrderPage(1); }} placeholder="Buscar orden o proveedor" /></label>
+        {selectedOrders.length > 0 && <p className="muted import-selected-summary" role="status">{selectedOrders.length} {selectedOrders.length === 1 ? 'orden seleccionada' : 'órdenes seleccionadas'}: {selectedOrders.slice(0, 3).map((order) => order.numero).join(', ')}{selectedOrders.length > 3 ? ` y ${selectedOrders.length - 3} más` : ''}</p>}
         {ordersLoading ? <div className="table-loading" role="status">Cargando órdenes…</div> : <>
-          {ordersError && <ApiError error={ordersError} onRetry={() => loadOrders(orderSearch)} />}
+          {ordersError && <ApiError error={ordersError} onRetry={() => loadOrders(orderSearch, orderPage)} />}
           <div className="import-order-options">{availableOrders.map((order) => <label className="import-order-option" key={order.id}><input type="checkbox" checked={values.ordenes_compra_ids.includes(Number(order.id))} onChange={() => toggleOrder(order)} disabled={saving || (!values.ordenes_compra_ids.includes(Number(order.id)) && Boolean(selectedSupplier) && Number(selectedSupplier) !== Number(order.tercero_id ?? order.proveedor?.id))} /><span><strong>{order.numero}</strong><small>{order.proveedor?.razon_social ?? 'Proveedor'} · {order.estado} · {order.fecha}</small></span></label>)}{availableOrders.length === 0 && <p className="muted">No hay órdenes disponibles para el filtro actual.</p>}</div>
+          {orderPageInfo && <div className="table-pagination quote-pagination" role="group" aria-label="Paginación de órdenes de compra"><button type="button" className="secondary-button" onClick={() => setOrderPage((current) => Math.max(1, current - 1))} disabled={ordersLoading || orderPageInfo.current_page <= 1}>Anterior</button><span aria-live="polite">Página {orderPageInfo.current_page} de {orderPageInfo.last_page} · {orderPageInfo.total} órdenes</span><button type="button" className="secondary-button" onClick={() => setOrderPage((current) => Math.min(orderPageInfo.last_page, current + 1))} disabled={ordersLoading || orderPageInfo.current_page >= orderPageInfo.last_page}>Siguiente</button></div>}
         </>}
       </fieldset>
       {saveError && <div className="form-error" role="alert">{saveError}</div>}

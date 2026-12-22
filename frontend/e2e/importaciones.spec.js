@@ -5,7 +5,8 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const company = { id: 45, razon_social: 'Empresa demo S.A.C.', nombre_comercial: 'Demo', numero_documento: '20999999991', codigo_moneda: 'PEN' };
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, exportUrl: null };
+  const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -20,7 +21,23 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
     if (url.pathname === '/api/empresa-activa' && method === 'PUT') { state.activa = true; return respond(route, 200, { empresa: company }); }
     if (url.pathname === '/api/suscripcion') return respond(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['compras', 'reportes'] } });
     if (url.pathname === '/api/permisos/efectivos') return respond(route, 200, { empresa_id: company.id, permisos: permissions });
-    if (url.pathname === '/api/compras' && method === 'GET') return respond(route, 200, { compras: { data: [purchase], current_page: 1, last_page: 1, per_page: 100, total: 1 } });
+    if (url.pathname === '/api/compras' && method === 'GET') {
+      const estado = url.searchParams.get('estado');
+      const page = Number(url.searchParams.get('page') || 1);
+      const buscar = url.searchParams.get('buscar') || '';
+      state.orderRequests.push({ estado, page, buscar, porPagina: url.searchParams.get('por_pagina') });
+      const isApproved = estado === 'aprobada';
+      const matchingSearch = buscar.toLocaleLowerCase('es-PE').includes('0602');
+      const orders = !isApproved ? [] : matchingSearch ? [secondPurchase] : page === 1 ? [purchase] : [secondPurchase];
+      const total = !isApproved ? 0 : matchingSearch ? 1 : 26;
+      return respond(route, 200, { compras: {
+        data: orders,
+        current_page: page,
+        last_page: matchingSearch || !isApproved ? 1 : 2,
+        per_page: 25,
+        total,
+      } });
+    }
     if (url.pathname === '/api/compras/601' && method === 'GET') return respond(route, 200, { compra: purchase });
     if (url.pathname === '/api/compras/embarques' && method === 'GET') return respond(route, 200, { seguimientos_importacion: { data: state.shipments, current_page: 1, last_page: 1, per_page: 25, total: state.shipments.length } });
     if (url.pathname === '/api/compras/embarques/exportar' && method === 'GET') {
@@ -69,6 +86,12 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   await createDialog.getByLabel('Transportista').fill('Transporte oceánico demo');
   await createDialog.getByLabel('Arribo estimado').fill('2027-01-15');
   await createDialog.getByRole('checkbox', { name: /OC-0601/ }).check();
+  await createDialog.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(createDialog.getByText('Página 2 de 2 · 26 órdenes')).toBeVisible();
+  await createDialog.getByRole('checkbox', { name: /OC-0602/ }).check();
+  await createDialog.getByLabel('Buscar órdenes y proveedores').fill('OC-0602');
+  await expect(createDialog.getByText('Página 1 de 1 · 1 órdenes')).toBeVisible();
+  await expect(createDialog.getByRole('checkbox', { name: /OC-0602/ })).toBeChecked();
   await createDialog.getByRole('button', { name: 'Registrar seguimiento' }).click();
   const detailDialog = page.getByRole('dialog', { name: 'BL-EXP-2026-101' });
   await expect(detailDialog).toBeVisible();
@@ -80,7 +103,10 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   }
   await page.setViewportSize({ width: 1366, height: 768 });
   expect(state.createPayload).not.toHaveProperty('empresa_id');
-  expect(state.createPayload.ordenes_compra_ids).toEqual([purchase.id]);
+  expect(state.createPayload.ordenes_compra_ids).toEqual([purchase.id, secondPurchase.id]);
+  expect(state.orderRequests.some(({ page }) => page === 2)).toBe(true);
+  expect(state.orderRequests.some(({ buscar }) => buscar === 'OC-0602')).toBe(true);
+  expect(state.orderRequests.filter(({ estado }) => ['aprobada', 'recepcion_parcial'].includes(estado)).every(({ porPagina }) => porPagina === '25')).toBe(true);
   expect(state.createPayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
 
   await page.getByRole('button', { name: 'Agregar evento' }).click();

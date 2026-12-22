@@ -3368,3 +3368,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificación: E2E dirigido de producción/importaciones 7/7; Playwright completo 216 aprobadas / 12 integraciones reales opt-in omitidas; pruebas frontend 26/26; ESLint, Vite build y `git diff --check` aprobados.
 - Sin cambios backend, migraciones ni escrituras MariaDB. ERP 79% / MVP navegable 98%, sin variación.
 - Próximo punto: continuar una brecha verificable independiente; no deducir drivers aduaneros de valor, peso o volumen si las recepciones no contienen esos datos.
+
+## Paginación del selector de órdenes de importación - 2026-12-22
+
+- El modal de nuevos expedientes consulta órdenes aprobadas y parcialmente recibidas por separado con paginación del servidor (25 por estado), en vez de depender de las primeras 100.
+- Conserva las órdenes marcadas al paginar o buscar; la validación de proveedor único se aplica entre todas las páginas y aparece un resumen accesible de la selección.
+- Verificación: E2E de importaciones **1/1**, Playwright completo **216 aprobadas / 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.
+- No se tocó backend, esquema ni MariaDB. ERP 79% / MVP navegable 98% sigue igual.
+- Próximo: seguir con un límite verificable de módulos comerciales/logísticos; drivers de importación sin fuente real permanecen fuera de alcance.

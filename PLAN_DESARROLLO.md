@@ -2354,3 +2354,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - No hubo cambios backend ni migraciones. Las vistas preliminares no habilitan WIP, valoración final ni asientos.
 - ERP **79%** / MVP navegable **98%**, sin cambio.
 - Próximo: seguir con una brecha funcional independiente y respaldada por datos reales del esquema; no ampliar drivers de importación sin atributos de valor/peso/volumen verificables.
+
+## Órdenes de compra paginadas en expedientes de importación - 2026-12-22
+
+- [x] Reemplazar dos listados truncados de 100 órdenes por páginas del servidor (25 por estado: aprobadas y con recepción parcial) y búsqueda remota.
+- [x] Conservar snapshots de órdenes marcadas al cambiar de página o término de búsqueda, mantener la regla de proveedor único en el conjunto completo y mostrar un resumen accesible.
+- [x] Cubrir dos órdenes del mismo proveedor en páginas distintas, búsqueda, filtros de estado, paginación y asociación sin `empresa_id` desde el cliente.
+- Verificación: Playwright completo **216 aprobadas / 12 integraciones reales opt-in omitidas**; E2E dirigida de importaciones **1/1**; frontend **26/26**; ESLint y Vite build aprobados.
+- Sin cambios backend, migraciones ni escrituras MariaDB. El expediente enlaza documentos de compra; no capitaliza importación ni crea obligaciones.
+- ERP **79%** / MVP navegable **98%**, sin cambio.
+- Próximo: continuar un límite verificable de módulos comerciales/logísticos; no inferir bases de reparto de costos de importación ausentes de las recepciones.

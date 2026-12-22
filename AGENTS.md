@@ -1176,3 +1176,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Los cálculos y errores asociados a una orden/registro empresarial deben mostrarse solo cuando coincida el `company.id` que los produjo; descartar o ignorar respuestas tardías al cambiar de empresa.
 - Mantener el ámbito de empresa en la API autenticada y no agregar `empresa_id` a los parámetros del selector. Etiquetar claramente la opción vacía y deshabilitar opciones que no cumplan requisitos verificables.
 - Cubrir búsqueda, paginación, selección, cambio de empresa y ausencia de `empresa_id` en solicitudes con Playwright.
+
+## Selección múltiple paginada
+
+- En listas multiselección con filtros por varios estados, paginar cada consulta del servidor y conservar los registros seleccionados por ID entre páginas y búsquedas; la página visible no es el conjunto completo de la selección.
+- Mantener validaciones de relaciones entre las selecciones acumuladas, como proveedor común, aunque los registros se eligieran en páginas distintas. Mostrar un resumen accesible del conjunto seleccionado.
