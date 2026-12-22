@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Empresa;
 use App\Models\FormulaProduccion;
 use App\Models\FormulaProduccionVersion;
+use App\Models\InventarioSerie;
 use App\Models\OrdenProduccion;
 use App\Models\Producto;
 use App\Models\UnidadMedida;
@@ -414,6 +415,174 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             'empresa_id' => $empresa->id, 'producto_id' => $materiaPrima->id,
             'tipo' => 'consumo_produccion', 'cantidad' => '3.000000',
         ]);
+    }
+
+    public function test_consumo_manual_de_lote_y_series_conserva_auditoria_y_es_idempotente(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000025');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-CONS-TRAZA-MANUAL', 'Producto final', 'Material serializado',
+        );
+        $materiaPrima->forceFill(['controla_lotes' => true, 'controla_series' => true])->save();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-CONS-TRAZA', 'nombre' => 'Almacén trazable', 'activo' => true]);
+        $this->registrarSaldoConLotes($token, $materiaPrima->id, $almacen->id, '2', [[
+            'codigo_lote' => 'LOTE-CONS-MANUAL',
+            'cantidad' => '2',
+            'series' => ['SERIE-CONS-MANUAL-A', 'SERIE-CONS-MANUAL-B'],
+        ]]);
+        $lote = $empresa->lotesInventario()->where('codigo_lote', 'LOTE-CONS-MANUAL')->firstOrFail();
+        $serie = $empresa->seriesInventario()->where('numero_serie', 'SERIE-CONS-MANUAL-A')->firstOrFail();
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-CONS-TRAZA-MANUAL', '2.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-cons-traza-res-001',
+        ])->assertCreated()->json('reserva.id');
+        $datos = [
+            'cantidad' => '1.000000',
+            'clave_idempotencia' => 'op-cons-traza-manual-001',
+            'lotes' => [[
+                'lote_id' => $lote->getKey(),
+                'cantidad' => '1.000000',
+                'series' => [['serie_id' => $serie->getKey()]],
+            ]],
+            'motivo_seleccion_lote' => 'Prioridad de uso por orden de producción.',
+        ];
+
+        $consumoId = $this->solicitudConToken($token)
+            ->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", $datos)
+            ->assertCreated()->assertJsonPath('repetida', false)->json('consumo.id');
+        $this->solicitudConToken($token)
+            ->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", $datos)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('consumo.id', $consumoId);
+
+        $movimientoId = (int) DB::table('consumos_materiales_produccion')->where('id', $consumoId)->value('movimiento_id');
+        $this->assertDatabaseHas('movimiento_inventario_lotes', [
+            'empresa_id' => $empresa->id, 'movimiento_id' => $movimientoId, 'lote_id' => $lote->getKey(),
+            'seleccion_manual' => true, 'seleccionado_por' => $usuario->id,
+            'motivo_seleccion' => 'Prioridad de uso por orden de producción.',
+        ]);
+        $this->assertDatabaseHas('movimiento_inventario_series', [
+            'empresa_id' => $empresa->id, 'movimiento_id' => $movimientoId, 'serie_id' => $serie->getKey(),
+            'seleccion_manual' => true, 'seleccionado_por' => $usuario->id,
+            'motivo_seleccion' => 'Prioridad de uso por orden de producción.',
+        ]);
+        $datos['lotes'][0]['series'] = [['serie_id' => $empresa->seriesInventario()->where('numero_serie', 'SERIE-CONS-MANUAL-B')->value('id')]];
+        $this->solicitudConToken($token)
+            ->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", $datos)
+            ->assertStatus(409);
+        $this->assertDatabaseCount('consumos_materiales_produccion', 1);
+        $this->assertDatabaseCount('movimientos_inventario', 2);
+    }
+
+    public function test_consumo_manual_de_series_sin_lotes_audita_usuario_y_motivo(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000026');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-CONS-SERIE-MANUAL', 'Producto final', 'Material serializado',
+        );
+        $materiaPrima->forceFill(['controla_series' => true])->save();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-SERIE-MANUAL', 'nombre' => 'Almacén serializado', 'activo' => true]);
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id, 'producto_id' => $materiaPrima->id, 'cantidad' => '2',
+            'costo_unitario' => '1.000000', 'series' => ['SERIE-SIN-LOTE-A', 'SERIE-SIN-LOTE-B'],
+        ])->assertCreated();
+        $serie = $empresa->seriesInventario()->where('numero_serie', 'SERIE-SIN-LOTE-B')->firstOrFail();
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-CONS-SERIE-MANUAL', '2.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '2.000000', 'clave_idempotencia' => 'op-cons-serie-manual-res-01',
+        ])->assertCreated()->json('reserva.id');
+
+        $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir", [
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-cons-serie-manual-01',
+            'series' => [['serie_id' => $serie->getKey()]],
+            'motivo_seleccion_lote' => 'Se selecciona la unidad identificada para esta orden.',
+        ])->assertCreated();
+
+        $movimientoId = (int) DB::table('consumos_materiales_produccion')->where('empresa_id', $empresa->id)->value('movimiento_id');
+        $this->assertDatabaseHas('movimiento_inventario_series', [
+            'empresa_id' => $empresa->id, 'movimiento_id' => $movimientoId, 'serie_id' => $serie->getKey(),
+            'sentido' => 'salida', 'seleccion_manual' => true, 'seleccionado_por' => $usuario->id,
+            'motivo_seleccion' => 'Se selecciona la unidad identificada para esta orden.',
+        ]);
+    }
+
+    public function test_consumo_manual_requiere_permiso_y_motivo_y_rechaza_identidades_ajenas(): void
+    {
+        [$usuario, $empresa, $token] = $this->prepararAdministrador('94811000027');
+        [$formula, $version, , $materiaPrima] = $this->crearFormulaPublicada(
+            $empresa, $token, 'FORM-CONS-MANUAL-ACL', 'Producto final', 'Material',
+        );
+        $materiaPrima->forceFill(['controla_lotes' => true])->save();
+        $almacen = $empresa->almacenes()->create(['codigo' => 'ALM-MANUAL-ACL', 'nombre' => 'Almacén manual', 'activo' => true]);
+        $this->registrarSaldoConLotes($token, $materiaPrima->id, $almacen->id, '2', [
+            ['codigo_lote' => 'LOTE-MANUAL-ACL', 'cantidad' => '2'],
+        ]);
+        $lote = $empresa->lotesInventario()->where('codigo_lote', 'LOTE-MANUAL-ACL')->firstOrFail();
+        $ordenId = $this->crearOrden($token, $formula, $version, 'OP-CONS-MANUAL-ACL', '2.000000');
+        $componenteId = OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->componentes()->firstOrFail()->getKey();
+        $reservaId = $this->solicitudConToken($token)->postJson("/api/fabricacion/ordenes/{$ordenId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id,
+            'cantidad' => '1.000000', 'clave_idempotencia' => 'op-cons-manual-acl-res-01',
+        ])->assertCreated()->json('reserva.id');
+        $ruta = "/api/fabricacion/ordenes/{$ordenId}/reservas/{$reservaId}/consumir";
+        $base = ['cantidad' => '1.000000', 'lotes' => [['lote_id' => $lote->getKey(), 'cantidad' => '1.000000']]];
+
+        $this->solicitudConToken($token)->postJson($ruta, [
+            ...$base, 'clave_idempotencia' => 'op-cons-manual-sin-motivo',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['motivo_seleccion_lote']);
+
+        $serieDeProductoNoSerializado = $empresa->seriesInventario()->create([
+            'producto_id' => $materiaPrima->getKey(), 'lote_id' => $lote->getKey(),
+            'almacen_id' => $almacen->getKey(), 'numero_serie' => 'SERIE-NO-CONTROLADA',
+            'estado' => InventarioSerie::ESTADO_DISPONIBLE,
+        ]);
+        $this->solicitudConToken($token)->postJson($ruta, [
+            ...$base, 'clave_idempotencia' => 'op-cons-manual-serie-no-controlada',
+            'motivo_seleccion_lote' => 'No aplica serie a este producto.',
+            'lotes' => [[
+                'lote_id' => $lote->getKey(), 'cantidad' => '1.000000',
+                'series' => [['serie_id' => $serieDeProductoNoSerializado->getKey()]],
+            ]],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['lotes']);
+
+        $this->registrar->setPermissionsTeamId($empresa->getKey());
+        try {
+            $rol = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', 'administrador')->firstOrFail();
+            $rol->revokePermissionTo('inventario.lotes.seleccion_manual');
+            $this->registrar->forgetCachedPermissions();
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+            $usuario->unsetRelation('roles')->unsetRelation('permissions');
+        }
+        $this->solicitudConToken($token)->postJson($ruta, [
+            ...$base, 'clave_idempotencia' => 'op-cons-manual-sin-permiso',
+            'motivo_seleccion_lote' => 'Motivo legítimo.',
+        ])->assertForbidden();
+
+        [, $empresaAjena, $tokenAjeno] = $this->prepararAdministrador('94811000028');
+        [$formulaAjena, $versionAjena, , $productoAjeno] = $this->crearFormulaPublicada(
+            $empresaAjena, $tokenAjeno, 'FORM-CONS-MANUAL-AJENO', 'Producto final', 'Material',
+        );
+        $productoAjeno->forceFill(['controla_lotes' => true])->save();
+        $almacenAjeno = $empresaAjena->almacenes()->create(['codigo' => 'ALM-MANUAL-AJENO', 'nombre' => 'Almacén ajeno', 'activo' => true]);
+        $this->registrarSaldoConLotes($tokenAjeno, $productoAjeno->id, $almacenAjeno->id, '2', [
+            ['codigo_lote' => 'LOTE-MANUAL-AJENO', 'cantidad' => '2'],
+        ]);
+        $loteAjeno = $empresaAjena->lotesInventario()->where('codigo_lote', 'LOTE-MANUAL-AJENO')->firstOrFail();
+        $this->solicitudConToken($token)->postJson($ruta, [
+            ...$base, 'clave_idempotencia' => 'op-cons-manual-lote-ajeno',
+            'motivo_seleccion_lote' => 'Prueba de aislamiento.',
+            'lotes' => [['lote_id' => $loteAjeno->getKey(), 'cantidad' => '1.000000']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['lotes.0.lote_id']);
+
+        $this->assertDatabaseHas('reservas_materiales_produccion', [
+            'empresa_id' => $empresa->id, 'id' => $reservaId,
+            'cantidad_consumida' => '0.000000', 'estado' => 'activa',
+        ]);
+        $this->assertDatabaseCount('consumos_materiales_produccion', 0);
     }
 
     public function test_fallo_al_registrar_kardex_revierte_consumo_y_conserva_la_reserva(): void

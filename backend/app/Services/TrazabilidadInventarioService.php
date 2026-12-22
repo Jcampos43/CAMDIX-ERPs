@@ -375,6 +375,9 @@ class TrazabilidadInventarioService
                         isset($filaSerie['movimiento_origen_id'])
                             ? (int) $filaSerie['movimiento_origen_id']
                             : (isset($datos['movimiento_origen_id']) ? (int) $datos['movimiento_origen_id'] : null),
+                        (bool) ($filaSerie['seleccion_manual'] ?? false),
+                        isset($filaSerie['seleccionado_por']) ? (int) $filaSerie['seleccionado_por'] : null,
+                        isset($filaSerie['motivo_seleccion']) ? (string) $filaSerie['motivo_seleccion'] : null,
                     );
                     $seriesSeleccionadas[] = (int) $serie->getKey();
                 }
@@ -1164,7 +1167,11 @@ class TrazabilidadInventarioService
         InventarioSerie $serie,
         string $sentido,
         ?int $movimientoOrigenId,
+        bool $seleccionManual = false,
+        ?int $seleccionadoPor = null,
+        ?string $motivoSeleccion = null,
     ): void {
+        $auditoriaDisponible = Schema::hasColumn('movimiento_inventario_series', 'seleccion_manual');
         if ($movimientoOrigenId !== null) {
             abort_unless(
                 MovimientoInventarioSerie::query()
@@ -1178,7 +1185,7 @@ class TrazabilidadInventarioService
             );
         }
 
-        (new MovimientoInventarioSerie)->forceFill([
+        $atributos = [
             'empresa_id' => $empresa->getKey(),
             'movimiento_id' => $movimiento->getKey(),
             'movimiento_origen_id' => $movimientoOrigenId,
@@ -1186,7 +1193,16 @@ class TrazabilidadInventarioService
             'producto_id' => $producto->getKey(),
             'serie_id' => $serie->getKey(),
             'sentido' => $sentido,
-        ])->save();
+        ];
+        if ($auditoriaDisponible) {
+            $atributos += [
+                'seleccion_manual' => $seleccionManual,
+                'seleccionado_por' => $seleccionManual ? $seleccionadoPor : null,
+                'motivo_seleccion' => $seleccionManual ? $motivoSeleccion : null,
+            ];
+        }
+
+        (new MovimientoInventarioSerie)->forceFill($atributos)->save();
     }
 
     private function registrarEventoLote(

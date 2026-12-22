@@ -21,12 +21,14 @@ const orden = {
   componentes: [componente],
 };
 
-function crearReserva({ cantidad = '5.000000', cantidadConsumida = '0.000000', cantidadMermada = '0.000000', cantidadLiberada = '0.000000', estado = 'activa', eventos = [] } = {}) {
+function crearReserva({ cantidad = '5.000000', cantidadConsumida = '0.000000', cantidadMermada = '0.000000', cantidadLiberada = '0.000000', estado = 'activa', eventos = [], controlaLotes = false, controlaSeries = false } = {}) {
   return {
     id: 990,
     orden_produccion_id: orden.id,
     componente: { id: componente.id, producto_codigo: componente.producto.codigo, producto_nombre: componente.producto.nombre, cantidad_requerida: componente.cantidad_requerida },
     producto_id: componente.producto.id,
+    controla_lotes: controlaLotes,
+    controla_series: controlaSeries,
     producto_codigo: componente.producto.codigo,
     producto_nombre: componente.producto.nombre,
     almacen: { ...almacen },
@@ -70,10 +72,16 @@ async function iniciarEmpresa(page, permisos, { soloLectura = false, reservasIni
   await expect(page.getByRole('heading', { name: /Elige una empresa/ })).toBeVisible();
   await page.getByRole('button', { name: /Planta demo/ }).click();
   await expect(page.getByRole('heading', { name: /Hola/ })).toBeVisible();
-  await page.getByRole('button', { name: 'Órdenes de producción' }).click();
-  await expect(page.getByRole('heading', { name: 'Órdenes de producción' })).toBeVisible();
+  const accesoOrdenesInicio = page.getByRole('button', { name: /rdenes de producci/ });
+  const accesoOrdenesMenu = page.locator('.erp-sidebar a[href="#/almacenes/ordenes-de-produccion"]');
+  if (await accesoOrdenesInicio.isVisible()) await accesoOrdenesInicio.click();
+  else {
+    if (!(await accesoOrdenesMenu.isVisible())) await page.locator('.erp-sidebar button[aria-label="Almacenes"]').click();
+    await accesoOrdenesMenu.click();
+  }
+  await expect(page.locator('#ordenes-produccion-title')).toBeVisible();
   if (prepararOrden) await prepararOrden();
-  await page.getByRole('row').filter({ hasText: orden.codigo }).getByRole('button', { name: 'Ver planificación' }).click();
+  await page.getByRole('row').filter({ hasText: orden.codigo }).getByRole('button', { name: /Ver planificaci/ }).click();
   await expect(page.getByRole('heading', { name: orden.codigo })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Reservas de materiales' })).toBeVisible();
   await expect(page.getByText(/La planificacion no reserva materiales automaticamente/i)).toBeVisible();
@@ -202,6 +210,86 @@ test('fabricacion: registra consumo parcial con clave idempotente y refresca sal
   expect(consumos[0].clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   expect(consumos[0]).not.toHaveProperty('empresa_id');
   await expect(page.getByRole('button', { name: 'Consumir', exact: true })).toBeVisible();
+});
+
+test('fabricacion: seleccion manual de lote registra motivo y no envia empresa_id', async ({ page }) => {
+  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir', 'inventario.ver', 'inventario.lotes.seleccion_manual'];
+  let reserva = crearReserva({ controlaLotes: true });
+  let estadoOrden = 'planificada';
+  const consumos = [];
+  const lote = { id: 501, codigo_lote: 'LOTE-OP-MANUAL', fecha_vencimiento: '2027-12-31', saldos: [{ almacen_id: almacen.id, cantidad: '5.000000' }] };
+  const prepararOrden = async () => {
+    await page.route('**/api/inventario/lotes**', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ lotes: { data: [lote], current_page: 1, last_page: 1, per_page: 100, total: 1 } }) }));
+    await page.route('**/api/fabricacion/ordenes/77/reservas**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path.endsWith('/reservas') && request.method() === 'GET') return responder(200, { reservas: [reserva] });
+      if (path.endsWith('/consumir') && request.method() === 'POST') {
+        const body = request.postDataJSON();
+        consumos.push(body);
+        estadoOrden = 'en_proceso';
+        reserva = crearReserva({ cantidadConsumida: body.cantidad, estado: 'parcial', controlaLotes: true, eventos: [{ tipo: 'consumida', cantidad: body.cantidad, motivo: `Selección manual: ${body.motivo_seleccion_lote}` }] });
+        return responder(201, { message: 'Consumo de material registrado en inventario.', repetida: false, consumo: { id: 46, cantidad: body.cantidad } });
+      }
+      return responder(200, {});
+    });
+    await page.route(`**/api/fabricacion/ordenes/${orden.id}`, async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orden: { ...orden, estado: estadoOrden } }) }));
+  };
+
+  await iniciarEmpresa(page, permisos, { prepararOrden });
+  await page.getByRole('button', { name: 'Consumir', exact: true }).click();
+  await page.getByRole('button', { name: 'Elegir lote o series manualmente' }).click();
+  await page.locator('.formula-manual-trace-row select').selectOption(String(lote.id));
+  await page.getByLabel('Motivo de selección manual').fill('Uso del lote identificado para esta orden.');
+  await page.getByRole('button', { name: 'Confirmar consumo' }).click();
+  expect(consumos).toHaveLength(1);
+  expect(consumos[0]).toMatchObject({
+    cantidad: '5.000000',
+    lotes: [{ lote_id: lote.id, cantidad: '5.000000' }],
+    motivo_seleccion_lote: 'Uso del lote identificado para esta orden.',
+  });
+  expect(consumos[0].clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(consumos[0]).not.toHaveProperty('empresa_id');
+});
+
+test('fabricacion: seleccion manual exige una serie por unidad', async ({ page }) => {
+  const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir', 'inventario.ver', 'inventario.lotes.seleccion_manual'];
+  let reserva = crearReserva({ controlaSeries: true });
+  let estadoOrden = 'planificada';
+  const consumos = [];
+  const series = Array.from({ length: 5 }, (_, indice) => ({ id: 601 + indice, numero_serie: `SERIE-OP-${indice + 1}` }));
+  const prepararOrden = async () => {
+    await page.route('**/api/inventario/series**', async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ series: { data: series, current_page: 1, last_page: 1, per_page: 100, total: series.length } }) }));
+    await page.route('**/api/fabricacion/ordenes/77/reservas**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+      if (path.endsWith('/reservas') && request.method() === 'GET') return responder(200, { reservas: [reserva] });
+      if (path.endsWith('/consumir') && request.method() === 'POST') {
+        const body = request.postDataJSON();
+        consumos.push(body);
+        estadoOrden = 'en_proceso';
+        reserva = crearReserva({ cantidadConsumida: body.cantidad, estado: 'parcial', controlaSeries: true });
+        return responder(201, { message: 'Consumo de material registrado en inventario.', repetida: false, consumo: { id: 47, cantidad: body.cantidad } });
+      }
+      return responder(200, {});
+    });
+    await page.route(`**/api/fabricacion/ordenes/${orden.id}`, async (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ orden: { ...orden, estado: estadoOrden } }) }));
+  };
+
+  await iniciarEmpresa(page, permisos, { prepararOrden });
+  await page.getByRole('button', { name: 'Consumir', exact: true }).click();
+  await page.getByRole('button', { name: 'Elegir lote o series manualmente' }).click();
+  await page.locator('.formula-dialog select[multiple]').selectOption(series.slice(0, 4).map((serie) => String(serie.id)));
+  await page.getByLabel('Motivo de selección manual').fill('Identificación individual requerida para producción.');
+  await page.getByRole('button', { name: 'Confirmar consumo' }).click();
+  await expect(page.getByRole('alert')).toContainText('Selecciona una serie distinta por cada unidad entera');
+  await page.locator('.formula-dialog select[multiple]').selectOption(series.map((serie) => String(serie.id)));
+  await page.getByRole('button', { name: 'Confirmar consumo' }).click();
+  expect(consumos).toHaveLength(1);
+  expect(consumos[0].series).toEqual(series.map((serie) => ({ serie_id: serie.id })));
+  expect(consumos[0]).not.toHaveProperty('empresa_id');
 });
 
 test('fabricacion: registra merma autorizada con motivo y clave idempotente', async ({ page }) => {

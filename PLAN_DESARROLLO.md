@@ -2279,3 +2279,13 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Cubrir paginación completa, estado/búsqueda, aislamiento, fórmula CSV y permisos.
 - Sin cambios de esquema. Las migraciones aditivas de seguimiento siguen pendientes de revisión en MariaDB aislada; no se tocó `camdix_erp`.
 - Siguiente: elegir otro pendiente ejecutable a partir del plan. No ampliar cálculos aduaneros ni reconocimiento de costos sin revisión contable/legal.
+
+## Continuidad tecnica: consumo manual de lotes/series en fabricacion — 2026-12-21
+
+- [x] Extender consumo productivo para recibir asignacion manual opcional de lotes/series a traves de `InventarioService`, sin cambiar la salida automatica FEFO/FIFO ni el costo promedio.
+- [x] Autorizar por permiso empresarial, exigir motivo y cantidades exactas, limitar identidades por empresa/producto/almacen, exigir series distintas por unidad entera y formar parte de la clave idempotente.
+- [x] Persistir actor/motivo de seleccion manual en el historial de movimiento de serie mediante migracion aditiva; incluir UI desktop/movil con `ModalMaximizeButton` y cobertura E2E de lote y serie.
+- [x] Verificacion local SQLite dirigida: 34 pruebas / 474 aserciones; Playwright del flujo de fabricacion 8/8. La suite completa previa fue 515/6.368 antes de la prueba adicional de combinacion invalida; repetirla tras integrar el bloque logístico en curso.
+- [ ] La migracion `2026_12_21_143000_add_auditoria_seleccion_manual_to_movimiento_inventario_series.php` no se aplico a MariaDB. Verificar el esquema aislado y el procedimiento de respaldo autorizado antes de habilitar auditoria individual de series en ese destino. No tocar `camdix_erp` ni los esquemas historicos.
+- [ ] Continuar con el bloque separado de historial de traslados: filtros server-side que ya soporta el API, exportacion CSV completa y pruebas de seguridad.
+- La operacion no recibe producto terminado, no capitaliza costos, no cierra WIP y no crea asientos. Mantener esas operaciones definitivas bloqueadas hasta validacion profesional.

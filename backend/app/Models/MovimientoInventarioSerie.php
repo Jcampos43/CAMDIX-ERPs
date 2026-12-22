@@ -18,6 +18,8 @@ class MovimientoInventarioSerie extends Model
             'almacen_id' => 'integer',
             'producto_id' => 'integer',
             'serie_id' => 'integer',
+            'seleccion_manual' => 'boolean',
+            'seleccionado_por' => 'integer',
         ];
     }
 

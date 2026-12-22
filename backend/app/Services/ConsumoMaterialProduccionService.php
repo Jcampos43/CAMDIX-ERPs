@@ -6,6 +6,7 @@ use App\Models\ConsumoMaterialProduccion;
 use App\Models\Empresa;
 use App\Models\EmpresaUsuario;
 use App\Models\OrdenProduccion;
+use App\Models\Producto;
 use App\Models\ReservaMaterialProduccion;
 use App\Models\User;
 use App\Support\EstadoReservaMaterialProduccion;
@@ -23,7 +24,7 @@ class ConsumoMaterialProduccionService
      * Registra un consumo operativo mediante el kardex existente. No contabiliza WIP ni
      * producto terminado. Todas las escrituras comparten la transaccion exterior.
      *
-     * @param  array{cantidad:string,clave_idempotencia:string}  $datos
+     * @param  array{cantidad:string,clave_idempotencia:string,lotes?:list<array<string,mixed>>,series?:list<array<string,mixed>>,motivo_seleccion_lote?:?string}  $datos
      * @return array{consumo:ConsumoMaterialProduccion,repetida:bool}
      */
     public function consumir(Empresa $empresa, User $usuario, int $ordenId, int $reservaId, array $datos): array
@@ -37,9 +38,19 @@ class ConsumoMaterialProduccionService
         if ($clave === '') {
             throw ValidationException::withMessages(['clave_idempotencia' => 'La clave de idempotencia no puede estar vacia.']);
         }
-        $hash = hash('sha256', json_encode([$ordenId, $reservaId, (string) $cantidad], JSON_THROW_ON_ERROR));
+        $lotes = array_values($datos['lotes'] ?? []);
+        $series = array_values($datos['series'] ?? []);
+        $motivoSeleccion = trim((string) ($datos['motivo_seleccion_lote'] ?? ''));
+        $hash = hash('sha256', json_encode([
+            $ordenId,
+            $reservaId,
+            (string) $cantidad,
+            $lotes,
+            $series,
+            $motivoSeleccion,
+        ], JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($empresa, $usuario, $ordenId, $reservaId, $cantidad, $clave, $hash): array {
+        return DB::transaction(function () use ($empresa, $usuario, $ordenId, $reservaId, $cantidad, $clave, $hash, $lotes, $series, $motivoSeleccion): array {
             abort_unless(Schema::hasTable('consumos_materiales_produccion'), 503, 'La migracion de consumos de fabricacion aun no esta aplicada.');
             $bloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
             abort_unless($bloqueada->activo, 409, 'La empresa activa no admite consumos de fabricacion.');
@@ -68,6 +79,32 @@ class ConsumoMaterialProduccionService
 
             $reserva = ReservaMaterialProduccion::query()->where('empresa_id', $bloqueada->getKey())
                 ->where('orden_produccion_id', $orden->getKey())->whereKey($reservaId)->lockForUpdate()->firstOrFail();
+            $producto = Producto::query()->where('empresa_id', $bloqueada->getKey())->whereKey($reserva->producto_id)->firstOrFail();
+            $seleccionManual = $lotes !== [] || $series !== [];
+            if ($seleccionManual) {
+                abort_unless($usuario->can('inventario.lotes.seleccion_manual'), 403, 'La selección manual requiere inventario.lotes.seleccion_manual.');
+                if ($motivoSeleccion === '') {
+                    throw ValidationException::withMessages(['motivo_seleccion_lote' => 'Indique el motivo de la selección manual.']);
+                }
+                if ($producto->controla_lotes && ($lotes === [] || $series !== [])) {
+                    throw ValidationException::withMessages(['lotes' => 'Para este producto, la selección manual debe indicar los lotes y sus series dentro de cada lote.']);
+                }
+                if (! $producto->controla_lotes && $producto->controla_series && ($series === [] || $lotes !== [])) {
+                    throw ValidationException::withMessages(['series' => 'Para este producto, indique una serie por cada unidad consumida.']);
+                }
+                if (! $producto->controla_lotes && ! $producto->controla_series) {
+                    throw ValidationException::withMessages(['lotes' => 'El producto no controla lotes ni series para seleccionar manualmente.']);
+                }
+                if (! $producto->controla_series && collect($lotes)->contains(fn (array $fila): bool => ($fila['series'] ?? []) !== [])) {
+                    throw ValidationException::withMessages(['lotes' => 'No se pueden indicar series para un producto que no las controla.']);
+                }
+                $seleccionaSeriesIndividuales = $series !== [] || collect($lotes)->contains(fn (array $fila): bool => ($fila['series'] ?? []) !== []);
+                if ($seleccionaSeriesIndividuales && ! Schema::hasColumn('movimiento_inventario_series', 'seleccion_manual')) {
+                    abort(503, 'La selección manual de números de serie requiere aplicar la migración de auditoría de inventario.');
+                }
+            } elseif ($motivoSeleccion !== '') {
+                throw ValidationException::withMessages(['motivo_seleccion_lote' => 'El motivo solo se admite cuando se realiza una selección manual.']);
+            }
             $restante = $this->cantidad((string) $reserva->cantidad_reservada)
                 ->minus($this->cantidad((string) $reserva->cantidad_consumida))
                 ->minus($this->cantidad((string) ($reserva->cantidad_mermada ?? '0')))
@@ -98,6 +135,9 @@ class ConsumoMaterialProduccionService
                 'tipo_movimiento' => 'consumo_produccion',
                 'referencia' => 'Orden de produccion '.$orden->codigo,
                 'observacion' => 'Consumo real de material reservado para '.$orden->codigo,
+                'lotes' => $lotes,
+                'series' => $series,
+                'motivo_seleccion_lote' => $seleccionManual ? $motivoSeleccion : null,
             ]);
             $movimiento = $operacion->movimientos->firstOrFail();
 
@@ -127,7 +167,7 @@ class ConsumoMaterialProduccionService
                 'cantidad' => (string) $cantidad,
                 'clave_idempotencia' => 'consumo:'.$clave,
                 'hash_solicitud' => $hash,
-                'motivo' => 'Movimiento de inventario '.$movimiento->getKey(),
+                'motivo' => ($seleccionManual ? 'Selección manual: '.$motivoSeleccion.'; ' : '').'Movimiento de inventario '.$movimiento->getKey(),
                 'created_at' => now(),
             ]);
 

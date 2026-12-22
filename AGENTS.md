@@ -1151,3 +1151,13 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Proteger exportaciones con permisos de lectura del módulo y `reportes.exportar`; neutralizar todo texto proveniente de usuarios con `App\Support\CsvSeguro`.
 - Exportar el conjunto filtrado completo en bloques, no solo la página visible. La UI debe conservar búsqueda/estado activos y respetar permisos y módulos del plan.
 - El CSV de resultados preliminares de fabricación queda limitado a la orden consultada dentro de `empresa_actual`, requiere `fabricacion.ordenes.ver` y `reportes.exportar`, y excluye costos/WIP/asientos. La pantalla solo ofrece la descarga si se conceden ambos permisos y el plan habilita reportes.
+
+## Consumo manual trazable en fabricacion
+
+- El consumo productivo usa `ConsumoMaterialProduccionService` e `InventarioService`; no actualices saldos de lote/serie directamente desde el controlador.
+- La ruta mantiene la asignacion automatica FEFO/FIFO si no hay seleccion del cliente. La seleccion manual solo se acepta con `inventario.ver`, `inventario.lotes.seleccion_manual`, cantidades exactas y motivo no vacio; `empresa_id` y campos internos de asignacion se rechazan.
+- Resolver lote, almacen, saldo, vencimiento, producto y serie dentro de la empresa activa y la transaccion. Una seleccion de lote debe sumar exactamente el consumo; para productos serializados, exigir una serie distinta por cada unidad entera. No aceptar series para productos que no las controlen.
+- La asignacion manual, actor y motivo se guardan junto con los movimientos existentes de lote/serie y forman parte de la huella de idempotencia. Los movimientos permanecen append-only.
+- La migracion aditiva `2026_12_21_143000_add_auditoria_seleccion_manual_to_movimiento_inventario_series.php` amplia solo el historial de movimientos de serie y exige una membresia de la misma empresa para el actor. No la apliques sin el preflight, destino y respaldo autorizado que exigen las reglas de operacion.
+- Mientras falte esa columna, las asignaciones manuales de series individuales responden de forma controlada (503); no omitas el registro de actor/motivo para permitir la operacion. La seleccion de lotes que deja que el sistema elija series dentro del lote conserva la auditoria de lote y no equivale a escoger series individualmente.
+- Esta operacion solo consume materiales de la orden con el costo promedio vigente. No recibe producto terminado, liquida WIP ni crea asientos.

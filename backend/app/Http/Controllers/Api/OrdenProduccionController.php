@@ -397,8 +397,30 @@ class OrdenProduccionController extends Controller
         abort_unless($actor instanceof User, 401);
         $datos = $request->validate([
             'empresa_id' => ['prohibited'],
+            'asignaciones_lotes' => ['prohibited'],
+            'asignaciones_series' => ['prohibited'],
             'cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
             'clave_idempotencia' => ['required', 'string', 'min:1', 'max:90'],
+            'lotes' => ['sometimes', 'array', 'max:100'],
+            'lotes.*' => ['required', 'array:lote_id,cantidad,series'],
+            'lotes.*.lote_id' => [
+                'required', 'integer', 'min:1',
+                Rule::exists('inventario_lotes', 'id')->where('empresa_id', $empresa->getKey()),
+            ],
+            'lotes.*.cantidad' => ['required', 'string', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'lotes.*.series' => ['sometimes', 'array', 'max:1000'],
+            'lotes.*.series.*' => ['required', 'array:serie_id'],
+            'lotes.*.series.*.serie_id' => [
+                'required', 'integer', 'min:1',
+                Rule::exists('inventario_series', 'id')->where('empresa_id', $empresa->getKey()),
+            ],
+            'series' => ['sometimes', 'array', 'max:1000'],
+            'series.*' => ['required', 'array:serie_id'],
+            'series.*.serie_id' => [
+                'required', 'integer', 'min:1',
+                Rule::exists('inventario_series', 'id')->where('empresa_id', $empresa->getKey()),
+            ],
+            'motivo_seleccion_lote' => ['sometimes', 'nullable', 'string', 'max:500'],
         ]);
 
         $resultado = $servicio->consumir($empresa, $actor, (int) $orden, (int) $reserva, $datos);
@@ -599,6 +621,8 @@ class OrdenProduccionController extends Controller
             'producto_id' => (int) $reserva->producto_id,
             'producto_codigo' => $reserva->componente?->producto_codigo_snapshot,
             'producto_nombre' => $reserva->componente?->producto_nombre_snapshot,
+            'controla_lotes' => (bool) $reserva->producto?->controla_lotes,
+            'controla_series' => (bool) $reserva->producto?->controla_series,
             'almacen' => $reserva->almacen === null ? null : [
                 'id' => (int) $reserva->almacen_id,
                 'codigo' => $reserva->almacen->codigo,

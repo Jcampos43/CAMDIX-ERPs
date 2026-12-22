@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO } from './fechasEmpresa.js';
+import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import RecepcionesPreliminaresProduccionPanel from './RecepcionesPreliminaresProduccionPanel.jsx';
 import './fabricacion-formulas.css';
@@ -32,6 +33,17 @@ function aMicros(valor) {
 function deMicros(valor) {
   const unidades = valor < 0n ? 0n : valor;
   return `${unidades / 1_000_000n}.${String(unidades % 1_000_000n).padStart(6, '0')}`;
+}
+
+async function consultarColeccionCompleta(endpoint, token, clave) {
+  const primera = await apiRequest(`${endpoint}${endpoint.includes('?') ? '&' : '?'}por_pagina=100&page=1`, { token });
+  const filas = [...collectionFrom(primera, clave)];
+  const ultima = Number(paginationFrom(primera, clave)?.last_page ?? 1);
+  for (let pagina = 2; pagina <= ultima; pagina += 1) {
+    const respuesta = await apiRequest(`${endpoint}${endpoint.includes('?') ? '&' : '?'}por_pagina=100&page=${pagina}`, { token });
+    filas.push(...collectionFrom(respuesta, clave));
+  }
+  return filas;
 }
 
 function ErrorApi({ error, onRetry }) {
@@ -81,6 +93,14 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [cantidadConsumo, setCantidadConsumo] = useState('');
   const [guardandoConsumo, setGuardandoConsumo] = useState(false);
   const [errorFormularioConsumo, setErrorFormularioConsumo] = useState('');
+  const [seleccionManualConsumo, setSeleccionManualConsumo] = useState(false);
+  const [cargandoIdentidadesConsumo, setCargandoIdentidadesConsumo] = useState(false);
+  const [lotesDisponiblesConsumo, setLotesDisponiblesConsumo] = useState([]);
+  const [seriesDisponiblesConsumo, setSeriesDisponiblesConsumo] = useState([]);
+  const [seriesPorLoteConsumo, setSeriesPorLoteConsumo] = useState({});
+  const [lotesConsumo, setLotesConsumo] = useState([]);
+  const [seriesSeleccionadasConsumo, setSeriesSeleccionadasConsumo] = useState([]);
+  const [motivoSeleccionConsumo, setMotivoSeleccionConsumo] = useState('');
   const [formularioMerma, setFormularioMerma] = useState(null);
   const [cantidadMerma, setCantidadMerma] = useState('');
   const [motivoMerma, setMotivoMerma] = useState('');
@@ -110,6 +130,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const puedeReservar = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.crear');
   const puedeLiberarReserva = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar') && permissions.includes('inventario.reservas.liberar');
   const puedeConsumirReserva = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.consumir');
+  const puedeSeleccionManualConsumo = permissions.includes('inventario.ver') && permissions.includes('inventario.lotes.seleccion_manual');
   const puedeRegistrarMerma = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.registrar_mermas');
   const puedePlanificarOrdenes = puedeVer && !readOnly && permissions.includes('fabricacion.ordenes.planificar');
   const puedeConsultarAlmacenes = permissions.includes('inventario.almacenes.ver');
@@ -386,24 +407,128 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       setErrorFormularioConsumo('Indica una cantidad positiva para el consumo.');
       return;
     }
+    const cantidadSolicitada = aMicros(cantidadConsumo);
+    let seleccion = {};
+    if (seleccionManualConsumo) {
+      if (!puedeSeleccionManualConsumo) {
+        setErrorFormularioConsumo('Se requieren los permisos de consulta de inventario y selección manual.');
+        return;
+      }
+      if (!motivoSeleccionConsumo.trim()) {
+        setErrorFormularioConsumo('Indica el motivo de la selección manual.');
+        return;
+      }
+      if (formularioConsumo.controla_lotes) {
+        const ids = lotesConsumo.map((fila) => String(fila.lote_id));
+        const sumaLotes = lotesConsumo.reduce((suma, fila) => suma + aMicros(fila.cantidad), 0n);
+        if (lotesConsumo.length === 0 || ids.some((id) => !id || id === 'undefined') || new Set(ids).size !== ids.length || sumaLotes !== cantidadSolicitada) {
+          setErrorFormularioConsumo('Selecciona lotes únicos y distribuye exactamente la cantidad que vas a consumir.');
+          return;
+        }
+        if (formularioConsumo.controla_series && lotesConsumo.some((fila) => fila.series?.length > 0 && fila.series.length !== Number(aMicros(fila.cantidad) / 1_000_000n))) {
+          setErrorFormularioConsumo('Si eliges series, selecciona una por cada unidad del lote.');
+          return;
+        }
+        seleccion = {
+          lotes: lotesConsumo.map((fila) => ({
+            lote_id: Number(fila.lote_id),
+            cantidad: String(fila.cantidad).trim(),
+            ...(formularioConsumo.controla_series && fila.series?.length ? { series: fila.series.map((serieId) => ({ serie_id: Number(serieId) })) } : {}),
+          })),
+          motivo_seleccion_lote: motivoSeleccionConsumo.trim(),
+        };
+      } else if (formularioConsumo.controla_series) {
+        if (cantidadSolicitada % 1_000_000n !== 0n || seriesSeleccionadasConsumo.length !== Number(cantidadSolicitada / 1_000_000n)) {
+          setErrorFormularioConsumo('Selecciona una serie distinta por cada unidad entera que vas a consumir.');
+          return;
+        }
+        seleccion = {
+          series: seriesSeleccionadasConsumo.map((serieId) => ({ serie_id: Number(serieId) })),
+          motivo_seleccion_lote: motivoSeleccionConsumo.trim(),
+        };
+      } else {
+        setErrorFormularioConsumo('Este producto no controla lotes ni series para seleccionar manualmente.');
+        return;
+      }
+    }
     setGuardandoConsumo(true);
-    const datos = { reserva_id: Number(formularioConsumo.id), cantidad: cantidadConsumo.trim() };
+    const datos = { reserva_id: Number(formularioConsumo.id), cantidad: cantidadConsumo.trim(), ...seleccion };
     try {
       const clave = clavePara(claveConsumo, datos);
       const respuesta = await apiRequest(`/fabricacion/ordenes/${detalle.id}/reservas/${formularioConsumo.id}/consumir`, {
         token,
         method: 'POST',
-        body: { cantidad: datos.cantidad, clave_idempotencia: clave },
+        body: { cantidad: datos.cantidad, clave_idempotencia: clave, ...seleccion },
       });
       claveConsumo.current = null;
       setFormularioConsumo(null);
       setCantidadConsumo('');
+      setSeleccionManualConsumo(false);
+      setLotesConsumo([]);
+      setSeriesSeleccionadasConsumo([]);
+      setMotivoSeleccionConsumo('');
       await abrirDetalle(detalle.id);
       onNotice?.({ type: 'success', text: respuesta.message || 'Consumo de material registrado en inventario.' });
     } catch (fallo) {
       setErrorFormularioConsumo(fallo.message || 'No se pudo registrar el consumo. Puedes reintentar sin cambiar los datos para conservar la misma clave.');
     } finally {
       setGuardandoConsumo(false);
+    }
+  }
+
+  async function iniciarSeleccionManualConsumo() {
+    if (!formularioConsumo || !puedeSeleccionManualConsumo || cargandoIdentidadesConsumo) return;
+    if (seleccionManualConsumo) {
+      setSeleccionManualConsumo(false);
+      setLotesConsumo([]);
+      setSeriesSeleccionadasConsumo([]);
+      setMotivoSeleccionConsumo('');
+      claveConsumo.current = null;
+      return;
+    }
+    setCargandoIdentidadesConsumo(true);
+    setErrorFormularioConsumo('');
+    try {
+      const productoId = Number(formularioConsumo.producto_id);
+      const almacenId = Number(formularioConsumo.almacen?.id);
+      if (!productoId || !almacenId) throw new Error('No se pudo determinar el producto y almacén de la reserva.');
+      if (formularioConsumo.controla_lotes) {
+        const filas = await consultarColeccionCompleta(`/inventario/lotes?producto_id=${productoId}&almacen_id=${almacenId}&estado=disponible`, token, 'lotes');
+        const hoy = fechaISOEnZona(new Date(), company?.zona_horaria);
+        const disponibles = filas.filter((lote) => (!lote.fecha_vencimiento || lote.fecha_vencimiento >= hoy)
+          && (lote.saldos ?? []).some((saldo) => Number(saldo.almacen_id) === almacenId && Number(saldo.cantidad) > 0));
+        if (disponibles.length === 0) throw new Error('No hay lotes disponibles y vigentes para esta reserva.');
+        setLotesDisponiblesConsumo(disponibles);
+        setLotesConsumo([{ lote_id: '', cantidad: cantidadConsumo, series: [] }]);
+      } else if (formularioConsumo.controla_series) {
+        const filas = await consultarColeccionCompleta(`/inventario/series?producto_id=${productoId}&almacen_id=${almacenId}&estado=disponible`, token, 'series');
+        if (filas.length === 0) throw new Error('No hay series disponibles para esta reserva.');
+        setSeriesDisponiblesConsumo(filas);
+        setSeriesSeleccionadasConsumo([]);
+      }
+      setSeleccionManualConsumo(true);
+      setMotivoSeleccionConsumo('');
+      claveConsumo.current = null;
+    } catch (fallo) {
+      setErrorFormularioConsumo(fallo.message || 'No se pudieron cargar las identidades disponibles.');
+    } finally {
+      setCargandoIdentidadesConsumo(false);
+    }
+  }
+
+  async function cambiarLoteConsumo(indice, loteId) {
+    setLotesConsumo((actuales) => actuales.map((fila, i) => i === indice ? { ...fila, lote_id: loteId, series: [] } : fila));
+    claveConsumo.current = null;
+    if (!formularioConsumo?.controla_series || !loteId) return;
+    setCargandoIdentidadesConsumo(true);
+    setErrorFormularioConsumo('');
+    try {
+      const filas = await consultarColeccionCompleta(`/inventario/series?producto_id=${Number(formularioConsumo.producto_id)}&almacen_id=${Number(formularioConsumo.almacen?.id)}&lote_id=${Number(loteId)}&estado=disponible`, token, 'series');
+      setSeriesPorLoteConsumo((actuales) => ({ ...actuales, [loteId]: filas }));
+    } catch (fallo) {
+      setErrorFormularioConsumo(fallo.message || 'No se pudieron consultar las series del lote.');
+    } finally {
+      setCargandoIdentidadesConsumo(false);
     }
   }
 
@@ -559,7 +684,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
         : reservas.length === 0 ? <p className="formula-empty-version">Esta orden todavia no tiene reservas de materiales.</p>
           : <div className="formula-table-scroll"><table className="formula-table" aria-label={`Reservas de materiales de ${detalle.codigo}`}><thead><tr><th scope="col">Componente</th><th scope="col">Almacen</th><th scope="col">Reservada</th><th scope="col">Consumida</th><th scope="col">Mermada</th><th scope="col">Activa</th><th scope="col">Estado</th><th scope="col">Acciones</th></tr></thead><tbody>{reservas.map((reserva) => <tr key={reserva.id}>
             <td data-label="Componente">{reserva.producto_codigo} · {reserva.producto_nombre}</td><td data-label="Almacen">{reserva.almacen?.codigo} · {reserva.almacen?.nombre}</td><td data-label="Reservada">{reserva.cantidad_reservada}</td><td data-label="Consumida">{reserva.cantidad_consumida}</td><td data-label="Mermada">{reserva.cantidad_mermada || '0.000000'}</td><td data-label="Activa">{reserva.cantidad_activa}</td><td data-label="Estado"><span className={`formula-status ${reserva.estado === 'activa' || reserva.estado === 'parcial' ? 'is-active' : 'is-inactive'}`}>{reserva.estado}</span></td>
-            <td data-label="Acciones"><div className="formula-inline-actions">{puedeConsumirReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioConsumo(reserva); setCantidadConsumo(reserva.cantidad_activa); setErrorFormularioConsumo(''); }}>Consumir</button>}{puedeRegistrarMerma && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioMerma(reserva); setCantidadMerma(reserva.cantidad_activa); setMotivoMerma(''); setErrorFormularioMerma(''); }}>Registrar merma</button>}{puedeLiberarReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioLiberacion(reserva); setCantidadLiberacion(reserva.cantidad_activa); setMotivoLiberacion(''); setErrorFormularioLiberacion(''); }}>Liberar</button>}</div></td>
+            <td data-label="Acciones"><div className="formula-inline-actions">{puedeConsumirReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioConsumo(reserva); setCantidadConsumo(reserva.cantidad_activa); setErrorFormularioConsumo(''); setSeleccionManualConsumo(false); setLotesConsumo([]); setSeriesSeleccionadasConsumo([]); setMotivoSeleccionConsumo(''); setSeriesPorLoteConsumo({}); claveConsumo.current = null; }}>Consumir</button>}{puedeRegistrarMerma && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioMerma(reserva); setCantidadMerma(reserva.cantidad_activa); setMotivoMerma(''); setErrorFormularioMerma(''); }}>Registrar merma</button>}{puedeLiberarReserva && ['planificada', 'en_proceso'].includes(detalle.estado) && aMicros(reserva.cantidad_activa) > 0n && <button type="button" className="secondary-button" onClick={() => { setFormularioLiberacion(reserva); setCantidadLiberacion(reserva.cantidad_activa); setMotivoLiberacion(''); setErrorFormularioLiberacion(''); }}>Liberar</button>}</div></td>
           </tr>)}</tbody></table></div>}
       {reservas.some((reserva) => Array.isArray(reserva.eventos) && reserva.eventos.length > 0) && <details className="formula-reservation-events"><summary>Ver trazabilidad de eventos</summary><ul>{reservas.flatMap((reserva) => (reserva.eventos ?? []).map((evento, indice) => <li key={`${reserva.id}-${indice}`}><strong>{reserva.producto_codigo}</strong> · {evento.tipo} {evento.cantidad} · {evento.motivo || 'sin motivo'} · {evento.created_at}</li>))}</ul></details>}
     </section>}    {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardando) setFormulario(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-form-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-form-title">Planificar orden</h2></div><button className="text-button" type="button" onClick={() => setFormulario(null)} disabled={guardando}>Cerrar</button></header>{errorFormulario && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormulario}</p>}<form onSubmit={crear}>
@@ -578,10 +703,19 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       <label>Cantidad a reservar<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadReserva} onChange={(event) => setCantidadReserva(event.target.value)} required disabled={guardandoReserva} /></label>
       <p className="formula-help">La cantidad disponible se vuelve a validar en el servidor. El saldo fisico no se modifica.</p><footer><button type="button" className="secondary-button" onClick={() => setFormularioReserva(null)} disabled={guardandoReserva}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoReserva || !almacenReservaId || !cantidadPositiva(cantidadReserva)}>{guardandoReserva ? 'Reservando...' : 'Confirmar reserva'}</button></footer>
     </form></section></div>}
-    {formularioConsumo && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoConsumo) setFormularioConsumo(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="consumo-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="consumo-material-title">Registrar consumo real</h2></div><button type="button" className="text-button" onClick={() => setFormularioConsumo(null)} disabled={guardandoConsumo}>Cerrar</button></header>{errorFormularioConsumo && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioConsumo}</p>}<form onSubmit={consumirReserva}>
-      <p><strong>{formularioConsumo.producto_codigo} · {formularioConsumo.producto_nombre}</strong></p><p>Almacen: {formularioConsumo.almacen?.codigo} · {formularioConsumo.almacen?.nombre} · Saldo reservado: {formularioConsumo.cantidad_activa}</p>
+    {formularioConsumo && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoConsumo) setFormularioConsumo(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="consumo-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="consumo-material-title">Registrar consumo real</h2></div><ModalMaximizeButton /><button type="button" className="text-button" onClick={() => setFormularioConsumo(null)} disabled={guardandoConsumo}>Cerrar</button></header>{errorFormularioConsumo && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioConsumo}</p>}<form onSubmit={consumirReserva}>
+      <p><strong>{formularioConsumo.producto_codigo} · {formularioConsumo.producto_nombre}</strong></p><p>Almacén: {formularioConsumo.almacen?.codigo} · {formularioConsumo.almacen?.nombre} · Saldo reservado: {formularioConsumo.cantidad_activa}</p>
       <label>Cantidad consumida<input type="text" inputMode="decimal" autoComplete="off" maxLength={23} value={cantidadConsumo} onChange={(event) => setCantidadConsumo(event.target.value)} required disabled={guardandoConsumo} /></label>
-      <p className="formula-help">La API vuelve a validar la reserva, el stock y FEFO/FIFO. El kardex registra el costo promedio vigente; esto no confirma producto terminado ni crea asientos contables.</p><footer><button type="button" className="secondary-button" onClick={() => setFormularioConsumo(null)} disabled={guardandoConsumo}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoConsumo || !cantidadPositiva(cantidadConsumo)}>{guardandoConsumo ? 'Registrando...' : 'Confirmar consumo'}</button></footer>
+      {(formularioConsumo.controla_lotes || formularioConsumo.controla_series) && (puedeSeleccionManualConsumo ? <button type="button" className="text-button" onClick={iniciarSeleccionManualConsumo} disabled={guardandoConsumo || cargandoIdentidadesConsumo}>{cargandoIdentidadesConsumo ? 'Consultando identidades…' : seleccionManualConsumo ? 'Volver a selección automática FEFO/FIFO' : 'Elegir lote o series manualmente'}</button> : <p className="permission-footnote">La selección manual requiere inventario.ver e inventario.lotes.seleccion_manual.</p>)}
+      {seleccionManualConsumo && formularioConsumo.controla_lotes && <section className="formula-manual-trace" aria-label="Selección manual de lotes para consumo"><p className="formula-help">La selección manual queda registrada con tu usuario y el motivo. El servidor vuelve a validar estado, vencimiento y saldo.</p>{lotesConsumo.map((fila, indice) => <div className="formula-manual-trace-row" key={`lote-consumo-${indice}`}>
+        <label>Lote<select value={fila.lote_id} onChange={(event) => cambiarLoteConsumo(indice, event.target.value)} required disabled={guardandoConsumo || cargandoIdentidadesConsumo}><option value="">Selecciona lote disponible</option>{lotesDisponiblesConsumo.filter((opcion) => !lotesConsumo.some((otro, otroIndice) => otroIndice !== indice && String(otro.lote_id) === String(opcion.id))).map((opcion) => <option key={opcion.id} value={opcion.id}>{opcion.codigo_lote} · {opcion.fecha_vencimiento || 'sin vencimiento'} · saldo {opcion.saldos?.find((saldo) => Number(saldo.almacen_id) === Number(formularioConsumo.almacen?.id))?.cantidad ?? '0'}</option>)}</select></label>
+        <label>Cantidad del lote<input type="text" inputMode="decimal" value={fila.cantidad} onChange={(event) => { setLotesConsumo((actuales) => actuales.map((actual, i) => i === indice ? { ...actual, cantidad: event.target.value } : actual)); claveConsumo.current = null; }} required disabled={guardandoConsumo} /></label>
+        {formularioConsumo.controla_series && fila.lote_id && <label className="formula-manual-trace-wide">Series del lote (opcional; vacío aplica la selección automática dentro del lote)<select multiple size="4" value={(fila.series ?? []).map(String)} onChange={(event) => { const series = Array.from(event.currentTarget.selectedOptions, (opcion) => opcion.value); setLotesConsumo((actuales) => actuales.map((actual, i) => i === indice ? { ...actual, series } : actual)); claveConsumo.current = null; }} disabled={guardandoConsumo || cargandoIdentidadesConsumo}><option value="" disabled>{cargandoIdentidadesConsumo ? 'Consultando series…' : 'Selecciona series disponibles'}</option>{(seriesPorLoteConsumo[fila.lote_id] ?? []).map((serie) => <option key={serie.id} value={serie.id}>{serie.numero_serie}</option>)}</select></label>}
+        {lotesConsumo.length > 1 && <button type="button" className="text-button danger-link" onClick={() => { setLotesConsumo((actuales) => actuales.filter((_, i) => i !== indice)); claveConsumo.current = null; }} disabled={guardandoConsumo}>Quitar lote</button>}
+      </div>)}<button type="button" className="text-button" onClick={() => { setLotesConsumo((actuales) => [...actuales, { lote_id: '', cantidad: '', series: [] }]); claveConsumo.current = null; }} disabled={guardandoConsumo}>Agregar otro lote</button></section>}
+      {seleccionManualConsumo && !formularioConsumo.controla_lotes && formularioConsumo.controla_series && <label>Series a consumir<select multiple size="6" value={seriesSeleccionadasConsumo.map(String)} onChange={(event) => { setSeriesSeleccionadasConsumo(Array.from(event.currentTarget.selectedOptions, (opcion) => opcion.value)); claveConsumo.current = null; }} required disabled={guardandoConsumo || cargandoIdentidadesConsumo}>{seriesDisponiblesConsumo.map((serie) => <option key={serie.id} value={serie.id}>{serie.numero_serie}</option>)}</select><small>Selecciona una serie por cada unidad entera consumida.</small></label>}
+      {seleccionManualConsumo && <label>Motivo de selección manual<textarea rows="2" maxLength={500} value={motivoSeleccionConsumo} onChange={(event) => { setMotivoSeleccionConsumo(event.target.value); claveConsumo.current = null; }} required disabled={guardandoConsumo} /></label>}
+      <p className="formula-help">Sin selección manual, el servidor aplica FEFO/FIFO. El kardex usa el costo promedio vigente; este consumo no confirma producto terminado ni crea asientos contables.</p><footer className="formula-dialog-actions"><button type="button" className="secondary-button" onClick={() => setFormularioConsumo(null)} disabled={guardandoConsumo}>Cancelar</button><button type="submit" className="primary-button" disabled={guardandoConsumo || cargandoIdentidadesConsumo || !cantidadPositiva(cantidadConsumo)}>{guardandoConsumo ? 'Registrando…' : 'Confirmar consumo'}</button></footer>
     </form></section></div>}
     {formularioMerma && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoMerma) setFormularioMerma(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="merma-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="merma-material-title">Registrar merma autorizada</h2></div><button type="button" className="text-button" onClick={() => setFormularioMerma(null)} disabled={guardandoMerma}>Cerrar</button></header>{errorFormularioMerma && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioMerma}</p>}<form onSubmit={registrarMerma}>
       <p><strong>{formularioMerma.producto_codigo} · {formularioMerma.producto_nombre}</strong></p><p>Almacen: {formularioMerma.almacen?.codigo} · {formularioMerma.almacen?.nombre} · Saldo reservado: {formularioMerma.cantidad_activa}</p>

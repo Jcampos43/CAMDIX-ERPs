@@ -221,6 +221,42 @@
   background: linear-gradient(#fff 80%, #fffF);
 }
 
+.formula-dialog-backdrop .formula-manual-trace {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #dce4ee;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.formula-dialog-backdrop .formula-manual-trace > .formula-help,
+.formula-dialog-backdrop .formula-manual-trace > button {
+  grid-column: 1 / -1;
+}
+
+.formula-dialog-backdrop .formula-manual-trace-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.formula-dialog-backdrop .formula-manual-trace-wide {
+  grid-column: 1 / -1;
+}
+
+.formula-dialog-backdrop .formula-manual-trace select[multiple] {
+  min-height: 7rem;
+}
+
 .formula-dialog--maximized {
   width: calc(100vw - 24px) !important;
   max-width: none !important;
@@ -231,7 +267,8 @@
 @media (min-width: 1800px) {
   .modal-backdrop .modal-form,
   .modal-backdrop .treasury-form-grid,
-  .formula-dialog-backdrop .formula-form-grid {
+  .formula-dialog-backdrop .formula-form-grid,
+  .formula-dialog-backdrop .formula-manual-trace {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
@@ -239,7 +276,9 @@
 @media (max-width: 1024px) {
   .modal-backdrop .modal-form,
   .modal-backdrop .treasury-form-grid,
-  .formula-dialog-backdrop .formula-form-grid {
+  .formula-dialog-backdrop .formula-form-grid,
+  .formula-dialog-backdrop .formula-manual-trace,
+  .formula-dialog-backdrop .formula-manual-trace-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -330,6 +369,15 @@
     bottom: -14px;
     margin: 12px -14px -14px;
     padding: 11px 14px 14px;
+  }
+
+  .formula-dialog-backdrop .formula-manual-trace,
+  .formula-dialog-backdrop .formula-manual-trace-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .formula-dialog-backdrop .formula-manual-trace-wide {
+    grid-column: auto;
   }
 }
 
