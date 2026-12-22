@@ -125,6 +125,8 @@ function Invoke-QualityChecks {
         (Join-Path $frontendRoot 'package-lock.json'),
         (Join-Path $frontendRoot 'node_modules/.bin/eslint.cmd'),
         (Join-Path $repositoryRoot 'scripts/auditar-bundle-frontend.ps1'),
+        (Join-Path $repositoryRoot 'scripts/PreflightPuertos.psm1'),
+        (Join-Path $repositoryRoot 'scripts/tests/PreflightPuertos.Tests.ps1'),
         (Join-Path $repositoryRoot 'scripts/iniciar-desarrollo.ps1'),
         (Join-Path $backendRoot 'node_modules/.bin/concurrently.cmd')
     )
@@ -228,6 +230,7 @@ function Invoke-QualityChecks {
     }
 
     $windowsPowerShell = (Get-Command powershell -ErrorAction Stop).Source
+    Invoke-NativeCheck 'Development port preflight tests' $windowsPowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repositoryRoot 'scripts/tests/PreflightPuertos.Tests.ps1'))
     Invoke-NativeCheck 'Development launcher preflight' $windowsPowerShell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $devLauncherPath, '-CheckOnly')
 
     $lifecycleCommands = @()

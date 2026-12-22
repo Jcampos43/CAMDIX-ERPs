@@ -10,18 +10,23 @@ $frontendRoot = Join-Path $repositoryRoot 'frontend'
 $phpExecutable = 'D:\tools\php83\php.exe'
 $phpDirectory = Split-Path -Parent $phpExecutable
 $concurrentlyExecutable = Join-Path $backendRoot 'node_modules/.bin/concurrently.cmd'
+$portPreflight = Join-Path $PSScriptRoot 'PreflightPuertos.psm1'
 
 foreach ($path in @(
         $phpExecutable,
         (Join-Path $backendRoot 'artisan'),
         (Join-Path $backendRoot 'vite.config.js'),
         (Join-Path $frontendRoot 'vite.config.js'),
-        $concurrentlyExecutable
+        $concurrentlyExecutable,
+        $portPreflight
     )) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Falta un requisito local para iniciar CAMDIX ERP: $path"
     }
 }
+
+Import-Module -Name $portPreflight -Force
+Assert-CamdixPortsAvailable -Ports @(8000, 5174, 5173)
 
 $phpVersion = (& $phpExecutable -r 'echo PHP_VERSION;')
 
