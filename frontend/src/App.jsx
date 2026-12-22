@@ -1972,6 +1972,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const [actionBusy, setActionBusy] = useState(false);
   const [selected, setSelected] = useState(null);
   const [workflow, setWorkflow] = useState(null);
+  const [exportingTerceros, setExportingTerceros] = useState(false);
   const may = (permission) => Boolean(permission && permissions?.includes(permission));
   const rows = collectionFrom(payload, module.key);
   const paginationPersonalizada = module.id === 'usuarios' ? payload?.paginacion : null;
@@ -1986,6 +1987,31 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const documentStatus = documentStatuses[module.id] ?? '';
   const dateConfig = RESOURCE_DATE_FILTERS[module.id];
   const dateRange = dateRanges[module.id] ?? EMPTY_DATE_RANGE;
+
+  async function exportarTerceros() {
+    if (module.id !== 'terceros' || !may('terceros.ver') || !may('reportes.exportar') || exportingTerceros) return;
+
+    const parametros = new URLSearchParams();
+    if (query) parametros.set('buscar', query);
+    if (activeFilter !== '') parametros.set('activo', activeFilter);
+    const sufijo = parametros.size ? `?${parametros.toString()}` : '';
+    setExportingTerceros(true);
+
+    try {
+      const archivo = await apiBlob(`/terceros/exportar${sufijo}`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `terceros_${new Date().toISOString().slice(0, 10)}.csv`;
+      enlace.click();
+      URL.revokeObjectURL(url);
+      onNotice({ type: 'success', text: 'Se descargó el catálogo de clientes y proveedores.' });
+    } catch (requestError) {
+      onNotice({ type: 'error', text: requestError.message || 'No se pudo exportar el catálogo de terceros.' });
+    } finally {
+      setExportingTerceros(false);
+    }
+  }
 
   const load = useCallback(async () => {
     const currentRequestId = ++requestId.current;
@@ -2110,7 +2136,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const hasRowActions = module.id === 'compras' || module.id === 'ventas' || module.id === 'cotizaciones' || module.id === 'notas_venta' || module.id === 'roles' || module.id === 'usuarios' || Boolean(module.editPermission || module.deletePermission);
 
   return <section className="content-page resource-page">
-    <div className="page-heading"><div><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>{title}</h1><p>Los resultados corresponden únicamente a la empresa activa.</p></div>{canCreate && <button className="primary-button" onClick={() => setModal({ mode: 'create', record: null })}><span>＋</span> Nuevo registro</button>}</div>
+    <div className="page-heading"><div><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>{title}</h1><p>Los resultados corresponden únicamente a la empresa activa.</p></div><div className="page-heading-actions">{module.id === 'terceros' && may('terceros.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarTerceros} disabled={exportingTerceros} aria-busy={exportingTerceros}>{exportingTerceros ? 'Exportando...' : 'Exportar terceros CSV'}</button>}{canCreate && <button className="primary-button" onClick={() => setModal({ mode: 'create', record: null })}><span>＋</span> Nuevo registro</button>}</div></div>
     {module.id === 'roles' && <div className="inline-info"><span>◇</span> Los roles personalizados se administran dentro de esta empresa. El servidor controla las asignaciones y protege los roles de sistema.</div>}
     {module.id === 'existencias' && <div className="inline-info"><span>▧</span> Los saldos son calculados por el backend desde movimientos de inventario; esta vista no edita existencias directamente.</div>}
     {module.id === 'ventas' && <div className="inline-info"><span>↗</span> Los descuentos, la base imponible, los impuestos y el total se calculan en el servidor y quedan fotografiados por línea.</div>}

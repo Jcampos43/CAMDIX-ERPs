@@ -2298,3 +2298,18 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificación: PHPUnit completo **517/517 (6.418 aserciones)**; frontend **26/26**; Playwright **206 aprobadas / 12 integraciones optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados.
 - No se ejecutaron migraciones ni se modificaron esquemas. La E2E real de esta nueva exportación sigue pendiente: un intento anterior falló antes de probarla por un selector ambiguo, ya corregido, pero no se repitió sobre Laravel/MariaDB. En el esquema sintético de concurrencia permanece un PAT de prueba creado por ese intento; la revocación limitada fue bloqueada por revisión automática antes de ejecutarse. No se debe eludir ese bloqueo.
 - ERP **79%** / MVP navegable **98%**, sin cambio. Siguiente bloque: continuar con brechas técnicas verificables independientes y no elevar avance por una exportación operativa.
+
+## Preflight de E2E real de traslados — 2026-12-21
+
+- La verificación de solo lectura identificó el esquema sintético `camdix_erp_concurrency_test_20261207_102010` en MariaDB 10.4.32. `migrate:status` mostró siete migraciones pendientes ajenas a la exportación; no se ejecutó DDL.
+- El intento de iniciar el servidor Laravel temporal y la E2E real corregida fue rechazado por revisión automática antes de ejecutarse. No se inició un servidor ni se lanzó Playwright, y no se buscó una vía alterna.
+- Persiste un PAT ficticio de una E2E anterior en ese esquema. La revocación limitada ya había sido rechazada por revisión antes de ejecutarse; se conserva sin modificar y queda pendiente por el canal autorizado.
+- La suite E2E ordinaria sigue en 206 aprobadas / 12 integraciones optativas omitidas. No cuenta como evidencia de que la exportación nueva llegó a Laravel/MariaDB.
+## Exportación de terceros y mejora de diálogos de fabricación — 2026-12-21
+
+- [x] Exponer `/api/terceros/exportar` con filtros `buscar/tipo/activo`, exportación por bloques del conjunto completo, `CsvSeguro`, empresa del contexto validado y permisos `terceros.ver` + `reportes.exportar`.
+- [x] Integrar la descarga en el CRUD genérico React, sin enviar `empresa_id`, `page` ni `por_pagina`; mostrarla solo con los permisos necesarios.
+- [x] Mantener sticky la cabecera y las acciones de registrar/revertir resultado preliminar de fabricación en escritorio y móvil.
+- Verificación: Feature terceros **9/9 (77 aserciones)**; PHPUnit **519/519 (6.441 aserciones)**; frontend **26/26**; Playwright **208/208 aprobadas, 12 integraciones optativas omitidas**; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones y no cambia ERP **79%** / MVP navegable **98%**.
+- La E2E real de exportación de traslados continúa sin evidencia: el lanzamiento del servicio fue rechazado por revisión automática antes de ejecutar. El PAT ficticio de una prueba anterior no se alteró. No se debe buscar una ruta alterna para borrar/revocar ese registro.

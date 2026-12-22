@@ -7752,3 +7752,41 @@ test('política contable conserva sus formularios dentro de un viewport móvil',
   await expect(page.getByLabel('Base de distribución predeterminada')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Calcular vista previa' })).toBeVisible();
 });
+
+
+test('exporta el catalogo completo de terceros con los filtros visibles y permisos', async ({ page }) => {
+  await interceptarApi(page, ['terceros.ver', 'reportes.exportar']);
+  const exportaciones = [];
+  await page.route('**/api/terceros/exportar**', async (route) => {
+    const solicitud = route.request();
+    const url = new URL(solicitud.url());
+    exportaciones.push({ path: url.pathname, query: url.searchParams, autorizacion: solicitud.headers().authorization });
+    await route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFtercero_id,razon_social\r\n91,Cliente exportado\r\n' });
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Clientes y proveedores');
+  await expect(page.getByRole('button', { name: 'Exportar terceros CSV' })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Buscar registros' }).fill('Cliente exportado');
+  await page.getByRole('combobox', { name: 'Filtrar registros por estado' }).selectOption('0');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar terceros CSV' }).click();
+  expect((await descarga).suggestedFilename()).toMatch(/^terceros_\d{4}-\d{2}-\d{2}\.csv$/);
+
+  expect(exportaciones).toHaveLength(1);
+  expect(exportaciones[0].path).toBe('/api/terceros/exportar');
+  expect(exportaciones[0].autorizacion).toBe('Bearer pat-ui-e2e');
+  expect(exportaciones[0].query.get('buscar')).toBe('Cliente exportado');
+  expect(exportaciones[0].query.get('activo')).toBe('0');
+  expect(exportaciones[0].query.has('empresa_id')).toBe(false);
+  expect(exportaciones[0].query.has('page')).toBe(false);
+  expect(exportaciones[0].query.has('por_pagina')).toBe(false);
+});
+
+
+test('oculta exportacion de terceros sin permiso de reporte', async ({ page }) => {
+  await interceptarApi(page, ['terceros.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Clientes y proveedores');
+  await expect(page.getByRole('button', { name: 'Exportar terceros CSV' })).toHaveCount(0);
+});

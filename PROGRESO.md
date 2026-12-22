@@ -3319,3 +3319,18 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No se ejecutaron migraciones ni se modificaron esquemas MariaDB. La E2E real del flujo de exportación no se considera verificada: el intento anterior falló antes de llegar a la descarga por un selector ambiguo; se corrigió el selector, pero no se repitió la prueba contra MariaDB. En el esquema sintético aislado quedó un PAT de prueba; la revocación acotada fue rechazada por revisión automática antes de ejecutarse y no se intentó otra vía.
 - Avance conservador sin cambio: ERP **79%** / MVP navegable **98%**.
 - Siguiente: seleccionar una brecha concreta del plan que pueda verificarse de forma aislada. Mantener pendientes de DDL en MariaDB hasta preflight de destino y autorización aplicable; conservar bloqueadas contabilización definitiva, WIP capitalizado y emisión fiscal.
+
+## Preflight de E2E real de traslados — 2026-12-21
+
+- La verificación de solo lectura identificó el esquema sintético `camdix_erp_concurrency_test_20261207_102010` en MariaDB 10.4.32. `migrate:status` mostró siete migraciones pendientes ajenas a la exportación; no se ejecutó DDL.
+- El intento de iniciar el servidor Laravel temporal y la E2E real corregida fue rechazado por revisión automática antes de ejecutarse. No se inició un servidor ni se lanzó Playwright, y no se buscó una vía alterna.
+- Persiste un PAT ficticio de una E2E anterior en ese esquema. La revocación limitada ya había sido rechazada por revisión antes de ejecutarse; se conserva sin modificar y queda pendiente por el canal autorizado.
+- La suite E2E ordinaria sigue en 206 aprobadas / 12 integraciones optativas omitidas. No cuenta como evidencia de que la exportación nueva llegó a Laravel/MariaDB.
+## Exportación de terceros y modales de avances de fabricación — 2026-12-21
+
+- Se añadió `GET /api/terceros/exportar`, con filtros `buscar`, `tipo` y `activo`, lectura por bloques del conjunto completo, neutralización CSV y autorización simultánea `terceros.ver` + `reportes.exportar`. El ámbito parte de `empresa_actual`; se rechaza `empresa_id` y las validaciones siguen en JSON.
+- El CRUD React muestra la descarga solo con ambos permisos, conserva búsqueda/estado y no envía paginación ni contexto empresarial. E2E cubre descarga, filtros, bearer y ocultamiento sin permiso.
+- En los diálogos de registro y reversión de resultados preliminares, Guardar/Cancelar permanecen visibles con el mismo patrón sticky que el resto de diálogos complejos; Playwright verifica escritorio y móvil.
+- Verificación integrada: Feature de terceros **9/9 (77 aserciones)**; PHPUnit completo **519/519 (6.441 aserciones)**; frontend **26/26**; Playwright completo **208 aprobadas / 12 integraciones optativas omitidas**, incluyendo 2 E2E mock de terceros y la verificación del modal de fabricación; ESLint, Vite build, Pint y `git diff --check` aprobados.
+- Sin migraciones ni DDL. ERP **79%** / MVP navegable **98%**, sin aumento por mejoras de exportación/UI.
+- Pendientes: la E2E real del CSV de traslados no pudo ejecutarse porque la revisión automática bloqueó el inicio del servicio temporal antes de ejecutarlo; el PAT ficticio de la E2E anterior sigue pendiente por el mismo límite. No se eludió el bloqueo.

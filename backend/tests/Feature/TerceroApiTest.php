@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -217,6 +219,58 @@ class TerceroApiTest extends TestCase
         $this->withToken('token-invalido')->getJson('/api/terceros')->assertUnauthorized();
     }
 
+    public function test_exportar_terceros_aplica_filtros_exporta_todas_las_filas_y_aisla_por_empresa(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('90888888881');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('90888888882');
+
+        $primero = $this->crearTercero($empresaA, '30900000001', 'Cliente exportado 01');
+        $primero->update(['nombre_comercial' => '=HYPERLINK("https://example.invalid")']);
+        for ($indice = 2; $indice <= 22; $indice++) {
+            $this->crearTercero($empresaA, '3090000'.str_pad((string) $indice, 4, '0', STR_PAD_LEFT), 'Cliente exportado '.str_pad((string) $indice, 2, '0', STR_PAD_LEFT));
+        }
+
+        $proveedor = $this->crearTercero($empresaA, '30900000023', 'Proveedor exportado');
+        $proveedor->update(['es_cliente' => false, 'es_proveedor' => true]);
+        $inactivo = $this->crearTercero($empresaA, '30900000024', 'Cliente exportado inactivo');
+        $inactivo->update(['activo' => false]);
+        $this->crearTercero($empresaB, '30900000025', 'Cliente exportado de otra empresa');
+
+        $csv = $this->solicitudConToken($tokenA)->get(
+            '/api/terceros/exportar?buscar=Cliente%20exportado&tipo=cliente&activo=1'
+        )->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+
+        $this->assertStringContainsString('tercero_id,tipo_documento,numero_documento,razon_social', $csv);
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertSame(22, substr_count($csv, 'Cliente exportado'));
+        $this->assertStringNotContainsString('Proveedor exportado', $csv);
+        $this->assertStringNotContainsString('inactivo', $csv);
+        $this->assertStringNotContainsString('otra empresa', $csv);
+
+        $this->solicitudConToken($tokenA)->get(
+            '/api/terceros/exportar?empresa_id='.$empresaB->getKey()
+        )->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $csvEmpresaB = $this->solicitudConToken($tokenB)->get('/api/terceros/exportar?buscar=Cliente%20exportado')
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('Cliente exportado de otra empresa', $csvEmpresaB);
+        $this->assertStringNotContainsString('Cliente exportado 01', $csvEmpresaB);
+    }
+
+    public function test_exportar_terceros_exige_autenticacion_y_ambos_permisos(): void
+    {
+        [, $empresa, $tokenAdministrador] = $this->prepararAdministrador('90888888883');
+        $tokenSoloLectura = $this->tokenConPermisos($empresa, 'terceros-solo-lectura', ['terceros.ver']);
+        $tokenSoloExportar = $this->tokenConPermisos($empresa, 'terceros-solo-exportar', ['reportes.exportar']);
+
+        $this->getJson('/api/terceros/exportar')->assertUnauthorized();
+        $this->solicitudConToken($tokenSoloLectura)->get('/api/terceros/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenSoloExportar)->get('/api/terceros/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenAdministrador)->get('/api/terceros/exportar')->assertOk();
+    }
+
     private function prepararAdministrador(string $documento): array
     {
         $usuario = User::factory()->create();
@@ -259,6 +313,37 @@ class TerceroApiTest extends TestCase
         if ($empresa !== null) {
             $token->accessToken->forceFill(['empresa_id' => $empresa->id])->save();
         }
+
+        return $token->plainTextToken;
+    }
+
+    /** @param list<string> $nombresPermisos */
+    private function tokenConPermisos(Empresa $empresa, string $nombreRol, array $nombresPermisos): string
+    {
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'usuario', 'activo' => true]);
+        $registrar = app(PermissionRegistrar::class);
+        $teamAnterior = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($empresa->id);
+
+        try {
+            $rol = Role::query()->create([
+                'name' => $nombreRol.'-'.$empresa->id,
+                'guard_name' => 'web',
+                'empresa_id' => $empresa->id,
+            ]);
+            $rol->syncPermissions(array_map(
+                fn (string $permiso): Permission => Permission::findOrCreate($permiso, 'web'),
+                $nombresPermisos,
+            ));
+            $usuario->assignRole($rol);
+        } finally {
+            $registrar->setPermissionsTeamId($teamAnterior);
+            $usuario->unsetRelation('roles')->unsetRelation('permissions');
+        }
+
+        $token = $usuario->createToken($nombreRol);
+        $token->accessToken->forceFill(['empresa_id' => $empresa->id])->save();
 
         return $token->plainTextToken;
     }

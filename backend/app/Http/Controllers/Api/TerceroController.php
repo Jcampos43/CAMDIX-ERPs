@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\Tercero;
+use App\Support\CsvSeguro;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TerceroController extends Controller
 {
@@ -25,32 +28,61 @@ class TerceroController extends Controller
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
-        $consulta = $this->empresaDelContexto($request)->terceros()
+        $consulta = $this->consultaFiltrada($this->empresaDelContexto($request), $filtros)
             ->orderBy('razon_social')
             ->orderBy('id');
-
-        if (isset($filtros['buscar'])) {
-            $termino = $filtros['buscar'];
-            $consulta->where(function ($consulta) use ($termino): void {
-                $consulta->where('razon_social', 'like', '%'.$termino.'%')
-                    ->orWhere('nombre_comercial', 'like', '%'.$termino.'%')
-                    ->orWhere('numero_documento', 'like', '%'.$termino.'%');
-            });
-        }
-
-        if (($filtros['tipo'] ?? null) === 'cliente') {
-            $consulta->where('es_cliente', true);
-        } elseif (($filtros['tipo'] ?? null) === 'proveedor') {
-            $consulta->where('es_proveedor', true);
-        }
-
-        if (array_key_exists('activo', $filtros)) {
-            $consulta->where('activo', $filtros['activo']);
-        }
 
         return response()->json([
             'terceros' => $consulta->paginate($filtros['por_pagina'] ?? 20),
         ]);
+    }
+
+    public function exportar(Request $request): StreamedResponse
+    {
+        $this->authorize('terceros.ver');
+        $this->authorize('reportes.exportar');
+        $request->headers->set('Accept', 'application/json');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'tipo' => ['sometimes', Rule::in(['cliente', 'proveedor'])],
+            'activo' => ['sometimes', 'boolean'],
+        ]);
+        $consulta = $this->consultaFiltrada($this->empresaDelContexto($request), $filtros);
+
+        return response()->streamDownload(static function () use ($consulta): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'tercero_id', 'tipo_documento', 'numero_documento', 'razon_social', 'nombre_comercial',
+                'correo', 'telefono', 'direccion', 'es_cliente', 'es_proveedor', 'activo',
+            ]);
+
+            foreach ($consulta->select([
+                'id', 'tipo_documento', 'numero_documento', 'razon_social', 'nombre_comercial',
+                'correo', 'telefono', 'direccion', 'es_cliente', 'es_proveedor', 'activo',
+            ])->lazyById(250) as $tercero) {
+                fputcsv($salida, [
+                    $tercero->id,
+                    CsvSeguro::texto($tercero->tipo_documento ?? ''),
+                    CsvSeguro::texto($tercero->numero_documento ?? ''),
+                    CsvSeguro::texto($tercero->razon_social),
+                    CsvSeguro::texto($tercero->nombre_comercial ?? ''),
+                    CsvSeguro::texto($tercero->correo ?? ''),
+                    CsvSeguro::texto($tercero->telefono ?? ''),
+                    CsvSeguro::texto($tercero->direccion ?? ''),
+                    $tercero->es_cliente ? 'si' : 'no',
+                    $tercero->es_proveedor ? 'si' : 'no',
+                    $tercero->activo ? 'activo' : 'inactivo',
+                ]);
+            }
+
+            fclose($salida);
+        }, 'terceros.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function store(Request $request): JsonResponse
@@ -141,6 +173,33 @@ class TerceroController extends Controller
     private function terceroDeEmpresa(Request $request, string $id): Tercero
     {
         return $this->empresaDelContexto($request)->terceros()->whereKey($id)->firstOrFail();
+    }
+
+    /** @param array<string, mixed> $filtros */
+    private function consultaFiltrada(Empresa $empresa, array $filtros): HasMany
+    {
+        $consulta = $empresa->terceros();
+
+        if (isset($filtros['buscar'])) {
+            $termino = $filtros['buscar'];
+            $consulta->where(function ($consulta) use ($termino): void {
+                $consulta->where('razon_social', 'like', '%'.$termino.'%')
+                    ->orWhere('nombre_comercial', 'like', '%'.$termino.'%')
+                    ->orWhere('numero_documento', 'like', '%'.$termino.'%');
+            });
+        }
+
+        if (($filtros['tipo'] ?? null) === 'cliente') {
+            $consulta->where('es_cliente', true);
+        } elseif (($filtros['tipo'] ?? null) === 'proveedor') {
+            $consulta->where('es_proveedor', true);
+        }
+
+        if (array_key_exists('activo', $filtros)) {
+            $consulta->where('activo', $filtros['activo']);
+        }
+
+        return $consulta;
     }
 
     /** @return array<string, mixed> */
