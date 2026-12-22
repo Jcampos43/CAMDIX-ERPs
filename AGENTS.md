@@ -1216,3 +1216,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Los formularios de ingresos/egresos manuales y transferencias buscan cajas y cuentas bancarias activas con `SelectorRemoto`; no precargar catalogos con un limite fijo.
 - Consultar sesiones abiertas solo para la caja escogida y reiniciar su contexto cuando cambie la caja; el servidor revalida las sesiones al registrar o revertir.
 - Mantener la moneda y los tipos de cambio derivados de las cuentas seleccionadas, y excluir `empresa_id` de las solicitudes del frontend.
+
+## Sesiones de caja en reversiones y reembolsos
+- Toda seleccion de sesion abierta en reversiones de cobros/pagos, reembolsos y reversas de movimientos debe consultar `/sesiones-caja` con el `caja_id` conocido usando `SelectorRemoto`; no usar una consulta global limitada a 100 filas.
+- La reversa de transferencia consulta por separado las sesiones de cada caja original, conserva el orden origen/destino y permite reintentar cada selector sin bloquear los demas campos.
+- El backend sigue siendo responsable de validar empresa, caja y estado de la sesion al confirmar la operacion.

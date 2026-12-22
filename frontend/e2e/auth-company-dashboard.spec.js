@@ -3287,7 +3287,7 @@ test('el detalle del pago informa el tipo de cambio y la diferencia de la revers
 });
 
 test('permite reintentar la carga de sesiones antes de revertir un movimiento de caja', async ({ page }) => {
-  await interceptarApi(page, ['caja.ver', 'caja.registrar_egresos']);
+  const api = await interceptarApi(page, ['caja.ver', 'caja.registrar_egresos']);
   let intentosSesiones = 0;
   let reversiones = 0;
   await page.route('**/api/movimientos-tesoreria**', async (route) => {
@@ -3309,7 +3309,7 @@ test('permite reintentar la carga de sesiones antes de revertir un movimiento de
     const url = new URL(request.url());
     if (url.pathname !== '/api/sesiones-caja' || request.method() !== 'GET' || url.searchParams.get('caja_id') !== '5') return route.fallback();
     intentosSesiones += 1;
-    if (intentosSesiones <= 2) {
+    if (intentosSesiones <= 1) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Sesiones temporalmente no disponibles.' }) });
     }
     return route.fulfill({
@@ -3331,22 +3331,30 @@ test('permite reintentar la carga de sesiones antes de revertir un movimiento de
   await row.getByRole('button', { name: 'Revertir movimiento manual #901' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Revertir movimiento manual #901' });
-  await expect(dialog.getByRole('alert')).toContainText('No se pudieron consultar las sesiones abiertas.');
+  const selectorSesion = dialog.locator('.selector-remoto');
+  const sesion = dialog.getByRole('combobox', { name: 'Sesión abierta para la misma caja', exact: true });
+  await expect(selectorSesion.getByRole('alert')).toContainText('No se pudieron cargar las opciones.');
   const confirm = dialog.getByRole('button', { name: 'Confirmar reversión' });
   await expect(confirm).toBeDisabled();
   expect(reversiones).toBe(0);
 
-  await dialog.getByRole('button', { name: 'Reintentar' }).click();
-  await expect(dialog.getByLabel('Sesión abierta para la misma caja')).toContainText('#44');
-  await expect(confirm).toBeDisabled();
-  expect(intentosSesiones).toBe(3);
+  await selectorSesion.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(sesion.getByRole('option', { name: /Sesión #44/ })).toBeAttached();
+  await sesion.selectOption('44');
+  await dialog.getByLabel('Motivo de reversión').fill('Corrección de movimiento manual');
+  await expect(confirm).toBeEnabled();
+  expect(intentosSesiones).toBe(2);
+  expect(api.solicitudes.filter(({ path }) => path === '/api/sesiones-caja').every(({ query }) => {
+    const parametros = new URLSearchParams(query);
+    return parametros.get('caja_id') === '5' && parametros.get('por_pagina') === '25' && !parametros.has('empresa_id');
+  })).toBe(true);
   expect(reversiones).toBe(0);
 });
 
-test('la reversión de transferencia reintenta la consulta de ambas sesiones antes de registrarse', async ({ page }) => {
-  await interceptarApi(page, ['caja.ver', 'caja.registrar_ingresos', 'caja.registrar_egresos']);
+test('la reversión de transferencia busca sesiones por cada caja y permite reintentar el selector fallido', async ({ page }) => {
+  const api = await interceptarApi(page, ['caja.ver', 'caja.registrar_ingresos', 'caja.registrar_egresos']);
   let consultarSesionesDelDialogo = false;
-  let intentosSesiones = 0;
+  const intentosSesionesPorCaja = new Map();
   const reversiones = [];
   await page.route('**/api/movimientos-tesoreria**', async (route) => {
     const request = route.request();
@@ -3366,17 +3374,19 @@ test('la reversión de transferencia reintenta la consulta de ambas sesiones ant
     const request = route.request();
     const url = new URL(request.url());
     if (!consultarSesionesDelDialogo || url.pathname !== '/api/sesiones-caja' || request.method() !== 'GET') return route.fallback();
-    intentosSesiones += 1;
-    if (intentosSesiones <= 2) {
+    const cajaId = url.searchParams.get('caja_id');
+    const intento = (intentosSesionesPorCaja.get(cajaId) ?? 0) + 1;
+    intentosSesionesPorCaja.set(cajaId, intento);
+    if (cajaId === '6' && intento === 1) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Sesiones temporalmente no disponibles.' }) });
     }
+    const sesion = cajaId === '6'
+      ? { id: 55, caja_id: 6, abierta_at: '2026-12-12T09:00:00Z' }
+      : { id: 56, caja_id: 5, abierta_at: '2026-12-12T09:10:00Z' };
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ sesiones_caja: { data: [
-        { id: 55, caja_id: 6, abierta_at: '2026-12-12T09:00:00Z' },
-        { id: 56, caja_id: 5, abierta_at: '2026-12-12T09:10:00Z' },
-      ], current_page: 1, last_page: 1, total: 2 } }),
+      body: JSON.stringify({ sesiones_caja: { data: [sesion], current_page: 1, last_page: 1, total: 1 } }),
     });
   });
   await page.route('**/api/tesoreria/transferencias/902/revertir', async (route) => {
@@ -3393,23 +3403,30 @@ test('la reversión de transferencia reintenta la consulta de ambas sesiones ant
   await row.getByRole('button', { name: 'Revertir transferencia #902' }).click();
 
   const dialog = page.getByRole('dialog', { name: 'Revertir transferencia #902' });
-  await expect(dialog.getByRole('alert')).toContainText('No se pudieron consultar las sesiones abiertas.');
+  const sesionDestinoOriginal = dialog.getByRole('combobox', { name: 'Sesión nueva en la caja de destino original', exact: true });
+  const sesionOrigenOriginal = dialog.getByRole('combobox', { name: 'Sesión nueva en la caja de origen original', exact: true });
+  const selectorDestino = dialog.locator('.selector-remoto').first();
+  await expect(selectorDestino.getByRole('alert')).toContainText('No se pudieron cargar las opciones.');
   const confirm = dialog.getByRole('button', { name: 'Confirmar reversión' });
   await expect(confirm).toBeDisabled();
   expect(reversiones).toHaveLength(0);
 
-  await dialog.getByRole('button', { name: 'Reintentar' }).click();
-  const sesionDestinoOriginal = dialog.getByLabel(/Sesión nueva en la caja de destino original/);
-  const sesionOrigenOriginal = dialog.getByLabel(/Sesión nueva en la caja de origen original/);
-  await expect(sesionDestinoOriginal).toContainText('#55');
-  await expect(sesionOrigenOriginal).toContainText('#56');
+  await selectorDestino.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(sesionDestinoOriginal.getByRole('option', { name: /Sesión #55/ })).toBeAttached();
+  await expect(sesionOrigenOriginal.getByRole('option', { name: /Sesión #56/ })).toBeAttached();
   await sesionDestinoOriginal.selectOption('55');
   await sesionOrigenOriginal.selectOption('56');
   await dialog.getByLabel('Motivo de reversión').fill('Corrección de transferencia');
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(dialog).toBeHidden();
-  expect(intentosSesiones).toBe(3);
+  expect(intentosSesionesPorCaja.get('6')).toBe(2);
+  expect(intentosSesionesPorCaja.get('5')).toBe(1);
+  expect(api.solicitudes.filter(({ path }) => path === '/api/sesiones-caja').every(({ query }) => {
+    const parametros = new URLSearchParams(query);
+    return ['5', '6'].includes(parametros.get('caja_id'))
+      && parametros.get('por_pagina') === '25' && !parametros.has('empresa_id');
+  })).toBe(true);
   expect(reversiones).toHaveLength(1);
   expect(reversiones[0]).toMatchObject({ sesion_caja_origen_id: 55, sesion_caja_destino_id: 56 });
 });

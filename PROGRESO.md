@@ -3457,3 +3457,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] Conservar derivacion de moneda, tipos de cambio, exclusiones de cuentas iguales y payloads existentes; el backend mantiene validacion final.
 - Verificacion dirigida Playwright **4/4** (operacion manual, transferencia PEN/USD, movil y fecha local); suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; pruebas frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.
 - Sin cambios de backend, contratos API, permisos, migraciones o MariaDB. ERP **79%** / MVP navegable **98%**.
+
+## Sesiones remotas para reversiones y reembolsos - 2026-12-22
+
+- [x] Quitar la consulta global de hasta 100 sesiones al revertir transferencias; consultar cada caja original por separado y conservar la correspondencia de IDs de origen/destino.
+- [x] Reversiones de movimientos manuales y de cobros/pagos, y reembolsos, usan `SelectorRemoto` filtrado por la caja de la operacion con estados de carga/error y reintento locales.
+- [x] Prueba dirigida valida reintento por selector, consulta separada por cada caja y reembolso parcial; Playwright dirigida **4/4**.
+- Las consultas existentes no incluyen `empresa_id`; la API autentica y vuelve a validar la caja y la sesion al escribir. Sin cambios de backend, permisos, contratos, migraciones o MariaDB.
+- Suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados. ERP **79%** / MVP navegable **98%**.

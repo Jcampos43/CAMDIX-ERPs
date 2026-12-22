@@ -2436,4 +2436,9 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 ### Seleccion remota de origen en tesoreria - 2026-12-22
 - [x] Los formularios de ingresos/egresos manuales y transferencias buscan cajas/cuentas activas mediante el selector remoto y no dependen de una primera pagina fija de 100.
 - [x] Las sesiones abiertas se filtran por la caja seleccionada y el contexto se reinicia al cambiar de origen; permanecen moneda, conversion y permisos actuales.
-- [ ] Verificar las restantes cargas de sesiones ligadas a una caja contra el limite de sesiones abiertas y migrarlas a selector remoto cuando no tengan cardinalidad acotada.
+- [x] Verificar y sustituir las cargas restantes de sesiones ligadas a cajas en reversiones/reembolsos; todos los selectores consultan por `caja_id` con busqueda y paginacion remota.
+
+### Sesiones de caja en reversiones y reembolsos - 2026-12-22
+- [x] Consultar sesiones en reversiones/reembolsos con filtro por la caja relacionada y pagina remota; para transferencias, cargar origen y destino por separado.
+- [x] Mantener la opcion de reintento acotada al selector fallido y exigir una sesion seleccionada antes de habilitar la confirmacion.
+- [x] Suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.

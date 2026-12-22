@@ -1024,27 +1024,15 @@ function ReversionLiquidacionFormulario({ token, company, tipo, operacion, permi
   const esCaja = operacion.caja_id !== null;
   const permisoOrigen = esCaja ? 'caja.anular_movimientos' : 'bancos.registrar_movimientos';
   const permisoOperacion = tipo === 'cobro' ? 'cuentas_por_cobrar.anular_cobros' : 'cuentas_por_pagar.registrar_pagos';
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(esCaja);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({ sesion_caja_id: '', fecha: fechaHoy(company.zona_horaria), tipo_cambio: operacion.moneda === company.codigo_moneda ? '1' : '', clave_idempotencia: claveOperacion(`reversion-${tipo}`), motivo: '' }));
-
-  useEffect(() => {
-    if (!esCaja) return undefined;
-    let active = true;
-    apiRequest(`/sesiones-caja?estado=abierta&caja_id=${operacion.caja_id}&por_pagina=100`, { token })
-      .then((result) => { if (active) setSessions(collectionFrom(result, 'sesiones_caja')); })
-      .catch((requestError) => { if (active) setError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [esCaja, operacion.caja_id, token]);
 
   async function submit(event) {
     event.preventDefault();
     if (!permissions?.includes(permisoOperacion) || !permissions?.includes(permisoOrigen)) { setError('No tienes permisos para revertir esta operación y su origen.'); return; }
     if (values.motivo.trim().length < 5) { setError('El motivo debe tener al menos cinco caracteres.'); return; }
-    if (esCaja && !sessions.some((item) => String(item.id) === values.sesion_caja_id)) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
+    if (esCaja && !values.sesion_caja_id) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1064,15 +1052,13 @@ function ReversionLiquidacionFormulario({ token, company, tipo, operacion, permi
 
   return <form className="apply-balance-form treasury-reversal-form" onSubmit={submit}><header><strong>Revertir {tipo} #{operacion.id}</strong><small>Se creará un movimiento compensatorio por {operacion.moneda} {operacion.importe_total}; la deuda quedará pendiente nuevamente.</small></header>
     {error && <Notice type="error" text={error} />}
-    {loading ? <Loading text="Consultando sesiones abiertas…" /> : <>
-      <div className="treasury-form-grid">
-        {esCaja && <Field label="Sesión abierta para el reembolso" required><select value={values.sesion_caja_id} onChange={(event) => setValues({ ...values, sesion_caja_id: event.target.value })} required><option value="">Selecciona una sesión de la caja #{operacion.caja_id}</option>{sessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>}
-        <Field label="Fecha de reversión" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
-        <Field label={`Tipo de cambio (${operacion.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
-        <Field label="Motivo" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field>
-      </div>
-      <div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar reversión</button><button className="primary-button danger-button" disabled={busy || (esCaja && !values.sesion_caja_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
-    </>}
+    <div className="treasury-form-grid">
+      {esCaja && <Field label="Sesión abierta para el reembolso" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta&caja_id=${encodeURIComponent(operacion.caja_id)}`} collectionKey="sesiones_caja" optionLabel={(item) => `Sesión #${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión abierta para el reembolso" emptyLabel="Selecciona una sesión" value={values.sesion_caja_id} contextKey={`${company?.id ?? ''}:${operacion.caja_id}`} required disabled={busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_id: id }))} /></Field>}
+      <Field label="Fecha de reversión" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
+      <Field label={`Tipo de cambio (${operacion.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
+      <Field label="Motivo" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field>
+    </div>
+    <div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar reversión</button><button className="primary-button danger-button" disabled={busy || (esCaja && !values.sesion_caja_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
   </form>;
 }
 
@@ -1111,8 +1097,6 @@ function ReembolsoFinancieroFormulario({ token, company, tipo, operacion, permis
   const permisoOrigen = esCaja
     ? (esCobro ? 'caja.anular_movimientos' : 'caja.registrar_ingresos')
     : 'bancos.registrar_movimientos';
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(esCaja);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({
@@ -1126,22 +1110,12 @@ function ReembolsoFinancieroFormulario({ token, company, tipo, operacion, permis
   const disponibleCentimos = dineroEnCentimos(operacion.saldo_reembolsable) ?? 0n;
   const importeCentimos = dineroEnCentimos(values.importe);
 
-  useEffect(() => {
-    if (!esCaja) return undefined;
-    let active = true;
-    apiRequest(`/sesiones-caja?estado=abierta&caja_id=${operacion.caja_id}&por_pagina=100`, { token })
-      .then((result) => { if (active) setSessions(collectionFrom(result, 'sesiones_caja')); })
-      .catch((requestError) => { if (active) setError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [esCaja, operacion.caja_id, token]);
-
   async function submit(event) {
     event.preventDefault();
     if (!permissions?.includes(permisoOperacion) || !permissions?.includes(permisoOrigen)) { setError('No tienes permiso para reembolsar esta operación y registrar el movimiento de tesorería.'); return; }
     if (importeCentimos === null || importeCentimos <= 0n || importeCentimos > disponibleCentimos) { setError('Ingresa un importe positivo que no supere el saldo reembolsable.'); return; }
     if (values.motivo.trim().length < 5) { setError('El motivo debe tener al menos cinco caracteres.'); return; }
-    if (esCaja && !sessions.some((item) => String(item.id) === values.sesion_caja_id)) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
+    if (esCaja && !values.sesion_caja_id) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1162,16 +1136,14 @@ function ReembolsoFinancieroFormulario({ token, company, tipo, operacion, permis
 
   return <form className="apply-balance-form treasury-reversal-form" onSubmit={submit}><header><strong>Reembolsar {esCobro ? 'cobro' : 'pago'} #{operacion.id}</strong><small>Disponible para reembolsar: {operacion.moneda} {operacion.saldo_reembolsable}. El sistema usa primero el saldo sin aplicar y luego revierte aplicaciones para reabrir las cuotas correspondientes. El reembolso genera un movimiento financiero y no equivale a una devolución de inventario.</small></header>
     {error && <Notice type="error" text={error} />}
-    {loading ? <Loading text="Consultando sesiones abiertas…" /> : <>
-      <div className="treasury-form-grid">
-        {esCaja && <Field label="Sesión abierta para el reembolso" required><select value={values.sesion_caja_id} onChange={(event) => setValues({ ...values, sesion_caja_id: event.target.value })} required><option value="">Selecciona una sesión de la caja #{operacion.caja_id}</option>{sessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>}
-        <Field label="Fecha del reembolso" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
-        <Field label={`Tipo de cambio (${operacion.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
-        <Field label={`Importe máximo ${operacion.moneda} ${operacion.saldo_reembolsable}`} required><input inputMode="decimal" value={values.importe} onChange={(event) => setValues({ ...values, importe: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
-        <Field label="Motivo" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field>
-      </div>
-      <div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar reembolso</button><button className="primary-button danger-button" disabled={busy || (esCaja && !values.sesion_caja_id) || importeCentimos === null || importeCentimos <= 0n || importeCentimos > disponibleCentimos}>{busy ? 'Registrando…' : 'Confirmar reembolso'}</button></div>
-    </>}
+    <div className="treasury-form-grid">
+      {esCaja && <Field label="Sesión abierta para el reembolso" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta&caja_id=${encodeURIComponent(operacion.caja_id)}`} collectionKey="sesiones_caja" optionLabel={(item) => `Sesión #${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión abierta para el reembolso" emptyLabel="Selecciona una sesión" value={values.sesion_caja_id} contextKey={`${company?.id ?? ''}:${operacion.caja_id}`} required disabled={busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_id: id }))} /></Field>}
+      <Field label="Fecha del reembolso" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
+      <Field label={`Tipo de cambio (${operacion.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
+      <Field label={`Importe máximo ${operacion.moneda} ${operacion.saldo_reembolsable}`} required><input inputMode="decimal" value={values.importe} onChange={(event) => setValues({ ...values, importe: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
+      <Field label="Motivo" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field>
+    </div>
+    <div className="form-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar reembolso</button><button className="primary-button danger-button" disabled={busy || (esCaja && !values.sesion_caja_id) || importeCentimos === null || importeCentimos <= 0n || importeCentimos > disponibleCentimos}>{busy ? 'Registrando…' : 'Confirmar reembolso'}</button></div>
   </form>;
 }
 
@@ -1509,37 +1481,15 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
 function ReversionManualFormulario({ token, company, permissions, record, onClose, onSaved }) {
   const esCaja = record.caja_id !== null;
   const permisoOrigen = esCaja ? (record.tipo === 'ingreso' ? 'caja.registrar_egresos' : 'caja.registrar_ingresos') : 'bancos.registrar_movimientos';
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(esCaja);
-  const [retrySessions, setRetrySessions] = useState(0);
-  const [sessionsError, setSessionsError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({ sesion_caja_id: '', fecha: fechaHoy(company.zona_horaria), tipo_cambio: record.moneda === company.codigo_moneda ? '1' : '', clave_idempotencia: claveOperacion('reversion-manual'), motivo: '' }));
 
-  useEffect(() => {
-    if (!esCaja) return undefined;
-    let active = true;
-    apiRequest(`/sesiones-caja?estado=abierta&caja_id=${record.caja_id}&por_pagina=100`, { token })
-      .then((result) => { if (active) setSessions(collectionFrom(result, 'sesiones_caja')); })
-      .catch((requestError) => { if (active) setSessionsError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [esCaja, record.caja_id, retrySessions, token]);
-
-  function reintentarConsultaSesiones() {
-    setLoading(true);
-    setSessions([]);
-    setSessionsError('');
-    setRetrySessions((current) => current + 1);
-  }
-
   async function submit(event) {
     event.preventDefault();
-    if (esCaja && (loading || sessionsError)) { setError('Vuelve a consultar las sesiones abiertas antes de revertir el movimiento.'); return; }
     if (!permissions?.includes(permisoOrigen)) { setError('No tienes permiso para revertir este movimiento.'); return; }
     if (values.motivo.trim().length < 5) { setError('El motivo debe tener al menos cinco caracteres.'); return; }
-    if (esCaja && !sessions.some((item) => String(item.id) === values.sesion_caja_id)) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
+    if (esCaja && !values.sesion_caja_id) { setError('Selecciona una sesión abierta de la misma caja.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1555,14 +1505,13 @@ function ReversionManualFormulario({ token, company, permissions, record, onClos
   }
 
   return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-manual-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-manual-title">Revertir movimiento manual #{record.id}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
-    {sessionsError && <Notice type="error" text={`No se pudieron consultar las sesiones abiertas. ${sessionsError}`} onRetry={!loading ? reintentarConsultaSesiones : undefined} />}
     {error && <Notice type="error" text={error} />}
-    {loading ? <Loading text="Consultando sesiones abiertas…" /> : <form className="treasury-form" onSubmit={submit}>
+    <form className="treasury-form" onSubmit={submit}>
       <div className="inline-info">Se generará un movimiento inverso por {record.moneda} {record.importe}. La operación puede ser rechazada si la caja o cuenta ya no tiene saldo suficiente.</div>
-      {esCaja && <Field label="Sesión abierta para la misma caja" required><select value={values.sesion_caja_id} onChange={(event) => setValues({ ...values, sesion_caja_id: event.target.value })} required><option value="">Selecciona una sesión</option>{sessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>}
+      {esCaja && <Field label="Sesión abierta para la misma caja" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta&caja_id=${encodeURIComponent(record.caja_id)}`} collectionKey="sesiones_caja" optionLabel={(item) => `Sesión #${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión abierta para la misma caja" emptyLabel="Selecciona una sesión" value={values.sesion_caja_id} contextKey={`${company?.id ?? ''}:${record.caja_id}`} required disabled={busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_id: id }))} /></Field>}
       <div className="treasury-form-grid"><Field label="Fecha" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field><Field label={`Tipo de cambio (${record.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field><Field label="Motivo de reversión" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field></div>
-      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button danger-button" disabled={busy || loading || Boolean(sessionsError) || (esCaja && !values.sesion_caja_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
-    </form>}
+      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button danger-button" disabled={busy || (esCaja && !values.sesion_caja_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
+    </form>
   </section></div>;
 }
 
@@ -1572,42 +1521,17 @@ function ReversionTransferenciaFormulario({ token, company, record, onClose, onS
   const monedaOrigenReversion = record.moneda_destino ?? record.moneda;
   const monedaDestinoReversion = record.moneda;
   const monedasDistintas = monedaOrigenReversion !== monedaDestinoReversion;
-  const [sessions, setSessions] = useState([]);
-  const [loading, setLoading] = useState(requiereOrigen || requiereDestino);
-  const [retrySessions, setRetrySessions] = useState(0);
-  const [sessionsError, setSessionsError] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({ sesion_caja_origen_id: '', sesion_caja_destino_id: '', fecha: fechaHoy(company.zona_horaria), tipo_cambio: monedaOrigenReversion === company.codigo_moneda ? '1' : '', tipo_cambio_destino: monedaDestinoReversion === company.codigo_moneda ? '1' : '', clave_idempotencia: claveOperacion('reversion-transferencia'), motivo: '' }));
 
-  useEffect(() => {
-    if (!requiereOrigen && !requiereDestino) return undefined;
-    let active = true;
-    apiRequest('/sesiones-caja?estado=abierta&por_pagina=100', { token })
-      .then((result) => { if (active) setSessions(collectionFrom(result, 'sesiones_caja')); })
-      .catch((requestError) => { if (active) setSessionsError(requestError.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [requiereDestino, requiereOrigen, retrySessions, token]);
-
-  const sessionsForOriginalDestination = sessions.filter((item) => String(item.caja_id) === String(record.caja_destino_id));
-  const sessionsForOriginalOrigin = sessions.filter((item) => String(item.caja_id) === String(record.caja_origen_id));
-
-  function reintentarConsultaSesiones() {
-    setLoading(true);
-    setSessions([]);
-    setSessionsError('');
-    setRetrySessions((current) => current + 1);
-  }
-
   async function submit(event) {
     event.preventDefault();
-    if ((requiereOrigen || requiereDestino) && (loading || sessionsError)) { setError('Vuelve a consultar las sesiones abiertas antes de revertir la transferencia.'); return; }
     if (values.motivo.trim().length < 5) { setError('El motivo debe tener al menos cinco caracteres.'); return; }
     if (!decimalPositivo(values.tipo_cambio)) { setError('Indica un tipo de cambio positivo para el origen de la reversión.'); return; }
     if (monedasDistintas && !decimalPositivo(values.tipo_cambio_destino)) { setError('Indica un tipo de cambio positivo para el destino de la reversión.'); return; }
-    if (requiereOrigen && !sessionsForOriginalDestination.some((item) => String(item.id) === values.sesion_caja_origen_id)) { setError('Selecciona una sesión abierta en la caja de destino original.'); return; }
-    if (requiereDestino && !sessionsForOriginalOrigin.some((item) => String(item.id) === values.sesion_caja_destino_id)) { setError('Selecciona una sesión abierta en la caja de origen original.'); return; }
+    if (requiereOrigen && !values.sesion_caja_origen_id) { setError('Selecciona una sesión abierta en la caja de destino original.'); return; }
+    if (requiereDestino && !values.sesion_caja_destino_id) { setError('Selecciona una sesión abierta en la caja de origen original.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1625,20 +1549,19 @@ function ReversionTransferenciaFormulario({ token, company, record, onClose, onS
   }
 
   return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="reverse-transfer-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REVERSIÓN COMPENSATORIA</span><h2 id="reverse-transfer-title">Revertir transferencia #{record.id}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
-    {sessionsError && <Notice type="error" text={`No se pudieron consultar las sesiones abiertas. ${sessionsError}`} onRetry={!loading ? reintentarConsultaSesiones : undefined} />}
     {error && <Notice type="error" text={error} />}
-    {loading ? <Loading text="Consultando sesiones abiertas…" /> : <form className="treasury-form" onSubmit={submit}>
+    <form className="treasury-form" onSubmit={submit}>
       <div className="inline-info">La reversión retira {record.moneda_destino ?? record.moneda} {record.importe_destino ?? record.importe} del destino y repone {record.moneda} {record.importe} al origen. Se registra con los tipos de cambio históricos de la fecha de reversión y exige saldo suficiente.</div>
       <div className="treasury-form-grid">
-        {requiereOrigen && <Field label="Sesión nueva en la caja de destino original" required><select value={values.sesion_caja_origen_id} onChange={(event) => setValues({ ...values, sesion_caja_origen_id: event.target.value })} required><option value="">Selecciona una sesión</option>{sessionsForOriginalDestination.map((item) => <option key={item.id} value={item.id}>Caja {item.caja?.codigo} · Sesión #{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>}
-        {requiereDestino && <Field label="Sesión nueva en la caja de origen original" required><select value={values.sesion_caja_destino_id} onChange={(event) => setValues({ ...values, sesion_caja_destino_id: event.target.value })} required><option value="">Selecciona una sesión</option>{sessionsForOriginalOrigin.map((item) => <option key={item.id} value={item.id}>Caja {item.caja?.codigo} · Sesión #{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>}
+        {requiereOrigen && <Field label="Sesión nueva en la caja de destino original" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta&caja_id=${encodeURIComponent(record.caja_destino_id)}`} collectionKey="sesiones_caja" optionLabel={(item) => `Sesión #${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión nueva en la caja de destino original" emptyLabel="Selecciona una sesión" value={values.sesion_caja_origen_id} contextKey={`${company?.id ?? ''}:${record.caja_destino_id}`} required disabled={busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_origen_id: id }))} /></Field>}
+        {requiereDestino && <Field label="Sesión nueva en la caja de origen original" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta&caja_id=${encodeURIComponent(record.caja_origen_id)}`} collectionKey="sesiones_caja" optionLabel={(item) => `Sesión #${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión nueva en la caja de origen original" emptyLabel="Selecciona una sesión" value={values.sesion_caja_destino_id} contextKey={`${company?.id ?? ''}:${record.caja_origen_id}`} required disabled={busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_destino_id: id }))} /></Field>}
         <Field label="Fecha" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
         <Field label={`Tipo de cambio (${monedaOrigenReversion} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
         {monedasDistintas && <Field label={`Tipo de cambio (${monedaDestinoReversion} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio_destino} onChange={(event) => setValues({ ...values, tipo_cambio_destino: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>}
         <Field label="Motivo de reversión" required><input minLength="5" maxLength="500" value={values.motivo} onChange={(event) => setValues({ ...values, motivo: event.target.value })} required /></Field>
       </div>
-      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button danger-button" disabled={busy || loading || Boolean(sessionsError) || (requiereOrigen && !values.sesion_caja_origen_id) || (requiereDestino && !values.sesion_caja_destino_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
-    </form>}
+      <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button danger-button" disabled={busy || (requiereOrigen && !values.sesion_caja_origen_id) || (requiereDestino && !values.sesion_caja_destino_id)}>{busy ? 'Revirtiendo…' : 'Confirmar reversión'}</button></div>
+    </form>
   </section></div>;
 }
 
