@@ -1200,3 +1200,9 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - El panel de reservas y el Kardex usan busqueda/paginacion remota para almacenes; el Kardex tambien pagina productos con control de existencias y conserva los filtros aplicados al consultar/imprimir/exportar.
 - Las disponibilidades de reserva muestran `almacen_nombre` devuelto por la API; no depender de una precarga completa de almacenes para describir existencias o historial.
 - No enviar `empresa_id`; la empresa se deriva exclusivamente del contexto autenticado de la API.
+
+## Selectores de cajas en sesiones
+- Los filtros y la apertura de sesiones de caja buscan cajas activas mediante `SelectorRemoto`, no con una precarga fija.
+- No autoseleccionar la primera caja: el operador elige la caja cuya moneda determina el tipo de cambio de apertura.
+- Mantener el nombre de la caja aplicada en filtros de impresion aunque se busque otra opcion antes de ejecutar el filtro.
+- Mantener el filtro de empresa en la API autenticada, sin enviar `empresa_id` desde el frontend.

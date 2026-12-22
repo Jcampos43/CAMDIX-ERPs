@@ -53,34 +53,20 @@ function idErrorCampo(campo) {
 export function SesionesCajaPage({ token, company, permissions }) {
   const [sessions, setSessions] = useState([]);
   const [pagination, setPagination] = useState(null);
-  const [boxes, setBoxes] = useState([]);
   const [filters, setFilters] = useState({ estado: '', caja_id: '', desde: '', hasta: '', por_pagina: '25' });
+  const [cajaFiltro, setCajaFiltro] = useState(null);
   const [appliedFilters, setAppliedFilters] = useState({});
   const [loading, setLoading] = useState(true);
-  const [optionsLoading, setOptionsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [optionsError, setOptionsError] = useState('');
   const [busy, setBusy] = useState(false);
   const [modal, setModal] = useState(null);
   const [detalleSesion, setDetalleSesion] = useState(null);
   const [exportandoDetalle, setExportandoDetalle] = useState(false);
   const [errorExportacionDetalle, setErrorExportacionDetalle] = useState('');
   const [values, setValues] = useState({ caja_id: '', importe_apertura: '', tipo_cambio: '1', importe_declarado_cierre: '', tipo_cambio_cierre: '1' });
+  const [cajaApertura, setCajaApertura] = useState(null);
   const requestId = useRef(0);
   const detalleRequestId = useRef(0);
-
-  const loadOptions = useCallback(async () => {
-    setOptionsLoading(true);
-    setOptionsError('');
-    try {
-      const result = await apiRequest('/cajas?activo=1&por_pagina=100', { token });
-      setBoxes(collectionFrom(result, 'cajas'));
-    } catch (requestError) {
-      setOptionsError(requestError.message);
-    } finally {
-      setOptionsLoading(false);
-    }
-  }, [token]);
 
   const loadSessions = useCallback(async (query = {}, page = 1) => {
     const currentRequestId = ++requestId.current;
@@ -108,21 +94,20 @@ export function SesionesCajaPage({ token, company, permissions }) {
   }, [token]);
 
   useEffect(() => {
-    // Carga asíncrona de los catálogos y sesiones; actualiza el estado al responder la API.
+    // Carga las sesiones iniciales; los catálogos se consultan desde cada selector remoto.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadOptions();
     loadSessions();
     return () => {
       requestId.current += 1;
       detalleRequestId.current += 1;
     };
-  }, [loadOptions, loadSessions]);
+  }, [loadSessions]);
 
   const canOpen = permissions?.includes('caja.abrir');
   const canClose = permissions?.includes('caja.cerrar');
   const filtrosImpresion = [
     appliedFilters.estado && `Estado: ${appliedFilters.estado}`,
-    appliedFilters.caja_id && `Caja: ${boxes.find((item) => String(item.id) === String(appliedFilters.caja_id))?.nombre ?? `#${appliedFilters.caja_id}`}`,
+    appliedFilters.caja_id && `Caja: ${appliedFilters.caja_nombre ?? `#${appliedFilters.caja_id}`}`,
     appliedFilters.desde && `Desde: ${appliedFilters.desde}`,
     appliedFilters.hasta && `Hasta: ${appliedFilters.hasta}`,
   ].filter(Boolean);
@@ -130,16 +115,17 @@ export function SesionesCajaPage({ token, company, permissions }) {
   function applyFilters(event) {
     event.preventDefault();
     const applied = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+    if (applied.caja_id) applied.caja_nombre = cajaFiltro?.nombre ?? `#${applied.caja_id}`;
     setAppliedFilters(applied);
     loadSessions(applied, 1);
   }
 
   function startOpening() {
-    const caja = boxes.find((item) => item.activo);
+    setCajaApertura(null);
     setValues({
-      caja_id: caja ? String(caja.id) : '',
+      caja_id: '',
       importe_apertura: '',
-      tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '',
+      tipo_cambio: '',
       importe_declarado_cierre: '',
       tipo_cambio_cierre: '1',
     });
@@ -226,7 +212,7 @@ export function SesionesCajaPage({ token, company, permissions }) {
         });
       }
       setModal(null);
-      await Promise.all([loadOptions(), loadSessions(appliedFilters, pagination?.current_page ?? 1)]);
+      await loadSessions(appliedFilters, pagination?.current_page ?? 1);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -234,15 +220,14 @@ export function SesionesCajaPage({ token, company, permissions }) {
     }
   }
 
-  const selectedCaja = boxes.find((item) => String(item.id) === values.caja_id);
+  const selectedCaja = cajaApertura;
 
   return <section className="content-page treasury-page">
-    <div className="page-heading"><div><span className="eyebrow">CAJA · ARQUEO E HISTORIAL</span><h1>Sesiones de caja</h1><p>Consulta aperturas y cierres. Cada caja puede tener una sesión abierta a la vez.</p></div><div className="treasury-heading-actions">{!loading && !error && sessions.length > 0 && <button className="secondary-button" onClick={() => window.print()}>Imprimir página actual</button>}{canOpen && <button className="primary-button" onClick={startOpening} disabled={optionsLoading || boxes.length === 0}>Abrir caja</button>}</div></div>
-    {optionsError && <Notice type="error" text={optionsError} onRetry={loadOptions} />}
+    <div className="page-heading"><div><span className="eyebrow">CAJA · ARQUEO E HISTORIAL</span><h1>Sesiones de caja</h1><p>Consulta aperturas y cierres. Cada caja puede tener una sesión abierta a la vez.</p></div><div className="treasury-heading-actions">{!loading && !error && sessions.length > 0 && <button className="secondary-button" onClick={() => window.print()}>Imprimir página actual</button>}{canOpen && <button className="primary-button" onClick={startOpening}>Abrir caja</button>}</div></div>
     {error && !modal && <Notice type="error" text={error} />}
     <form className="treasury-filters" onSubmit={applyFilters}>
       <Field label="Estado"><select value={filters.estado} onChange={(event) => setFilters({ ...filters, estado: event.target.value })}><option value="">Todas</option><option value="abierta">Abiertas</option><option value="cerrada">Cerradas</option></select></Field>
-      <Field label="Caja"><select value={filters.caja_id} onChange={(event) => setFilters({ ...filters, caja_id: event.target.value })}><option value="">Todas las cajas</option>{boxes.map((box) => <option key={box.id} value={box.id}>{box.codigo} · {box.nombre}</option>)}</select></Field>
+      <Field label="Caja"><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" label="Caja" value={filters.caja_id} initialLabel={cajaFiltro?.nombre ?? ''} contextKey={company?.id ?? ''} optional emptyLabel="Todas las cajas" onChange={(id, caja) => { setFilters((current) => ({ ...current, caja_id: id })); setCajaFiltro(caja ?? null); }} /></Field>
       <Field label="Desde"><input type="date" value={filters.desde} onChange={(event) => setFilters({ ...filters, desde: event.target.value })} /></Field>
       <Field label="Hasta"><input type="date" value={filters.hasta} min={filters.desde || undefined} onChange={(event) => setFilters({ ...filters, hasta: event.target.value })} /></Field>
       <Field label="Por página"><select value={filters.por_pagina} onChange={(event) => setFilters({ ...filters, por_pagina: event.target.value })}><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></Field>
@@ -301,9 +286,9 @@ export function SesionesCajaPage({ token, company, permissions }) {
       {error && <Notice type="error" text={error} />}
       <form className="treasury-form" onSubmit={submitSession}>
         {modal.tipo === 'abrir'
-          ? <><Field label="Caja activa" required><select value={values.caja_id} required onChange={(event) => { const caja = boxes.find((item) => String(item.id) === event.target.value); setValues({ ...values, caja_id: event.target.value, tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '' }); }}><option value="">Selecciona una caja</option>{boxes.filter((box) => box.activo).map((box) => <option key={box.id} value={box.id}>{box.codigo} · {box.nombre} ({box.moneda})</option>)}</select></Field><Field label="Importe de apertura" required><input inputMode="decimal" value={values.importe_apertura} onChange={(event) => setValues({ ...values, importe_apertura: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field><Field label={`Tipo de cambio ${selectedCaja ? `(${selectedCaja.moneda} a ${company.codigo_moneda})` : ''}`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field></>
+          ? <><Field label="Caja activa" required><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" optionLabel={(caja) => `${caja.codigo} · ${caja.nombre} (${caja.moneda})`} label="Caja activa" value={values.caja_id} initialLabel={selectedCaja ? `${selectedCaja.codigo} · ${selectedCaja.nombre} (${selectedCaja.moneda})` : ''} contextKey={company?.id ?? ''} required disabled={busy} onChange={(id, caja) => { setCajaApertura(caja ?? null); setValues((current) => ({ ...current, caja_id: id, tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '' })); }} /></Field><Field label="Importe de apertura" required><input inputMode="decimal" value={values.importe_apertura} onChange={(event) => setValues({ ...values, importe_apertura: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field><Field label={`Tipo de cambio ${selectedCaja ? `(${selectedCaja.moneda} a ${company.codigo_moneda})` : ''}`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field></>
           : <><div className="inline-info">{modal.session.caja?.nombre} · {modal.session.caja?.moneda} · Fondo de apertura {monto(modal.session.importe_apertura)}. Importe esperado según la última consulta: {importeEsperadoSesion(modal.session) ?? 'No disponible'} {modal.session.caja?.moneda}. Esta estimación puede cambiar; al confirmar, el servidor vuelve a calcularla con los movimientos vigentes.</div><Field label="Efectivo declarado en arqueo" required><input inputMode="decimal" value={values.importe_declarado_cierre} onChange={(event) => setValues({ ...values, importe_declarado_cierre: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field><Field label={`Tipo de cambio de cierre (${modal.session.caja?.moneda} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio_cierre} onChange={(event) => setValues({ ...values, tipo_cambio_cierre: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field></>}
-        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setModal(null)} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || optionsLoading}>{busy ? 'Guardando…' : modal.tipo === 'abrir' ? 'Registrar apertura' : 'Confirmar cierre'}</button></div>
+        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setModal(null)} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || (modal.tipo === 'abrir' && !values.caja_id)}>{busy ? 'Guardando…' : modal.tipo === 'abrir' ? 'Registrar apertura' : 'Confirmar cierre'}</button></div>
       </form>
     </section></div>}
   </section>;

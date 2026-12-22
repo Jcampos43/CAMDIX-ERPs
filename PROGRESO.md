@@ -3432,3 +3432,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion: E2E dirigida **4/4**; Playwright completo **220/232 aprobadas y 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit; Pint no aplica.
 - El backend devuelve `almacen_nombre` en disponibilidad de reservas y la UI usa ese campo; no hubo cambios backend, migraciones o escrituras MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio.
 - Siguiente: revisar catálogos locales aún limitados en funciones menos visibles del frontend; luego priorizar una integración MariaDB opt-in que pueda correrse con base aislada y configuración explícitamente autorizada.
+
+## Busqueda remota de cajas para sesiones - 2026-12-22
+
+- [x] Reemplazar la precarga de 100 cajas en historial/filtros y apertura de sesiones por `SelectorRemoto` con busqueda y pagina del servidor.
+- [x] Separar la seleccion de caja de la carga de sesiones; el usuario escoge la moneda antes de registrar apertura y el tipo de cambio se inicializa segun esa caja.
+- [x] Mantener filtro/impresion de sesiones y probar que consultas y apertura no incluyan `empresa_id`.
+- Verificacion: E2E dirigida **3/3**; frontend **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit.
+- No se modifico backend, permisos, API, migraciones o MariaDB. La integracion E2E con MariaDB permanece opt-in.
+- ERP **79%** / MVP navegable **98%**, sin cambio. Siguiente: revisar y corregir selectores de catalogos restantes que sigan sin paginacion remota, sin alterar escrituras o filtros funcionales.

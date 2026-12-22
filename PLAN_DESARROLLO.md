@@ -2418,3 +2418,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificacion: E2E dirigida **4/4**, suite Playwright **220/232 aprobadas, 12 integraciones MariaDB opt-in omitidas**, frontend **26/26**, ESLint y build. Sin cambios PHP; `git diff --check` pendiente del cierre del commit.
 - No cambia logica de negocio, permisos, APIs ni esquema. La E2E usa mocks y no representa contencion real de MariaDB.
 - ERP **79%** / MVP navegable **98%**. Proximo: continuar con catalogos remotos faltantes verificables, despues priorizar una E2E opt-in con un esquema de prueba aislado autorizado.
+
+## Cajas remotas para sesiones de tesoreria - 2026-12-22
+
+- [x] Buscar cajas activas en el filtro de sesiones y al abrir una caja; quitar la dependencia de los primeros 100 registros.
+- [x] Exigir seleccion explicita antes de abrir y derivar el tipo de cambio inicial desde la caja elegida.
+- [x] Verificar apertura, filtro, errores pendientes y uso movil; solicitudes sin contexto de empresa cliente.
+- Verificacion: Playwright dirigida **3/3**, frontend **26/26**, ESLint, Vite build y `git diff --check`. Sin cambios backend ni MariaDB.
+- Integracion MariaDB opt-in sin ejecutar en este bloque. ERP **79%** / MVP navegable **98%**.
+- Proxima tarea: seguir eliminando limites locales de catalogos empresariales y revisar si algun endpoint necesita una consulta remota por busqueda/paginacion.

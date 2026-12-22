@@ -2807,6 +2807,47 @@ test('consulta, pagina, imprime y exporta el kardex del almacen y producto activ
   await expect(page.getByText('REFERENCIA-1', { exact: true })).toHaveCount(0);
 });
 
+test('busca cajas con paginacion remota para filtrar y abrir sesiones sin enviar empresa', async ({ page }) => {
+  const api = await interceptarApi(page, ['caja.ver', 'caja.abrir']);
+  const aperturas = [];
+  await page.route('**/api/cajas/5/sesiones', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+    aperturas.push({ body: request.postDataJSON(), authorization: request.headers().authorization });
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ message: 'Apertura registrada.' }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Sesiones de caja');
+  const filtroCaja = page.getByRole('combobox', { name: 'Caja', exact: true });
+  await page.getByRole('searchbox', { name: 'Buscar caja' }).fill('Caja PEN');
+  await filtroCaja.selectOption('5');
+  await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/sesiones-caja'
+    && new URLSearchParams(query).get('caja_id') === '5')).toBe(true);
+
+  await page.getByRole('button', { name: 'Abrir caja', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Abrir sesión de caja' });
+  await page.getByRole('searchbox', { name: 'Buscar caja activa' }).fill('Caja PEN');
+  await dialog.getByLabel('Caja activa', { exact: true }).selectOption('5');
+  await dialog.getByLabel('Importe de apertura').fill('100.00');
+  await dialog.getByRole('button', { name: 'Registrar apertura', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  const consultasCajas = api.solicitudes.filter(({ path }) => path === '/api/cajas');
+  expect(consultasCajas.length).toBeGreaterThan(0);
+  expect(consultasCajas.every(({ query }) => {
+    const parametros = new URLSearchParams(query);
+    return parametros.get('activo') === '1'
+      && Number(parametros.get('por_pagina')) <= 25
+      && !parametros.has('empresa_id');
+  })).toBe(true);
+  expect(aperturas).toHaveLength(1);
+  expect(aperturas[0].body).toMatchObject({ importe_apertura: '100.00', tipo_cambio: '1' });
+  expect('empresa_id' in aperturas[0].body).toBe(false);
+  expect(aperturas[0].authorization).toBe('Bearer pat-ui-e2e');
+});
+
 test('configura niveles de stock desde la empresa activa y no envía un identificador de empresa', async ({ page }) => {
   const api = await interceptarApi(page, [
     'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'productos.ver',

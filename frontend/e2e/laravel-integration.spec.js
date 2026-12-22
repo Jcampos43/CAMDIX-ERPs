@@ -473,7 +473,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(page.locator('.app-shell > .sidebar')).not.toHaveAttribute('inert');
   await expect(botonAbrirCaja).toBeFocused();
   await botonAbrirCaja.click();
-  await dialogoAperturaCaja.getByLabel('Caja activa').selectOption(String(caja.caja.id));
+  await dialogoAperturaCaja.getByLabel('Caja activa', { exact: true }).selectOption(String(caja.caja.id));
   await dialogoAperturaCaja.getByLabel('Importe de apertura').fill('100.00');
   await dialogoAperturaCaja.getByLabel(/Tipo de cambio/).fill('1');
   await dialogoAperturaCaja.getByRole('button', { name: 'Registrar apertura' }).click();
