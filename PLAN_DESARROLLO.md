@@ -2427,3 +2427,8 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - Verificacion: Playwright dirigida **3/3**, frontend **26/26**, ESLint, Vite build y `git diff --check`. Sin cambios backend ni MariaDB.
 - Integracion MariaDB opt-in sin ejecutar en este bloque. ERP **79%** / MVP navegable **98%**.
 - Proxima tarea: seguir eliminando limites locales de catalogos empresariales y revisar si algun endpoint necesita una consulta remota por busqueda/paginacion.
+
+### Libro de movimientos de tesoreria: filtros remotos - 2026-12-22
+- [x] Los filtros de caja y cuenta bancaria usan busqueda/paginacion remota de catalogos activos (25 por pagina), conservan etiqueta al imprimir y excluyen `empresa_id` del cliente.
+- [x] Cobertura E2E dirigida: busqueda remota de ambos catalogos, consulta filtrada, respuesta atrasada y exportacion.
+- [ ] Continuar con las precargas fijas restantes en formularios operativos; comprobar por endpoint si cada relacion puede crecer antes de migrarla. Sin cambios de API, backend ni base de datos.

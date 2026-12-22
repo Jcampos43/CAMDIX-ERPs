@@ -1206,3 +1206,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - No autoseleccionar la primera caja: el operador elige la caja cuya moneda determina el tipo de cambio de apertura.
 - Mantener el nombre de la caja aplicada en filtros de impresion aunque se busque otra opcion antes de ejecutar el filtro.
 - Mantener el filtro de empresa en la API autenticada, sin enviar `empresa_id` desde el frontend.
+
+## Filtros del libro de tesoreria
+- Los filtros de cajas y cuentas bancarias del libro usan `SelectorRemoto` con busqueda y paginacion del API; no precargar una sola pagina de catalogo.
+- Conservar el identificador y nombre del filtro aplicado para consultar e imprimir; enviar al API solamente los parametros de filtro documentados.
+- El contexto empresarial viene de la autenticacion y del backend; nunca enviar `empresa_id` desde el frontend.

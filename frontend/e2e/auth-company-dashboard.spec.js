@@ -6360,6 +6360,39 @@ test('oculta la exportación del libro de tesorería sin permiso de reporte', as
   await expect(page.getByRole('button', { name: 'Exportar movimientos', exact: true })).toHaveCount(0);
 });
 
+test('busca cajas y cuentas bancarias del libro de tesorería con filtros remotos paginados', async ({ page }) => {
+  const api = await interceptarApi(page, ['caja.ver', 'bancos.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Movimientos de tesorería');
+
+  const buscarCaja = page.getByRole('searchbox', { name: 'Buscar caja', exact: true });
+  await buscarCaja.fill('CAJ-PEN');
+  await expect.poll(() => api.solicitudes.some(({ path, query, autorizacion }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cajas' && parametros.get('buscar') === 'CAJ-PEN'
+      && parametros.get('activo') === '1' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id') && autorizacion === 'Bearer pat-ui-e2e';
+  })).toBe(true);
+  await page.getByRole('combobox', { name: 'Caja', exact: true }).selectOption('5');
+
+  const buscarCuenta = page.getByRole('searchbox', { name: 'Buscar cuenta bancaria', exact: true });
+  await buscarCuenta.fill('Cuenta BCP');
+  await expect.poll(() => api.solicitudes.some(({ path, query, autorizacion }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cuentas-bancarias' && parametros.get('buscar') === 'Cuenta BCP'
+      && parametros.get('activo') === '1' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id') && autorizacion === 'Bearer pat-ui-e2e';
+  })).toBe(true);
+  await page.getByRole('combobox', { name: 'Cuenta bancaria', exact: true }).selectOption('9');
+  await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
+
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/movimientos-tesoreria' && parametros.get('caja_id') === '5'
+      && parametros.get('cuenta_bancaria_id') === '9' && !parametros.has('empresa_id');
+  })).toBe(true);
+});
+
 test('imprime solo la página visible del libro de tesorería y oculta controles', async ({ page }) => {
   await interceptarApi(page, ['caja.ver']);
   await page.addInitScript(() => {

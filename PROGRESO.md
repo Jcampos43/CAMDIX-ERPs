@@ -3441,3 +3441,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion: E2E dirigida **3/3**; frontend **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit.
 - No se modifico backend, permisos, API, migraciones o MariaDB. La integracion E2E con MariaDB permanece opt-in.
 - ERP **79%** / MVP navegable **98%**, sin cambio. Siguiente: revisar y corregir selectores de catalogos restantes que sigan sin paginacion remota, sin alterar escrituras o filtros funcionales.
+
+## Filtros remotos del libro de tesoreria - 2026-12-22
+
+- [x] Reemplazar la precarga fija de 100 cajas y cuentas bancarias en los filtros por `SelectorRemoto` con catalogos activos, busqueda y paginas de 25.
+- [x] Mantener el nombre seleccionado en los filtros de impresion y enviar al listado/exportacion solo los campos de filtro aceptados por la API; las consultas omiten `empresa_id`.
+- [x] E2E dirigida **3/3**: filtros remotos, orden de respuestas atrasadas y exportacion del libro.
+- Verificaciones generales: frontend **26/26**, ESLint y Vite build aprobados; `git diff --check` aprobado. Sin cambios backend, permisos, migraciones ni MariaDB.
+- ERP **79%** / MVP navegable **98%**; no cambia la estimacion ni acredita integracion real. Siguiente: revisar las cargas fijas de catalogos empresariales que quedan en formularios operativos de caja/banco y sustituirlas cuando puedan superar una pagina.

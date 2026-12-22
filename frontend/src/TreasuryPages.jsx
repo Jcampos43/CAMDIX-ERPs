@@ -1178,8 +1178,8 @@ function ReembolsoFinancieroFormulario({ token, company, tipo, operacion, permis
 export function MovimientosTesoreriaPage({ token, company, permissions }) {
   const [records, setRecords] = useState([]);
   const [pagination, setPagination] = useState(null);
-  const [boxes, setBoxes] = useState([]);
-  const [banks, setBanks] = useState([]);
+  const [cajaFiltro, setCajaFiltro] = useState(null);
+  const [cuentaFiltro, setCuentaFiltro] = useState(null);
   const canCash = permissions?.includes('caja.ver');
   const canBank = permissions?.includes('bancos.ver');
   const origenInicial = canCash && canBank ? '' : canCash ? 'caja' : canBank ? 'banco' : '';
@@ -1189,7 +1189,6 @@ export function MovimientosTesoreriaPage({ token, company, permissions }) {
   const [error, setError] = useState('');
   const [exportError, setExportError] = useState('');
   const [exporting, setExporting] = useState(false);
-  const [optionsError, setOptionsError] = useState('');
   const [modal, setModal] = useState(null);
   const requestId = useRef(0);
   const canCreateIncome = permissions?.includes('caja.registrar_ingresos') || permissions?.includes('bancos.registrar_movimientos');
@@ -1205,24 +1204,13 @@ export function MovimientosTesoreriaPage({ token, company, permissions }) {
     && hastaExportacion - desdeExportacion < 366 * 24 * 60 * 60 * 1000;
   const filtrosImpresion = [
     appliedFilters.origen_tipo && `Origen: ${appliedFilters.origen_tipo === 'caja' ? 'caja' : 'banco'}`,
-    appliedFilters.caja_id && `Caja: ${boxes.find((item) => String(item.id) === String(appliedFilters.caja_id))?.nombre ?? `#${appliedFilters.caja_id}`}`,
-    appliedFilters.cuenta_bancaria_id && `Cuenta: ${banks.find((item) => String(item.id) === String(appliedFilters.cuenta_bancaria_id))?.nombre ?? `#${appliedFilters.cuenta_bancaria_id}`}`,
+    appliedFilters.caja_id && `Caja: ${appliedFilters.caja_nombre ?? `#${appliedFilters.caja_id}`}`,
+    appliedFilters.cuenta_bancaria_id && `Cuenta: ${appliedFilters.cuenta_bancaria_nombre ?? `#${appliedFilters.cuenta_bancaria_id}`}`,
     appliedFilters.tipo && `Tipo: ${appliedFilters.tipo}`,
     appliedFilters.sentido && `Sentido: ${appliedFilters.sentido}`,
     appliedFilters.desde && `Desde: ${appliedFilters.desde}`,
     appliedFilters.hasta && `Hasta: ${appliedFilters.hasta}`,
   ].filter(Boolean);
-
-  const loadOptions = useCallback(async () => {
-    const errors = [];
-    const [cashResult, bankResult] = await Promise.all([
-      canCash ? apiRequest('/cajas?por_pagina=100', { token }).catch((requestError) => { errors.push(requestError.message); return null; }) : Promise.resolve(null),
-      canBank ? apiRequest('/cuentas-bancarias?por_pagina=100', { token }).catch((requestError) => { errors.push(requestError.message); return null; }) : Promise.resolve(null),
-    ]);
-    setBoxes(collectionFrom(cashResult, 'cajas'));
-    setBanks(collectionFrom(bankResult, 'cuentas_bancarias'));
-    setOptionsError(errors.join(' '));
-  }, [canBank, canCash, token]);
 
   const load = useCallback(async (query = {}, page = 1) => {
     const currentRequestId = ++requestId.current;
@@ -1250,15 +1238,16 @@ export function MovimientosTesoreriaPage({ token, company, permissions }) {
   }, [token]);
 
   useEffect(() => {
-    // Carga asíncrona de filtros y movimientos; actualiza el estado tras las respuestas.
+    // Carga asíncrona de movimientos; los filtros consultan sus catálogos bajo demanda.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadOptions();
     load();
-  }, [load, loadOptions]);
+  }, [load]);
 
   function applyFilters(event) {
     event.preventDefault();
-    const applied = Object.fromEntries(Object.entries(filters).filter(([, value]) => value !== ''));
+    const applied = Object.fromEntries(Object.entries(filters).filter(([field, value]) => value !== '' && !field.endsWith('_nombre')));
+    if (applied.caja_id && cajaFiltro) applied.caja_nombre = cajaFiltro.nombre;
+    if (applied.cuenta_bancaria_id && cuentaFiltro) applied.cuenta_bancaria_nombre = cuentaFiltro.nombre;
     setAppliedFilters(applied);
     load(applied, 1);
   }
@@ -1297,13 +1286,12 @@ export function MovimientosTesoreriaPage({ token, company, permissions }) {
 
   return <section className="content-page treasury-page">
     <div className="page-heading"><div><span className="eyebrow">TESORERÍA · LIBRO DE MOVIMIENTOS</span><h1>Movimientos de tesorería</h1><p>Ingresos, egresos, aperturas, cierres y reversiones de cajas y bancos.</p></div><div className="treasury-heading-actions">{canExport && <button className="secondary-button" onClick={exportarMovimientos} disabled={exporting || !periodoExportable}>{exporting ? 'Exportando…' : 'Exportar movimientos'}</button>}{!loading && !error && records.length > 0 && <button className="secondary-button" onClick={() => window.print()}>Imprimir página actual</button>}{canCreateIncome && <button className="secondary-button" onClick={() => setModal({ tipo: 'manual', operacion: 'ingreso' })}>Registrar ingreso</button>}{canCreateExpense && <button className="secondary-button" onClick={() => setModal({ tipo: 'manual', operacion: 'egreso' })}>Registrar egreso</button>}{canCreateTransfer && <button className="primary-button" onClick={() => setModal({ tipo: 'transferencia' })}>Transferir</button>}<button className="icon-button refresh-button" aria-label="Actualizar movimientos" onClick={() => load(appliedFilters, pagination?.current_page ?? 1)} disabled={loading}>↻</button></div></div>
-    {optionsError && <Notice type="error" text={`No se pudieron cargar algunos filtros. ${optionsError}`} />}
     {canExport && !periodoExportable && <p className="form-hint">Aplica un período completo de hasta 366 días para exportar el libro.</p>}
     {exportError && <Notice type="error" text={`No se pudo exportar el libro. ${exportError}`} />}
     <form className="treasury-filters treasury-movement-filters" onSubmit={applyFilters}>
-  <Field label="Origen"><select value={filters.origen_tipo} onChange={(event) => setFilters({ ...filters, origen_tipo: event.target.value, caja_id: '', cuenta_bancaria_id: '' })}><option value="" disabled={!(canCash && canBank)}>Caja y banco</option><option value="caja" disabled={!canCash}>Caja</option><option value="banco" disabled={!canBank}>Banco</option></select></Field>
-      {(filters.origen_tipo === '' || filters.origen_tipo === 'caja') && canCash && <Field label="Caja"><select value={filters.caja_id} onChange={(event) => setFilters({ ...filters, caja_id: event.target.value })}><option value="">Todas</option>{boxes.map((item) => <option key={item.id} value={item.id}>{item.codigo} · {item.nombre}</option>)}</select></Field>}
-      {(filters.origen_tipo === '' || filters.origen_tipo === 'banco') && canBank && <Field label="Cuenta bancaria"><select value={filters.cuenta_bancaria_id} onChange={(event) => setFilters({ ...filters, cuenta_bancaria_id: event.target.value })}><option value="">Todas</option>{banks.map((item) => <option key={item.id} value={item.id}>{item.nombre}</option>)}</select></Field>}
+  <Field label="Origen"><select value={filters.origen_tipo} onChange={(event) => { setFilters({ ...filters, origen_tipo: event.target.value, caja_id: '', cuenta_bancaria_id: '' }); setCajaFiltro(null); setCuentaFiltro(null); }}><option value="" disabled={!(canCash && canBank)}>Caja y banco</option><option value="caja" disabled={!canCash}>Caja</option><option value="banco" disabled={!canBank}>Banco</option></select></Field>
+      {(filters.origen_tipo === '' || filters.origen_tipo === 'caja') && canCash && <Field label="Caja"><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" optionLabel={(item) => `${item.codigo} · ${item.nombre}`} label="Caja" value={filters.caja_id} initialLabel={cajaFiltro ? `${cajaFiltro.codigo} · ${cajaFiltro.nombre}` : ''} contextKey={company?.id ?? ''} optional emptyLabel="Todas las cajas" onChange={(id, item) => { setFilters((current) => ({ ...current, caja_id: id })); setCajaFiltro(item ?? null); }} /></Field>}
+      {(filters.origen_tipo === '' || filters.origen_tipo === 'banco') && canBank && <Field label="Cuenta bancaria"><SelectorRemoto token={token} endpoint="/cuentas-bancarias?activo=1" collectionKey="cuentas_bancarias" optionLabel={(item) => `${item.nombre}${item.entidad_financiera ? ` · ${item.entidad_financiera}` : ''} (${item.moneda})`} label="Cuenta bancaria" value={filters.cuenta_bancaria_id} initialLabel={cuentaFiltro ? `${cuentaFiltro.nombre}${cuentaFiltro.entidad_financiera ? ` · ${cuentaFiltro.entidad_financiera}` : ''} (${cuentaFiltro.moneda})` : ''} contextKey={company?.id ?? ''} optional emptyLabel="Todas las cuentas" onChange={(id, item) => { setFilters((current) => ({ ...current, cuenta_bancaria_id: id })); setCuentaFiltro(item ?? null); }} /></Field>}
       <Field label="Tipo de movimiento"><input value={filters.tipo} onChange={(event) => setFilters({ ...filters, tipo: event.target.value })} maxLength="24" placeholder="cobro, pago…" /></Field>
       <Field label="Sentido"><select value={filters.sentido} onChange={(event) => setFilters({ ...filters, sentido: event.target.value })}><option value="">Todos</option><option value="ingreso">Ingreso</option><option value="egreso">Egreso</option></select></Field>
       <Field label="Desde"><input type="date" value={filters.desde} onChange={(event) => setFilters({ ...filters, desde: event.target.value })} /></Field>
