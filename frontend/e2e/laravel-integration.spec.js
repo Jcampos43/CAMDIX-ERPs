@@ -465,6 +465,8 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(dialogoAperturaCaja.getByRole('button', { name: 'Cerrar' })).toBeFocused();
   await expect(page.locator('.app-shell > .sidebar')).toHaveAttribute('inert', '');
   await page.keyboard.press('Shift+Tab');
+  await expect(dialogoAperturaCaja.getByRole('button', { name: 'Maximizar diálogo' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
   await expect(dialogoAperturaCaja.getByRole('button', { name: 'Registrar apertura' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialogoAperturaCaja).toHaveCount(0);
@@ -682,4 +684,6 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(saldosDespuesDelCierre.cajas.some((item) => Number(item.sesion_caja_id) === Number(sesion.sesion_caja.id))).toBe(false);
   expect(respuestasPermisosEfectivos.length).toBeGreaterThan(0);
   expect(respuestasPermisosEfectivos).toEqual(respuestasPermisosEfectivos.map(() => 200));
+  const cierreSesion = await request.post(`${apiBase}/auth/logout`, { headers: authorization });
+  expect(cierreSesion.status()).toBe(200);
 });

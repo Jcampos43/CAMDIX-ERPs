@@ -1,7 +1,7 @@
 # Plan maestro de finalización de CAMDIX ERP
 ## Estado vigente del plan — 2026-12-21
 
-- Rama activa: `feature/umbrales-inventario`; HEAD verificado antes de este bloque `07f50cd feat(fabricacion): exportar historial de mermas`. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
+- Rama activa: `feature/umbrales-inventario`; bloque funcional `65619d0 feat(fabricacion): exportar resultados preliminares` y bloque de E2E/documentación posterior verificado localmente. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
 - Inventario trazable, reservas, conteos y traslados permanecen cerrados según pruebas dirigidas, E2E y carreras InnoDB documentadas; reabrir solo ante cambios o fallo reproducible.
 - Fabricación operativa disponible: fórmulas/versiones, planificación, consumos y mermas trazables, resultados preliminares no contabilizados e historial de mermas. Los historiales de mermas y resultados preliminares por orden se pueden exportar a CSV bajo sus permisos. La producción valorizada, el cierre de órdenes y los asientos permanecen bloqueados por política contable pendiente.
 - Compras incluye órdenes/recepciones y seguimiento de embarques con exportación; no reconoce costos de importación. Capitalización aduanera requiere documentación y aprobación contable.
@@ -27,6 +27,15 @@ Actualizado: 2026-12-21. El encabezado «Estado vigente» registra el estado act
 - Verificación: PHPUnit completo **512/512, 6.329 aserciones**; Feature dirigida **1/1, 25 aserciones**; frontend **26/26**; E2E dirigida **1/1**; ESLint, Vite build, Pint y `git diff --check` aprobados. La E2E usa API simulada, no demuestra integración MariaDB real.
 - Sin migraciones ni cambios en MariaDB. No cambia el porcentaje estimado de ERP **79%** / MVP navegable **98%**.
 - Próxima tarea: seguir el plan con una brecha operativa/integración comprobable que no requiera reconocimiento contable definitivo ni emisión fiscal; revisar el esquema aislado exacto antes de cualquier E2E MariaDB o migración.
+
+## Integración E2E real de fabricación, compras, ventas y tesorería — 2026-12-21
+
+- [x] La E2E real de órdenes de fabricación pasó **1/1** contra Laravel y MariaDB 10.4.32 en el esquema sintético aislado existente `camdix_erp_concurrency_test_20261207_102010`; sus fixtures sintéticos se conservaron.
+- [x] La E2E real integral `laravel-integration.spec.js` pasó **1/1** contra el mismo esquema: onboarding, compras/recepciones/facturas, ventas/devoluciones, CxC/CxP, tesorería, caja y reportes. Al final ejecuta logout para revocar el PAT de prueba. El servidor temporal se detuvo.
+- [x] Playwright completo: **204 aprobadas, 12 omitidas por integración optativa, 0 fallidas**. Se corrigió el selector de exportación de mermas para distinguirlo del CSV de resultados preliminares y se actualizó la secuencia de foco del modal maximizable.
+- [x] Frontend unitario **26/26**, ESLint y build Vite aprobados. Las suites backend del bloque previo permanecen en **512/512, 6.329 aserciones**; no hubo cambios de backend en este bloque.
+- La exportación de resultados preliminares está cubierta por Feature y Playwright con API simulada; su tabla sigue pendiente de DDL MariaDB, por lo que no se afirma E2E real de ese endpoint. Las migraciones de resultados/importaciones y otras migraciones históricas pendientes no se ejecutaron. `migrate --pretend` solo revisó el SQL de la migración de resultados; no altera datos.
+- No cambian ERP **79%** / MVP navegable **98%**. Próximo trabajo: tomar una brecha independiente del plan, preferentemente operativa y verificable sin activar costos capitalizados, asientos o emisión fiscal; cualquier DDL requiere destino aislado autorizado, clasificación sin datos sensibles y respaldo restaurable.
 
 ## Estado de control
 

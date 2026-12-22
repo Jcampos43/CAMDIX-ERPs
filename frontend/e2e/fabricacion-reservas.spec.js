@@ -286,7 +286,7 @@ test('fabricacion: consulta y exporta el historial paginado de mermas sin expone
   expect(consultas[0].params).toMatchObject({ pagina: '1', por_pagina: '20' });
   expect(consultas[0].params).not.toHaveProperty('empresa_id');
   const descarga = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  await page.locator('#fabricacion-historial-mermas').getByRole('button', { name: 'Exportar CSV' }).click();
   expect((await descarga).suggestedFilename()).toMatch(/^mermas_produccion_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.csv$/);
   expect(consultas).toHaveLength(2);
   expect(consultas[1].params).toHaveProperty('desde');

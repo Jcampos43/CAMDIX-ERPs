@@ -3289,3 +3289,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - PHP 8.3.37: suite completa **512 pruebas / 6.329 aserciones**; Feature dirigida **1/1 (25 aserciones)**; frontend **26/26**; Playwright dirigida **1/1**; ESLint, Vite build, Pint y `git diff --check` aprobados.
 - No se ejecutaron migraciones ni se modificaron bases MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio de estimación.
 - Próximo bloque: continuar una integración React/API o reporte operativo pendiente del plan; las verificaciones MariaDB deben usar un esquema aislado existente y compatible, y los costos capitalizados/asientos permanecen bloqueados por revisión profesional.
+
+## Integración E2E real y cierre de pruebas — 2026-12-21
+
+- La E2E real de órdenes de fabricación pasó **1/1** con Laravel y MariaDB 10.4.32 sobre el esquema aislado sintético `camdix_erp_concurrency_test_20261207_102010`. Los registros de prueba se conservaron; no se ejecutaron migraciones.
+- La E2E real integral `laravel-integration.spec.js` pasó **1/1** en ese esquema, cubriendo onboarding, compras y recepciones, facturas de proveedor, ventas/devoluciones, cuentas por cobrar/pagar, cobranzas/pagos, apertura/cierre de caja y reportes. La prueba revoca su PAT con logout al terminar. Servidor temporal detenido.
+- Playwright completo: **204 aprobadas, 12 omitidas (integraciones optativas), 0 fallidas**. Se acotó el botón CSV al historial de mermas tras incorporar otra exportación en la misma pantalla y se ajustó la prueba de foco para el nuevo control de maximizar diálogo.
+- Verificación frontend: **26/26** pruebas unitarias, ESLint y Vite build aprobados. El bloque backend anterior se mantiene en **512/512 pruebas y 6.329 aserciones**; no cambió código backend en esta verificación.
+- La exportación CSV de resultados preliminares tiene Feature y E2E Playwright simulada; no pudo validarse contra MariaDB porque su migración sigue pendiente. `migrate:status`/`migrate --pretend` fueron de solo lectura; no se aplicó DDL a ningún esquema.
+- Sin cambio de estimación: ERP **79%** y MVP navegable **98%**. No representan aceptación manual ni preparación productiva. Persisten los bloqueos de validación contable, artefactos oficiales SUNAT, accesibilidad con lector de pantalla, seguridad/operación de producción y migraciones pendientes por destino.
+- Próxima tarea concreta: continuar con una brecha operativa del plan que pueda implementarse y probarse sin reconocer importes capitalizables ni habilitar emisión fiscal; antes de cualquier E2E que requiera tablas nuevas, resolver de forma segura el preflight del esquema MariaDB aislado.
