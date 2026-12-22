@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react';
-import { apiRequest, collectionFrom } from './api.js';
+import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import SelectorRemoto from './SelectorRemoto.jsx';
 
 export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   const [planes, setPlanes] = useState([]);
   const [limitesTexto, setLimitesTexto] = useState({});
   const [configuracion, setConfiguracion] = useState(null);
-  const [empresas, setEmpresas] = useState([]);
-  const [busquedaEmpresa, setBusquedaEmpresa] = useState('');
-  const [buscandoEmpresa, setBuscandoEmpresa] = useState(false);
-  const [suscripcionesState, setSuscripcionesState] = useState({ empresaId: '', items: [] });
+  const [suscripcionesState, setSuscripcionesState] = useState({ empresaId: '', items: [], pagina: 1, ultimaPagina: 1, total: 0, revision: 0 });
   const [empresaId, setEmpresaId] = useState('');
+  const [paginaSuscripciones, setPaginaSuscripciones] = useState(1);
+  const [revisionSuscripciones, setRevisionSuscripciones] = useState(0);
   const [planId, setPlanId] = useState('');
   const [periodicidad, setPeriodicidad] = useState('mensual');
   const [accion, setAccion] = useState('activar');
@@ -18,47 +18,17 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
 
-  async function cargarSuscripciones(id = empresaId) {
-    if (!id) return;
-    try {
-      const respuesta = await apiRequest(`/plataforma/suscripciones?empresa_id=${encodeURIComponent(id)}&por_pagina=100`, { token, session: 'plataforma' });
-      setSuscripcionesState({ empresaId: String(id), items: collectionFrom(respuesta, 'suscripciones') });
-    } catch (fallo) {
-      setError(fallo.message);
-    }
-  }
-
-  async function buscarEmpresas(evento) {
-    evento.preventDefault();
-    setBuscandoEmpresa(true);
-    setError('');
-    try {
-      const respuesta = await apiRequest(`/plataforma/empresas?buscar=${encodeURIComponent(busquedaEmpresa.trim())}&por_pagina=100`, { token, session: 'plataforma' });
-      const lista = collectionFrom(respuesta, 'empresas');
-      setEmpresas(lista);
-      setEmpresaId((actual) => lista.some((empresa) => String(empresa.id) === actual) ? actual : String(lista[0]?.id ?? ''));
-    } catch (fallo) {
-      setError(fallo.message);
-    } finally {
-      setBuscandoEmpresa(false);
-    }
-  }
-
   useEffect(() => {
     let vigente = true;
     Promise.all([
       apiRequest('/plataforma/planes', { token, session: 'plataforma' }),
       apiRequest('/plataforma/configuracion-saas', { token, session: 'plataforma' }),
-      apiRequest('/plataforma/empresas?por_pagina=100', { token, session: 'plataforma' }),
-    ]).then(([planesRespuesta, configuracionRespuesta, empresasRespuesta]) => {
+    ]).then(([planesRespuesta, configuracionRespuesta]) => {
       if (!vigente) return;
       const listaPlanes = Array.isArray(planesRespuesta.planes) ? planesRespuesta.planes : [];
       setPlanes(listaPlanes);
       setLimitesTexto(Object.fromEntries(listaPlanes.map((plan) => [plan.id, JSON.stringify(plan.limites ?? {}, null, 2)])));
       setConfiguracion(configuracionRespuesta.configuracion);
-      const listaEmpresas = collectionFrom(empresasRespuesta, 'empresas');
-      setEmpresas(listaEmpresas);
-      setEmpresaId((actual) => actual || String(listaEmpresas[0]?.id ?? ''));
       setPlanId((actual) => actual || String(listaPlanes[0]?.id ?? ''));
     }).catch((fallo) => { if (vigente) setError(fallo.message); }).finally(() => { if (vigente) setCargando(false); });
 
@@ -68,11 +38,26 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   useEffect(() => {
     if (!empresaId) return undefined;
     let vigente = true;
-    apiRequest(`/plataforma/suscripciones?empresa_id=${encodeURIComponent(empresaId)}&por_pagina=100`, { token, session: 'plataforma' })
-      .then((respuesta) => { if (vigente) setSuscripcionesState({ empresaId, items: collectionFrom(respuesta, 'suscripciones') }); })
-      .catch((fallo) => { if (vigente) setError(fallo.message); });
+    apiRequest(`/plataforma/suscripciones?empresa_id=${encodeURIComponent(empresaId)}&por_pagina=25&page=${paginaSuscripciones}`, { token, session: 'plataforma' })
+      .then((respuesta) => {
+        if (!vigente) return;
+        const paginacion = paginationFrom(respuesta, 'suscripciones');
+        setSuscripcionesState({
+          empresaId,
+          items: collectionFrom(respuesta, 'suscripciones'),
+          pagina: Number(paginacion?.current_page ?? paginaSuscripciones),
+          ultimaPagina: Math.max(1, Number(paginacion?.last_page ?? 1)),
+          total: Number(paginacion?.total ?? 0),
+          revision: revisionSuscripciones,
+        });
+      })
+      .catch((fallo) => {
+        if (!vigente) return;
+        setSuscripcionesState({ empresaId, items: [], pagina: paginaSuscripciones, ultimaPagina: 1, total: 0, revision: revisionSuscripciones });
+        setError(fallo.message);
+      });
     return () => { vigente = false; };
-  }, [token, empresaId]);
+  }, [token, empresaId, paginaSuscripciones, revisionSuscripciones]);
 
   async function guardarPlan(evento, plan) {
     evento.preventDefault();
@@ -142,7 +127,8 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
       });
       setMotivo('');
       onMessage(respuesta.message);
-      await cargarSuscripciones();
+      setPaginaSuscripciones(1);
+      setRevisionSuscripciones((actual) => actual + 1);
     } catch (fallo) {
       setError(fallo.message);
     } finally {
@@ -151,7 +137,11 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   }
 
   if (cargando) return <div className="plataforma-empty" role="status">Cargando planes y suscripciones…</div>;
-  const suscripciones = suscripcionesState.empresaId === String(empresaId) ? suscripcionesState.items : [];
+  const estadoSuscripcionesVigente = suscripcionesState.empresaId === String(empresaId)
+    && suscripcionesState.pagina === paginaSuscripciones
+    && suscripcionesState.revision === revisionSuscripciones;
+  const suscripciones = estadoSuscripcionesVigente ? suscripcionesState.items : [];
+  const cargandoSuscripciones = Boolean(empresaId) && !estadoSuscripcionesVigente;
 
   return <div className="saas-management">
     {error && <div className="plataforma-alert error" role="alert">{error}</div>}
@@ -184,14 +174,8 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
 
     <section className="plataforma-saas-section" aria-labelledby="saas-activar-titulo">
       <h2 id="saas-activar-titulo">Activar o renovar una empresa</h2>
-      <form className="saas-company-search" onSubmit={buscarEmpresas}>
-        <label>Buscar empresa por nombre o documento
-          <input value={busquedaEmpresa} onChange={(evento) => setBusquedaEmpresa(evento.target.value)} maxLength="100" />
-        </label>
-        <button className="plataforma-secondary" type="submit" disabled={buscandoEmpresa}>{buscandoEmpresa ? 'Buscando…' : 'Buscar empresa'}</button>
-      </form>
       <form className="saas-subscription-form" onSubmit={guardarSuscripcion}>
-        <label>Empresa<select required value={empresaId} onChange={(evento) => setEmpresaId(evento.target.value)}><option value="">Selecciona una empresa</option>{empresas.map((empresa) => <option key={empresa.id} value={empresa.id}>{empresa.nombre_comercial || empresa.razon_social} · #{empresa.id}</option>)}</select></label>
+        <label>Empresa<SelectorRemoto id="suscripcion-empresa" token={token} session="plataforma" endpoint="/plataforma/empresas" collectionKey="empresas" optionLabel={(empresa) => `${empresa.nombre_comercial || empresa.razon_social} · #${empresa.id}`} label="Empresa" value={empresaId} required disabled={procesando} contextKey="plataforma" onChange={(id) => { setError(''); setEmpresaId(id); setPaginaSuscripciones(1); }} /></label>
         <label>Plan<select required value={planId} onChange={(evento) => setPlanId(evento.target.value)}>{planes.filter((plan) => plan.activo).map((plan) => <option key={plan.id} value={plan.id}>{plan.nombre}</option>)}</select></label>
         <label>Operación<select value={accion} onChange={(evento) => setAccion(evento.target.value)}><option value="activar">Activar</option><option value="renovar">Renovar</option></select></label>
         <label>Periodicidad<select value={periodicidad} onChange={(evento) => setPeriodicidad(evento.target.value)}><option value="mensual">Mensual</option><option value="anual">Anual</option></select></label>
@@ -199,9 +183,15 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
         <button className="plataforma-primary" type="submit" disabled={procesando || !empresaId || !planId}>{procesando ? 'Guardando…' : accion === 'renovar' ? 'Registrar renovación' : 'Activar suscripción'}</button>
       </form>
       <div className="plataforma-table-wrap"><table className="plataforma-table"><caption className="sr-only">Historial de suscripciones de la empresa seleccionada</caption><thead><tr><th>Plan</th><th>Estado</th><th>Periodicidad</th><th>Importe</th><th>Inicio</th><th>Vencimiento</th></tr></thead><tbody>
-        {suscripciones.length === 0 && <tr><td colSpan="6" className="plataforma-empty">No hay suscripciones registradas. Las empresas existentes requieren activación manual.</td></tr>}
+        {cargandoSuscripciones && <tr><td colSpan="6" className="plataforma-empty" role="status">Cargando suscripciones…</td></tr>}
+        {!cargandoSuscripciones && suscripciones.length === 0 && <tr><td colSpan="6" className="plataforma-empty">No hay suscripciones registradas. Las empresas existentes requieren activación manual.</td></tr>}
         {suscripciones.map((item) => <tr key={item.id}><td>{item.plan_nombre}</td><td>{item.fecha_fin && new Date(item.fecha_fin) <= new Date() ? 'Vencida' : item.estado}</td><td>{item.periodicidad ?? 'Prueba'}</td><td>{item.moneda} {item.precio}</td><td>{String(item.fecha_inicio).slice(0, 10)}</td><td>{String(item.fecha_fin).slice(0, 10)}</td></tr>)}
       </tbody></table></div>
+      {estadoSuscripcionesVigente && suscripcionesState.total > 0 && <nav className="selector-remoto-paginacion" aria-label="Paginación del historial de suscripciones">
+        <span role="status">{suscripcionesState.total} registros · página {suscripcionesState.pagina} de {suscripcionesState.ultimaPagina}</span>
+        <button type="button" onClick={() => setPaginaSuscripciones((pagina) => Math.max(1, pagina - 1))} disabled={cargandoSuscripciones || suscripcionesState.pagina <= 1}>Anterior</button>
+        <button type="button" onClick={() => setPaginaSuscripciones((pagina) => Math.min(suscripcionesState.ultimaPagina, pagina + 1))} disabled={cargandoSuscripciones || suscripcionesState.pagina >= suscripcionesState.ultimaPagina}>Siguiente</button>
+      </nav>}
     </section>
   </div>;
 }

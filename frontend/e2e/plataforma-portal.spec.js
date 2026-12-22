@@ -15,13 +15,23 @@ test('gestiona planes, periodo de prueba y activación manual de suscripciones d
     const request = route.request();
     const url = new URL(request.url());
     const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    solicitudes.push({ method: request.method(), path: url.pathname, search: url.searchParams.get('buscar'), body: request.postDataJSON() });
+    solicitudes.push({ method: request.method(), path: url.pathname, search: url.searchParams.get('buscar'), page: url.searchParams.get('page'), porPagina: url.searchParams.get('por_pagina'), authorization: request.headers().authorization, body: request.postDataJSON() });
 
     if (url.pathname === '/api/plataforma/auth/me') return responder(200, { administrador: { id: 1, name: 'Operador de prueba', email: 'operador@camdix.test' } });
-    if (url.pathname === '/api/plataforma/empresas' && request.method() === 'GET') return responder(200, { empresas: { data: [{ id: 7, razon_social: 'Empresa Demo S.A.C.', nombre_comercial: 'Empresa Demo', activo: true, usuarios_activos_count: 1, sucursales_count: 1 }], current_page: 1, last_page: 1, total: 1 } });
+    if (url.pathname === '/api/plataforma/empresas' && request.method() === 'GET') {
+      const demo = url.searchParams.get('buscar') === 'Comercial'
+        ? { id: 8, razon_social: 'Comercial Demo S.A.C.', nombre_comercial: 'Comercial Demo', activo: true, usuarios_activos_count: 1, sucursales_count: 1 }
+        : { id: 7, razon_social: 'Empresa Demo S.A.C.', nombre_comercial: 'Empresa Demo', activo: true, usuarios_activos_count: 1, sucursales_count: 1 };
+      return responder(200, { empresas: { data: [demo], current_page: Number(url.searchParams.get('page') ?? 1), last_page: 2, total: 26 } });
+    }
     if (url.pathname === '/api/plataforma/planes' && request.method() === 'GET') return responder(200, { planes });
     if (url.pathname === '/api/plataforma/configuracion-saas' && request.method() === 'GET') return responder(200, { configuracion: { dias_prueba: diasPrueba } });
-    if (url.pathname === '/api/plataforma/suscripciones' && request.method() === 'GET') return responder(200, { suscripciones: { data: suscripciones, current_page: 1, last_page: 1, total: suscripciones.length } });
+    if (url.pathname === '/api/plataforma/suscripciones' && request.method() === 'GET') {
+      const pagina = Number(url.searchParams.get('page') ?? 1);
+      if (url.searchParams.get('empresa_id') === '8') return responder(200, { suscripciones: { data: [], current_page: 1, last_page: 1, total: 0 } });
+      const datos = pagina === 1 ? suscripciones : [{ id: 8, empresa_id: 7, plan_id: 1, plan_nombre: 'Básico', estado: 'vencida', periodicidad: 'anual', precio: '190.00', moneda: 'PEN', fecha_inicio: '2025-12-16T00:00:00Z', fecha_fin: '2026-12-16T00:00:00Z' }];
+      return responder(200, { suscripciones: { data: datos, current_page: pagina, last_page: 2, total: 26 } });
+    }
     if (url.pathname === '/api/plataforma/configuracion-saas' && request.method() === 'PATCH') {
       diasPrueba = request.postDataJSON().dias_prueba;
       return responder(200, { message: 'Configuración de prueba guardada.', configuracion: { dias_prueba: diasPrueba } });
@@ -57,22 +67,33 @@ test('gestiona planes, periodo de prueba y activación manual de suscripciones d
   await expect(plan.getByLabel('Mensual')).toHaveValue('59.90');
 
   const formulario = page.locator('.saas-subscription-form');
-  await formulario.locator('select').nth(0).selectOption('7');
+  const empresa = formulario.locator('#suscripcion-empresa');
+  await expect(empresa.locator('option[value="7"]')).toBeAttached();
+  await empresa.selectOption('7');
   await formulario.locator('select').nth(1).selectOption('2');
   await formulario.locator('select').nth(3).selectOption('mensual');
   await formulario.getByLabel('Motivo obligatorio').fill('Activación manual de prueba E2E.');
   await formulario.getByRole('button', { name: 'Activar suscripción' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'Profesional' }).filter({ hasText: 'activa' })).toBeVisible();
+  const paginacion = page.getByRole('navigation', { name: 'Paginación del historial de suscripciones' });
+  await expect(paginacion.getByRole('status')).toHaveText('26 registros · página 1 de 2');
+  await paginacion.getByRole('button', { name: 'Siguiente' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'Básico' }).filter({ hasText: 'vencida' })).toBeVisible();
+  await expect(paginacion.getByRole('status')).toHaveText('26 registros · página 2 de 2');
 
-  const busqueda = page.getByLabel('Buscar empresa por nombre o documento');
-  await busqueda.fill('Empresa Demo');
-  await page.getByRole('button', { name: 'Buscar empresa' }).click();
-  await expect(formulario.locator('select').nth(0)).toHaveValue('7');
+  const busqueda = formulario.getByRole('searchbox', { name: 'Buscar empresa' });
+  await busqueda.fill('Comercial');
+  await expect(empresa.locator('option[value="8"]')).toBeAttached();
+  await empresa.selectOption('8');
+  await expect(empresa).toHaveValue('8');
+  await expect(paginacion).toHaveCount(0);
+  expect(solicitudes.filter(({ path, method }) => path === '/api/plataforma/suscripciones' && method === 'GET').every(({ porPagina }) => porPagina === '25')).toBe(true);
+  expect(solicitudes.find(({ path, method, search }) => path === '/api/plataforma/empresas' && method === 'GET' && search === 'Comercial')).toMatchObject({ authorization: 'Bearer pat-plataforma-suscripciones', porPagina: '25' });
 
   expect(diasPrueba).toBe(20);
   expect(solicitudes.find(({ path, method }) => path === '/api/plataforma/configuracion-saas' && method === 'PATCH').body).toMatchObject({ dias_prueba: 20 });
   expect(solicitudes.find(({ path, method }) => path === '/api/plataforma/empresas/7/suscripciones/activar' && method === 'POST').body).toMatchObject({ plan_id: 2, periodicidad: 'mensual', motivo: 'Activación manual de prueba E2E.' });
-  expect(solicitudes.find(({ path, method, search }) => path === '/api/plataforma/empresas' && method === 'GET' && search === 'Empresa Demo')).toBeTruthy();
+  expect(solicitudes.find(({ path, method, page: requestedPage }) => path === '/api/plataforma/suscripciones' && method === 'GET' && requestedPage === '2')).toBeTruthy();
 });
 
 test('un PAT de plataforma revocado cierra solo el portal y conserva la sesion empresarial', async ({ page }) => {

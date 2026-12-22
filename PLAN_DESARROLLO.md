@@ -2431,7 +2431,7 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 ### Libro de movimientos de tesoreria: filtros remotos - 2026-12-22
 - [x] Los filtros de caja y cuenta bancaria usan busqueda/paginacion remota de catalogos activos (25 por pagina), conservan etiqueta al imprimir y excluyen `empresa_id` del cliente.
 - [x] Cobertura E2E dirigida: busqueda remota de ambos catalogos, consulta filtrada, respuesta atrasada y exportacion.
-- [ ] Continuar con las precargas fijas restantes en formularios operativos; comprobar por endpoint si cada relacion puede crecer antes de migrarla. Sin cambios de API, backend ni base de datos.
+- [x] Continuar con las precargas fijas restantes en formularios operativos; los catalogos de tesoreria se migraron a busqueda/paginacion remota y el suite completo quedo verde.
 
 ### Seleccion remota de origen en tesoreria - 2026-12-22
 - [x] Los formularios de ingresos/egresos manuales y transferencias buscan cajas/cuentas activas mediante el selector remoto y no dependen de una primera pagina fija de 100.
@@ -2442,3 +2442,10 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Consultar sesiones en reversiones/reembolsos con filtro por la caja relacionada y pagina remota; para transferencias, cargar origen y destino por separado.
 - [x] Mantener la opcion de reintento acotada al selector fallido y exigir una sesion seleccionada antes de habilitar la confirmacion.
 - [x] Suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.
+
+### Portal SaaS: busqueda y paginacion de suscripciones - 2026-12-22
+- [x] Sustituir la precarga de empresas de hasta 100 filas por `SelectorRemoto` y el endpoint paginado `/plataforma/empresas`; el selector envia el PAT con `session="plataforma"`.
+- [x] Paginar el historial de suscripciones a 25 y descartar/ocultar el estado de otra empresa o pagina mientras responde la consulta actual.
+- [x] E2E dirigida 9/9, Playwright completo 223 aprobadas / 12 integraciones MariaDB opt-in omitidas, frontend 26/26, ESLint y build aprobados; E2E dirigida repetida 9/9 tras el ajuste final de estado obsoleto.
+- No se modificaron backend, API, migraciones ni base de datos. La aceptacion E2E con MariaDB sigue opt-in y no se ejecuto con una base no verificada.
+- Siguiente pendiente verificable: sustituir la carga fija de hasta 100 formulas en el formulario de orden de fabricacion por busqueda/paginacion remota (`GET /api/fabricacion/formulas` ya admite `buscar`, `activo` y paginacion), manteniendo aislamiento y seleccion de version publicada.

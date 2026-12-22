@@ -51,6 +51,7 @@ export default function SelectorRemoto({
   filtrarProductosComerciales = false,
   porPagina = 25,
   contextKey = '',
+  session = 'empresa',
   optionDisabled = () => false,
 }) {
   const [buscar, setBuscar] = useState('');
@@ -75,7 +76,7 @@ export default function SelectorRemoto({
         const termino = buscar.trim();
         const resultado = await apiRequest(
           construirRuta(endpoint, termino, pagina, porPagina),
-          { token },
+          { token, session },
         );
         if (!vigente || solicitudActual.current !== solicitud) return;
 
@@ -99,7 +100,7 @@ export default function SelectorRemoto({
       vigente = false;
       window.clearTimeout(timeout);
     };
-  }, [buscar, collectionKey, contextKey, criterio, endpoint, pagina, porPagina, reintento, token]);
+  }, [buscar, collectionKey, contextKey, criterio, endpoint, pagina, porPagina, reintento, session, token]);
 
   const datosVigentes = criterioCargado === criterio;
   const visibles = !datosVigentes ? [] : filtrarProductosComerciales

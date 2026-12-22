@@ -3465,3 +3465,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] Prueba dirigida valida reintento por selector, consulta separada por cada caja y reembolso parcial; Playwright dirigida **4/4**.
 - Las consultas existentes no incluyen `empresa_id`; la API autentica y vuelve a validar la caja y la sesion al escribir. Sin cambios de backend, permisos, contratos, migraciones o MariaDB.
 - Suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados. ERP **79%** / MVP navegable **98%**.
+
+## Portal SaaS: busqueda y paginacion de suscripciones - 2026-12-22
+
+- [x] Cambiar el selector de empresa del portal de plataforma a `SelectorRemoto`, con busqueda y paginas de 25; el componente recibe explicitamente `session="plataforma"` y conserva separado el PAT empresarial.
+- [x] Paginar el historial de suscripciones desde `/api/plataforma/suscripciones` a 25 por pagina; al cambiar empresa o pagina no se muestra el historial ni los metadatos anteriores.
+- [x] E2E del portal **9/9**, frontend **26/26**, ESLint y Vite build aprobados. Playwright completo **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; tras ocultar metadatos obsoletos se repitio E2E dirigida **9/9**.
+- No hubo cambios de backend, API, migraciones ni MariaDB. ERP permanece **79%** y MVP navegable **98%**; el porcentaje no aumenta por una mejora puntual de paginacion.
+- Siguiente bloque: migrar el selector de formulas de las ordenes de fabricacion (hoy consulta hasta 100) a busqueda/paginacion remota; conservar la seleccion de version publicada y los permisos existentes.
