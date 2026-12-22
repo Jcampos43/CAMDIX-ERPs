@@ -1323,28 +1323,6 @@ export function MovimientosTesoreriaPage({ token, company, permissions }) {
   </section>;
 }
 
-async function cargarCatalogosOrigen(token, permissions) {
-  const peticiones = {};
-  if (permissions?.includes('caja.ver')) {
-    peticiones.cajas = '/cajas?activo=1&por_pagina=100';
-    peticiones.sesiones = '/sesiones-caja?estado=abierta&por_pagina=100';
-  }
-  if (permissions?.includes('bancos.ver')) peticiones.bancos = '/cuentas-bancarias?activo=1&por_pagina=100';
-  const respuestas = {};
-  const errores = [];
-  await Promise.all(Object.entries(peticiones).map(async ([clave, ruta]) => {
-    try { respuestas[clave] = await apiRequest(ruta, { token }); }
-    catch (error) { errores.push(`${clave}: ${error.message}`); }
-  }));
-
-  return {
-    cajas: collectionFrom(respuestas.cajas, 'cajas'),
-    sesiones: collectionFrom(respuestas.sesiones, 'sesiones_caja'),
-    bancos: collectionFrom(respuestas.bancos, 'cuentas_bancarias'),
-    error: errores.join(' '),
-  };
-}
-
 function puedeRevertirMovimientoManual(movimiento, permissions) {
   if (!movimiento || !Array.isArray(permissions)) return false;
   if (movimiento.caja_id === null) return permissions.includes('bancos.registrar_movimientos');
@@ -1366,8 +1344,8 @@ function puedeRevertirTransferenciaTesoreria(transferencia, permissions) {
 function MovimientoManualFormulario({ token, company, permissions, tipo, onClose, onSaved }) {
   const puedeCaja = permissions?.includes(tipo === 'ingreso' ? 'caja.registrar_ingresos' : 'caja.registrar_egresos');
   const puedeBanco = permissions?.includes('bancos.registrar_movimientos');
-  const [options, setOptions] = useState({ cajas: [], sesiones: [], bancos: [], error: '' });
-  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [cajaSeleccionada, setCajaSeleccionada] = useState(null);
+  const [cuentaSeleccionada, setCuentaSeleccionada] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({
@@ -1375,23 +1353,14 @@ function MovimientoManualFormulario({ token, company, permissions, tipo, onClose
     fecha: fechaHoy(company.zona_horaria), tipo_cambio: '1', importe: '', descripcion: '', clave_idempotencia: claveOperacion(`manual-${tipo}`),
   }));
 
-  useEffect(() => {
-    let active = true;
-    cargarCatalogosOrigen(token, permissions).then((result) => {
-      if (active) setOptions(result);
-    }).finally(() => {
-      if (active) setOptionsLoading(false);
-    });
-    return () => { active = false; };
-  }, [permissions, token]);
-
   const source = values.origen_tipo === 'caja'
-    ? options.cajas.find((item) => String(item.id) === values.caja_id)
-    : options.bancos.find((item) => String(item.id) === values.cuenta_bancaria_id);
-  const sessions = options.sesiones.filter((item) => String(item.caja_id) === values.caja_id);
+    ? cajaSeleccionada
+    : cuentaSeleccionada;
 
   function chooseOriginType(value) {
     setValues((current) => ({ ...current, origen_tipo: value, caja_id: '', sesion_caja_id: '', cuenta_bancaria_id: '', tipo_cambio: '1' }));
+    setCajaSeleccionada(null);
+    setCuentaSeleccionada(null);
   }
 
   async function submit(event) {
@@ -1399,7 +1368,7 @@ function MovimientoManualFormulario({ token, company, permissions, tipo, onClose
     const importe = dineroEnCentimos(values.importe);
     if (importe === null || importe <= 0n) { setError('El importe debe ser mayor que cero y tener hasta dos decimales.'); return; }
     if (values.descripcion.trim().length < 3) { setError('La descripción debe tener al menos tres caracteres.'); return; }
-    if (values.origen_tipo === 'caja' && !sessions.some((item) => String(item.id) === values.sesion_caja_id)) { setError('Selecciona una sesión de caja abierta para esa caja.'); return; }
+    if (values.origen_tipo === 'caja' && !values.sesion_caja_id) { setError('Selecciona una sesión de caja abierta para esa caja.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1421,15 +1390,14 @@ function MovimientoManualFormulario({ token, company, permissions, tipo, onClose
   }
 
   return <div className="modal-backdrop"><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="manual-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · ASIENTO MANUAL</span><h2 id="manual-form-title">Registrar {tipo}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
-    {options.error && <Notice type="error" text={`No se pudieron cargar los orígenes. ${options.error}`} />}
     {error && <Notice type="error" text={error} />}
-    {optionsLoading ? <Loading text="Cargando cajas, sesiones y cuentas bancarias…" /> : <form className="treasury-form" onSubmit={submit}>
+    <form className="treasury-form" onSubmit={submit}>
       <div className="treasury-form-grid">
         <Field label="Origen" required><select value={values.origen_tipo} onChange={(event) => chooseOriginType(event.target.value)}><option value="caja" disabled={!puedeCaja}>Caja</option><option value="banco" disabled={!puedeBanco}>Banco</option></select></Field>
         {values.origen_tipo === 'caja' ? <>
-          <Field label="Caja activa" required><select value={values.caja_id} onChange={(event) => { const caja = options.cajas.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, caja_id: event.target.value, sesion_caja_id: '', tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '' })); }} required><option value="">Selecciona una caja</option>{options.cajas.map((item) => <option key={item.id} value={item.id}>{item.codigo} · {item.nombre} ({item.moneda})</option>)}</select></Field>
-          <Field label="Sesión abierta" required><select value={values.sesion_caja_id} onChange={(event) => setValues({ ...values, sesion_caja_id: event.target.value })} required disabled={!values.caja_id}><option value="">Selecciona una sesión</option>{sessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>
-        </> : <Field label="Cuenta bancaria activa" required><select value={values.cuenta_bancaria_id} onChange={(event) => { const bank = options.bancos.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, cuenta_bancaria_id: event.target.value, tipo_cambio: bank?.moneda === company.codigo_moneda ? '1' : '' })); }} required><option value="">Selecciona una cuenta</option>{options.bancos.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.entidad_financiera} ({item.moneda})</option>)}</select></Field>}
+          <Field label="Caja activa" required><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" optionLabel={(item) => `${item.codigo} · ${item.nombre} (${item.moneda})`} label="Caja activa" value={values.caja_id} contextKey={company?.id ?? ''} required disabled={busy} onChange={(id, caja) => { setCajaSeleccionada(caja ?? null); setValues((current) => ({ ...current, caja_id: id, sesion_caja_id: '', tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '' })); }} /></Field>
+          <Field label="Sesión abierta" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta${values.caja_id ? `&caja_id=${encodeURIComponent(values.caja_id)}` : ''}`} collectionKey="sesiones_caja" optionLabel={(item) => `#${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión abierta" emptyLabel="Selecciona una sesión" value={values.sesion_caja_id} contextKey={`${company?.id ?? ''}:${values.caja_id}`} required disabled={!values.caja_id || busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_id: id }))} /></Field>
+        </> : <Field label="Cuenta bancaria activa" required><SelectorRemoto token={token} endpoint="/cuentas-bancarias?activo=1" collectionKey="cuentas_bancarias" optionLabel={(item) => `${item.nombre} · ${item.moneda}`} label="Cuenta bancaria activa" value={values.cuenta_bancaria_id} contextKey={company?.id ?? ''} required disabled={busy} onChange={(id, cuenta) => { setCuentaSeleccionada(cuenta ?? null); setValues((current) => ({ ...current, cuenta_bancaria_id: id, tipo_cambio: cuenta?.moneda === company.codigo_moneda ? '1' : '' })); }} /></Field>}
         <Field label="Fecha" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
         <Field label={`Tipo de cambio${source ? ` (${source.moneda} a ${company.codigo_moneda})` : ''}`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
         <Field label="Importe" required><input inputMode="decimal" value={values.importe} onChange={(event) => setValues({ ...values, importe: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
@@ -1437,7 +1405,7 @@ function MovimientoManualFormulario({ token, company, permissions, tipo, onClose
       </div>
       <div className="inline-info">El {tipo} genera un movimiento inmutable. Para corregirlo se registra una reversión compensatoria.</div>
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || !source || (values.origen_tipo === 'caja' && !values.sesion_caja_id)}>{busy ? 'Registrando…' : `Registrar ${tipo}`}</button></div>
-    </form>}
+    </form>
   </section></div>;
 }
 
@@ -1446,8 +1414,10 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
   const puedeEntrada = (tipo) => permissions?.includes(tipo === 'caja' ? 'caja.registrar_ingresos' : 'bancos.registrar_movimientos');
   const origenInicial = puedeSalida('caja') ? 'caja' : 'banco';
   const destinoInicial = puedeEntrada('banco') ? 'banco' : 'caja';
-  const [options, setOptions] = useState({ cajas: [], sesiones: [], bancos: [], error: '' });
-  const [optionsLoading, setOptionsLoading] = useState(true);
+  const [cajaOrigen, setCajaOrigen] = useState(null);
+  const [cuentaOrigen, setCuentaOrigen] = useState(null);
+  const [cajaDestino, setCajaDestino] = useState(null);
+  const [cuentaDestino, setCuentaDestino] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [values, setValues] = useState(() => ({
@@ -1456,31 +1426,26 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
     fecha: fechaHoy(company.zona_horaria), tipo_cambio: '1', importe: '', tipo_cambio_destino: '1', importe_destino: '', descripcion: '', clave_idempotencia: claveOperacion('transferencia'),
   }));
 
-  useEffect(() => {
-    let active = true;
-    cargarCatalogosOrigen(token, permissions).then((result) => { if (active) setOptions(result); })
-      .finally(() => { if (active) setOptionsLoading(false); });
-    return () => { active = false; };
-  }, [permissions, token]);
-
   const source = values.origen_tipo === 'caja'
-    ? options.cajas.find((item) => String(item.id) === values.caja_origen_id)
-    : options.bancos.find((item) => String(item.id) === values.cuenta_bancaria_origen_id);
-  const sourceSessions = options.sesiones.filter((item) => String(item.caja_id) === values.caja_origen_id);
-  const destinationBoxes = options.cajas;
-  const destinationBanks = options.bancos;
+    ? cajaOrigen
+    : cuentaOrigen;
   const destination = values.destino_tipo === 'caja'
-    ? destinationBoxes.find((item) => String(item.id) === values.caja_destino_id)
-    : destinationBanks.find((item) => String(item.id) === values.cuenta_bancaria_destino_id);
+    ? cajaDestino
+    : cuentaDestino;
   const monedasDistintas = Boolean(source && destination && source.moneda !== destination.moneda);
-  const destinationSessions = options.sesiones.filter((item) => String(item.caja_id) === values.caja_destino_id);
 
   function updateOriginType(tipo) {
     setValues((current) => ({ ...current, origen_tipo: tipo, caja_origen_id: '', sesion_caja_origen_id: '', cuenta_bancaria_origen_id: '', caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio: '1', tipo_cambio_destino: '1', importe_destino: '' }));
+    setCajaOrigen(null);
+    setCuentaOrigen(null);
+    setCajaDestino(null);
+    setCuentaDestino(null);
   }
 
   function updateDestinationType(tipo) {
     setValues((current) => ({ ...current, destino_tipo: tipo, caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio_destino: '1', importe_destino: '' }));
+    setCajaDestino(null);
+    setCuentaDestino(null);
   }
 
   async function submit(event) {
@@ -1492,8 +1457,8 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
     const importeDestino = monedasDistintas ? dineroEnCentimos(values.importe_destino) : importe;
     if (importeDestino === null || importeDestino <= 0n) { setError('El importe recibido debe ser mayor que cero y tener hasta dos decimales.'); return; }
     if (monedasDistintas && !decimalPositivo(values.tipo_cambio_destino)) { setError('Indica un tipo de cambio positivo para la moneda de destino.'); return; }
-    if (values.origen_tipo === 'caja' && !sourceSessions.some((item) => String(item.id) === values.sesion_caja_origen_id)) { setError('Selecciona una sesión de caja abierta para el origen.'); return; }
-    if (values.destino_tipo === 'caja' && !destinationSessions.some((item) => String(item.id) === values.sesion_caja_destino_id)) { setError('Selecciona una sesión de caja abierta para el destino.'); return; }
+    if (values.origen_tipo === 'caja' && !values.sesion_caja_origen_id) { setError('Selecciona una sesión de caja abierta para el origen.'); return; }
+    if (values.destino_tipo === 'caja' && !values.sesion_caja_destino_id) { setError('Selecciona una sesión de caja abierta para el destino.'); return; }
     setBusy(true);
     setError('');
     const body = {
@@ -1513,20 +1478,19 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
   }
 
   return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="transfer-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · MOVIMIENTO COMPENSADO</span><h2 id="transfer-form-title">Transferir entre cuentas</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
-    {options.error && <Notice type="error" text={`No se pudieron cargar los orígenes. ${options.error}`} />}
     {error && <Notice type="error" text={error} />}
-    {optionsLoading ? <Loading text="Cargando cajas, sesiones y cuentas bancarias…" /> : <form className="treasury-form" onSubmit={submit}>
+    <form className="treasury-form" onSubmit={submit}>
       <div className="treasury-form-grid">
         <Field label="Tipo de origen" required><select value={values.origen_tipo} onChange={(event) => updateOriginType(event.target.value)}><option value="caja" disabled={!puedeSalida('caja')}>Caja</option><option value="banco" disabled={!puedeSalida('banco')}>Banco</option></select></Field>
         {values.origen_tipo === 'caja' ? <>
-          <Field label="Caja de origen" required><select value={values.caja_origen_id} onChange={(event) => { const box = options.cajas.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, caja_origen_id: event.target.value, sesion_caja_origen_id: '', caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio: box?.moneda === company.codigo_moneda ? '1' : '', tipo_cambio_destino: '1', importe_destino: '' })); }} required><option value="">Selecciona una caja</option>{options.cajas.map((item) => <option key={item.id} value={item.id}>{item.codigo} · {item.nombre} ({item.moneda})</option>)}</select></Field>
-          <Field label="Sesión de origen" required><select value={values.sesion_caja_origen_id} onChange={(event) => setValues({ ...values, sesion_caja_origen_id: event.target.value })} required disabled={!values.caja_origen_id}><option value="">Selecciona una sesión abierta</option>{sourceSessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>
-        </> : <Field label="Cuenta bancaria de origen" required><select value={values.cuenta_bancaria_origen_id} onChange={(event) => { const bank = options.bancos.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, cuenta_bancaria_origen_id: event.target.value, caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio: bank?.moneda === company.codigo_moneda ? '1' : '', tipo_cambio_destino: '1', importe_destino: '' })); }} required><option value="">Selecciona una cuenta</option>{options.bancos.map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.moneda}</option>)}</select></Field>}
+          <Field label="Caja de origen" required><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" optionLabel={(item) => `${item.codigo} · ${item.nombre} (${item.moneda})`} label="Caja de origen" value={values.caja_origen_id} contextKey={company?.id ?? ''} required disabled={busy} onChange={(id, caja) => { setCajaOrigen(caja ?? null); setCajaDestino(null); setCuentaDestino(null); setValues((current) => ({ ...current, caja_origen_id: id, sesion_caja_origen_id: '', caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio: caja?.moneda === company.codigo_moneda ? '1' : '', tipo_cambio_destino: '1', importe_destino: '' })); }} /></Field>
+          <Field label="Sesión de origen" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta${values.caja_origen_id ? `&caja_id=${encodeURIComponent(values.caja_origen_id)}` : ''}`} collectionKey="sesiones_caja" optionLabel={(item) => `#${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión de origen" emptyLabel="Selecciona una sesión abierta" value={values.sesion_caja_origen_id} contextKey={`${company?.id ?? ''}:${values.caja_origen_id}`} required disabled={!values.caja_origen_id || busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_origen_id: id }))} /></Field>
+        </> : <Field label="Cuenta bancaria de origen" required><SelectorRemoto token={token} endpoint="/cuentas-bancarias?activo=1" collectionKey="cuentas_bancarias" optionLabel={(item) => `${item.nombre} · ${item.moneda}`} label="Cuenta bancaria de origen" value={values.cuenta_bancaria_origen_id} contextKey={company?.id ?? ''} required disabled={busy} onChange={(id, cuenta) => { setCuentaOrigen(cuenta ?? null); setCajaDestino(null); setCuentaDestino(null); setValues((current) => ({ ...current, cuenta_bancaria_origen_id: id, caja_destino_id: '', sesion_caja_destino_id: '', cuenta_bancaria_destino_id: '', tipo_cambio: cuenta?.moneda === company.codigo_moneda ? '1' : '', tipo_cambio_destino: '1', importe_destino: '' })); }} /></Field>}
         <Field label="Tipo de destino" required><select value={values.destino_tipo} onChange={(event) => updateDestinationType(event.target.value)}><option value="caja" disabled={!puedeEntrada('caja')}>Caja</option><option value="banco" disabled={!puedeEntrada('banco')}>Banco</option></select></Field>
         {values.destino_tipo === 'caja' ? <>
-          <Field label="Caja de destino" required><select value={values.caja_destino_id} onChange={(event) => { const box = destinationBoxes.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, caja_destino_id: event.target.value, sesion_caja_destino_id: '', tipo_cambio_destino: box?.moneda === company.codigo_moneda ? '1' : '', importe_destino: box?.moneda === source?.moneda ? current.importe : '' })); }} required disabled={!source}><option value="">Selecciona una caja de destino</option>{destinationBoxes.filter((item) => puedeEntrada('caja') && !(values.origen_tipo === 'caja' && String(item.id) === values.caja_origen_id)).map((item) => <option key={item.id} value={item.id}>{item.codigo} · {item.nombre} ({item.moneda})</option>)}</select></Field>
-          <Field label="Sesión de destino" required><select value={values.sesion_caja_destino_id} onChange={(event) => setValues({ ...values, sesion_caja_destino_id: event.target.value })} required disabled={!values.caja_destino_id}><option value="">Selecciona una sesión abierta</option>{destinationSessions.map((item) => <option key={item.id} value={item.id}>#{item.id} · {marcaFecha(item.abierta_at, company.zona_horaria)}</option>)}</select></Field>
-        </> : <Field label="Cuenta bancaria de destino" required><select value={values.cuenta_bancaria_destino_id} onChange={(event) => { const bank = destinationBanks.find((item) => String(item.id) === event.target.value); setValues((current) => ({ ...current, cuenta_bancaria_destino_id: event.target.value, tipo_cambio_destino: bank?.moneda === company.codigo_moneda ? '1' : '', importe_destino: bank?.moneda === source?.moneda ? current.importe : '' })); }} required disabled={!source}><option value="">Selecciona una cuenta de destino</option>{destinationBanks.filter((item) => puedeEntrada('banco') && !(values.origen_tipo === 'banco' && String(item.id) === values.cuenta_bancaria_origen_id)).map((item) => <option key={item.id} value={item.id}>{item.nombre} · {item.moneda}</option>)}</select></Field>}
+          <Field label="Caja de destino" required><SelectorRemoto token={token} endpoint="/cajas?activo=1" collectionKey="cajas" optionLabel={(item) => `${item.codigo} · ${item.nombre} (${item.moneda})`} label="Caja de destino" value={values.caja_destino_id} contextKey={company?.id ?? ''} required disabled={!source || busy} optionDisabled={(item) => values.origen_tipo === 'caja' && String(item.id) === values.caja_origen_id} onChange={(id, caja) => { setCajaDestino(caja ?? null); setValues((current) => ({ ...current, caja_destino_id: id, sesion_caja_destino_id: '', tipo_cambio_destino: caja?.moneda === company.codigo_moneda ? '1' : '', importe_destino: caja?.moneda === source?.moneda ? current.importe : '' })); }} /></Field>
+          <Field label="Sesión de destino" required><SelectorRemoto token={token} endpoint={`/sesiones-caja?estado=abierta${values.caja_destino_id ? `&caja_id=${encodeURIComponent(values.caja_destino_id)}` : ''}`} collectionKey="sesiones_caja" optionLabel={(item) => `#${item.id} · ${marcaFecha(item.abierta_at, company.zona_horaria)}`} label="Sesión de destino" emptyLabel="Selecciona una sesión abierta" value={values.sesion_caja_destino_id} contextKey={`${company?.id ?? ''}:${values.caja_destino_id}`} required disabled={!values.caja_destino_id || busy} onChange={(id) => setValues((current) => ({ ...current, sesion_caja_destino_id: id }))} /></Field>
+        </> : <Field label="Cuenta bancaria de destino" required><SelectorRemoto token={token} endpoint="/cuentas-bancarias?activo=1" collectionKey="cuentas_bancarias" optionLabel={(item) => `${item.nombre} · ${item.moneda}`} label="Cuenta bancaria de destino" value={values.cuenta_bancaria_destino_id} contextKey={company?.id ?? ''} required disabled={!source || busy} optionDisabled={(item) => values.origen_tipo === 'banco' && String(item.id) === values.cuenta_bancaria_origen_id} onChange={(id, cuenta) => { setCuentaDestino(cuenta ?? null); setValues((current) => ({ ...current, cuenta_bancaria_destino_id: id, tipo_cambio_destino: cuenta?.moneda === company.codigo_moneda ? '1' : '', importe_destino: cuenta?.moneda === source?.moneda ? current.importe : '' })); }} /></Field>}
         <Field label="Fecha" required><input type="date" value={values.fecha} onChange={(event) => setValues({ ...values, fecha: event.target.value })} required /></Field>
         <Field label={`Tipo de cambio (${source?.moneda ?? 'moneda origen'} a ${company.codigo_moneda})`} required><input inputMode="decimal" value={values.tipo_cambio} onChange={(event) => setValues({ ...values, tipo_cambio: event.target.value })} required pattern="^(?:0|[1-9]\d{0,9})(?:\.\d{1,10})?$" /></Field>
         <Field label="Importe" required><input inputMode="decimal" value={values.importe} onChange={(event) => setValues({ ...values, importe: event.target.value })} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
@@ -1538,7 +1502,7 @@ function TransferenciaFormulario({ token, company, permissions, onClose, onSaved
       </div>
       <div className="inline-info">La salida y la entrada registran su moneda y tipo de cambio histórico. Si las monedas difieren, indica el importe recibido; el servidor calcula la diferencia cambiaria. Ambas líneas quedan inmutables y se pueden compensar con una reversión.</div>
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || !source || !destination}>{busy ? 'Registrando…' : 'Confirmar transferencia'}</button></div>
-    </form>}
+    </form>
   </section></div>;
 }
 

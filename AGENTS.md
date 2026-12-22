@@ -1211,3 +1211,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Los filtros de cajas y cuentas bancarias del libro usan `SelectorRemoto` con busqueda y paginacion del API; no precargar una sola pagina de catalogo.
 - Conservar el identificador y nombre del filtro aplicado para consultar e imprimir; enviar al API solamente los parametros de filtro documentados.
 - El contexto empresarial viene de la autenticacion y del backend; nunca enviar `empresa_id` desde el frontend.
+
+## Selectores de origen para operaciones de tesoreria
+- Los formularios de ingresos/egresos manuales y transferencias buscan cajas y cuentas bancarias activas con `SelectorRemoto`; no precargar catalogos con un limite fijo.
+- Consultar sesiones abiertas solo para la caja escogida y reiniciar su contexto cuando cambie la caja; el servidor revalida las sesiones al registrar o revertir.
+- Mantener la moneda y los tipos de cambio derivados de las cuentas seleccionadas, y excluir `empresa_id` de las solicitudes del frontend.

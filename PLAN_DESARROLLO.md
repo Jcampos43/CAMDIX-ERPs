@@ -2432,3 +2432,8 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Los filtros de caja y cuenta bancaria usan busqueda/paginacion remota de catalogos activos (25 por pagina), conservan etiqueta al imprimir y excluyen `empresa_id` del cliente.
 - [x] Cobertura E2E dirigida: busqueda remota de ambos catalogos, consulta filtrada, respuesta atrasada y exportacion.
 - [ ] Continuar con las precargas fijas restantes en formularios operativos; comprobar por endpoint si cada relacion puede crecer antes de migrarla. Sin cambios de API, backend ni base de datos.
+
+### Seleccion remota de origen en tesoreria - 2026-12-22
+- [x] Los formularios de ingresos/egresos manuales y transferencias buscan cajas/cuentas activas mediante el selector remoto y no dependen de una primera pagina fija de 100.
+- [x] Las sesiones abiertas se filtran por la caja seleccionada y el contexto se reinicia al cambiar de origen; permanecen moneda, conversion y permisos actuales.
+- [ ] Verificar las restantes cargas de sesiones ligadas a una caja contra el limite de sesiones abiertas y migrarlas a selector remoto cuando no tengan cardinalidad acotada.

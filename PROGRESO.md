@@ -3449,3 +3449,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] E2E dirigida **3/3**: filtros remotos, orden de respuestas atrasadas y exportacion del libro.
 - Verificaciones generales: frontend **26/26**, ESLint y Vite build aprobados; `git diff --check` aprobado. Sin cambios backend, permisos, migraciones ni MariaDB.
 - ERP **79%** / MVP navegable **98%**; no cambia la estimacion ni acredita integracion real. Siguiente: revisar las cargas fijas de catalogos empresariales que quedan en formularios operativos de caja/banco y sustituirlas cuando puedan superar una pagina.
+
+## Selectores remotos de origen para operaciones manuales y transferencias - 2026-12-22
+
+- [x] Retirar la carga fija de 100 cajas, cuentas bancarias y sesiones de apertura de los formularios de ingreso/egreso manual y transferencia.
+- [x] Buscar cajas/cuentas activas remotamente y consultar sesiones abiertas en el contexto de cada caja seleccionada; cambiar el origen reinicia el estado dependiente.
+- [x] Conservar derivacion de moneda, tipos de cambio, exclusiones de cuentas iguales y payloads existentes; el backend mantiene validacion final.
+- Verificacion dirigida Playwright **4/4** (operacion manual, transferencia PEN/USD, movil y fecha local); suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; pruebas frontend **26/26**, ESLint, Vite build y `git diff --check` aprobados.
+- Sin cambios de backend, contratos API, permisos, migraciones o MariaDB. ERP **79%** / MVP navegable **98%**.

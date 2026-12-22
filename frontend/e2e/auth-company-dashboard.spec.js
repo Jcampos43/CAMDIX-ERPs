@@ -3228,6 +3228,44 @@ test('pagos e ingresos/egresos manuales son utilizables en movil', async ({ page
   }
 });
 
+test('los movimientos manuales buscan cajas, sesiones y cuentas bancarias bajo demanda', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'caja.ver', 'caja.registrar_ingresos', 'bancos.ver', 'bancos.registrar_movimientos',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Movimientos de tesorería');
+  await page.getByRole('button', { name: 'Registrar ingreso', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+
+  await dialog.getByRole('searchbox', { name: 'Buscar caja activa', exact: true }).fill('CAJ-PEN');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cajas' && parametros.get('buscar') === 'CAJ-PEN'
+      && parametros.get('activo') === '1' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id');
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Caja activa', exact: true }).selectOption('5');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/sesiones-caja' && parametros.get('estado') === 'abierta'
+      && parametros.get('caja_id') === '5' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id');
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Sesión abierta', exact: true }).selectOption('31');
+
+  await dialog.getByRole('combobox', { name: 'Origen *', exact: true }).selectOption('banco');
+  await dialog.getByRole('searchbox', { name: 'Buscar cuenta bancaria activa', exact: true }).fill('Cuenta BCP');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cuentas-bancarias' && parametros.get('buscar') === 'Cuenta BCP'
+      && parametros.get('activo') === '1' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id');
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Cuenta bancaria activa', exact: true }).selectOption('9');
+  await expect(dialog.getByLabel('Tipo de cambio (PEN a PEN)')).toHaveValue('1');
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+});
+
 test('el detalle del pago informa el tipo de cambio y la diferencia de la reversión', async ({ page }) => {
   await interceptarApi(page, [
     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos',
@@ -6879,9 +6917,31 @@ test('prepara una transferencia entre PEN y USD con importe y tipo de cambio del
   await page.getByRole('button', { name: 'Transferir' }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Caja de origen').selectOption('5');
-  await dialog.getByLabel('Sesión de origen').selectOption('31');
-  await dialog.getByLabel('Cuenta bancaria de destino').selectOption(String(cuentaBancariaUsd.id));
+  const buscarCaja = dialog.getByRole('searchbox', { name: 'Buscar caja de origen', exact: true });
+  await buscarCaja.fill('CAJ-PEN');
+  await expect.poll(() => api.solicitudes.some(({ path, query, autorizacion }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cajas' && parametros.get('buscar') === 'CAJ-PEN'
+      && parametros.get('por_pagina') === '25' && !parametros.has('empresa_id')
+      && autorizacion === 'Bearer pat-ui-e2e';
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Caja de origen', exact: true }).selectOption('5');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/sesiones-caja' && parametros.get('estado') === 'abierta'
+      && parametros.get('caja_id') === '5' && parametros.get('por_pagina') === '25'
+      && !parametros.has('empresa_id');
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Sesión de origen', exact: true }).selectOption('31');
+  const buscarCuenta = dialog.getByRole('searchbox', { name: 'Buscar cuenta bancaria de destino', exact: true });
+  await buscarCuenta.fill('Cuenta BCP USD');
+  await expect.poll(() => api.solicitudes.some(({ path, query, autorizacion }) => {
+    const parametros = new URLSearchParams(query);
+    return path === '/api/cuentas-bancarias' && parametros.get('buscar') === 'Cuenta BCP USD'
+      && parametros.get('por_pagina') === '25' && !parametros.has('empresa_id')
+      && autorizacion === 'Bearer pat-ui-e2e';
+  })).toBe(true);
+  await dialog.getByRole('combobox', { name: 'Cuenta bancaria de destino', exact: true }).selectOption(String(cuentaBancariaUsd.id));
   await dialog.getByLabel('Tipo de cambio (PEN a PEN)').fill('1');
   await dialog.getByRole('textbox', { name: 'Importe *', exact: true }).fill('375.00');
   await dialog.getByLabel('Tipo de cambio (USD a PEN)').fill('3.70');
