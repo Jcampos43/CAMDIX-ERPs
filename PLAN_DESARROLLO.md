@@ -2384,3 +2384,11 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - No se alteró backend, esquema, API financiera ni MariaDB. E2E real sigue pendiente para un esquema MariaDB aislado autorizado.
 - ERP **79%** / MVP navegable **98%**, sin cambio.
 - Próxima tarea: revisar los selectores locales de cajas, sesiones, bancos y medios de pago; ampliar solo aquellos que puedan superar el límite con búsqueda/paginación remota y pruebas de operación.
+
+## Selectores de origen de fondos en cobros/pagos - 2026-12-22
+
+- [x] Usar busqueda y paginacion remotas para cajas, sesiones abiertas, cuentas bancarias y medios de pago; retirar la precarga fija de 100 filas del formulario de operacion.
+- [x] Solicitar sesiones abiertas dentro de la caja escogida y vincularlas al contexto caja/empresa del selector.
+- [x] Verificar PHPUnit **524/524 (6.510 aserciones)** con PHP 8.3, E2E dirigida **13/13**, Playwright **219 aprobadas / 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, build y diff check.
+- No cambia el contrato de cobros/pagos, sus permisos, la validacion API, las reglas de aplicacion ni la base de datos. No se ejecutaron migraciones.
+- ERP **79%** / MVP navegable **98%**. Pendientes contables, SUNAT, integraciones MariaDB opt-in y aceptacion manual siguen abiertos.

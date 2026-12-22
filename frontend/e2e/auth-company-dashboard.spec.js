@@ -5554,8 +5554,8 @@ test('asocia errores 422 del cobro a su campo de importe', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   const importe = dialog.getByLabel('Importe total');
   await importe.fill('15.00');
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('90:91');
@@ -5600,6 +5600,53 @@ test('cobros y pagos buscan clientes y proveedores más allá del primer límite
   }
 });
 
+test('cobros consulta cajas, sesiones, bancos y medios de pago con filtros del servidor', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros',
+    'caja.ver', 'caja.registrar_ingresos', 'bancos.ver', 'bancos.registrar_movimientos',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, /Cobros/);
+  await page.getByRole('button', { name: 'Registrar cobro' }).click();
+
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('searchbox', { name: 'Buscar caja' }).fill('Caja buscada');
+  const caja = dialog.getByRole('combobox', { name: 'Caja', exact: true });
+  await expect(caja).toBeEnabled();
+  await caja.selectOption('5');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/cajas'
+    && new URLSearchParams(query).get('buscar') === 'Caja buscada'
+    && new URLSearchParams(query).get('por_pagina') === '25'
+    && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/sesiones-caja'
+    && new URLSearchParams(query).get('caja_id') === '5'
+    && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+
+  const sesion = dialog.getByRole('combobox', { name: 'Sesión abierta', exact: true });
+  await expect(sesion).toBeEnabled();
+  await sesion.selectOption('31');
+  await dialog.getByRole('searchbox', { name: 'Buscar medio de pago' }).fill('Efectivo buscado');
+  const medio = dialog.getByRole('combobox', { name: 'Medio de pago', exact: true });
+  await expect(medio).toBeEnabled();
+  await medio.selectOption('6');
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/medios-pago'
+    && new URLSearchParams(query).get('buscar') === 'Efectivo buscado'
+    && new URLSearchParams(query).get('activo') === '1'
+    && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+
+  await dialog.getByLabel('Origen del dinero').selectOption('banco');
+  await dialog.getByRole('searchbox', { name: 'Buscar cuenta bancaria' }).fill('Banco buscado');
+  const banco = dialog.getByRole('combobox', { name: 'Cuenta bancaria', exact: true });
+  await expect(banco).toBeEnabled();
+  await banco.selectOption(String(cuentaBancaria.id));
+  await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/cuentas-bancarias'
+    && new URLSearchParams(query).get('buscar') === 'Banco buscado'
+    && new URLSearchParams(query).get('activo') === '1'
+    && !new URLSearchParams(query).has('empresa_id'))).toBe(true);
+  await expect(dialog.getByLabel('Moneda de operación')).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancelar' }).click();
+});
+
 test('cobros suma varias aplicaciones conservando importes mayores al entero seguro de JavaScript', async ({ page }) => {
   const importeAplicacion = '9007199254740993.01';
   const importeExacto = '9007199254740993.03';
@@ -5614,8 +5661,8 @@ test('cobros suma varias aplicaciones conservando importes mayores al entero seg
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill(importeExacto);
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('90:91');
   await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
@@ -5647,8 +5694,8 @@ test('pagos suma varias aplicaciones conservando importes mayores al entero segu
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill(importeExacto);
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('92:93');
   await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
@@ -5677,8 +5724,8 @@ test('pagos aplica una sola operación a varias facturas del mismo proveedor', a
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('60.00');
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('92:93');
   await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
@@ -5732,8 +5779,8 @@ test('permite reintentar la carga de cuotas en el formulario de pagos', async ({
   await expect(error).toBeVisible();
   expect(intentos).toBeGreaterThan(0);
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('18.00');
   const registrarPago = dialog.getByRole('button', { name: 'Registrar pago' });
   await expect(registrarPago).toBeDisabled();
@@ -5779,8 +5826,8 @@ test('bloquea el registro de cobros si falla la consulta de vencimientos', async
   await expect(error).toBeVisible();
 
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('12.00');
   const registrarCobro = dialog.getByRole('button', { name: 'Registrar cobro' });
   await expect(registrarCobro).toBeDisabled();
@@ -5805,8 +5852,8 @@ test('cobros impide enviar aplicaciones que superan el importe recibido', async 
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('10.00');
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('90:91');
   await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
@@ -5827,8 +5874,8 @@ test('pagos impide enviar aplicaciones que superan el importe pagado', async ({ 
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Proveedor', { exact: true }).selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('10.00');
   await dialog.getByLabel('Cuota pendiente para aplicar al cobro o pago').selectOption('92:93');
   await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
@@ -6275,8 +6322,8 @@ test('asocia errores 422 del pago al proveedor seleccionado', async ({ page }) =
   const proveedor = dialog.getByLabel('Proveedor', { exact: true });
   await proveedor.selectOption('82');
   await dialog.locator('.treasury-form-grid .form-field').nth(2).locator('select').selectOption('5');
-  await dialog.getByLabel('Sesión abierta').selectOption('31');
-  await dialog.getByLabel('Medio de pago').selectOption('6');
+  await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption('31');
+  await dialog.getByLabel('Medio de pago', { exact: true }).selectOption('6');
   await dialog.getByLabel('Importe total').fill('10.00');
   await dialog.getByRole('button', { name: 'Registrar pago' }).click();
 

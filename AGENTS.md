@@ -1183,3 +1183,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Mantener validaciones de relaciones entre las selecciones acumuladas, como proveedor común, aunque los registros se eligieran en páginas distintas. Mostrar un resumen accesible del conjunto seleccionado.
 - El formulario de facturas de proveedor busca y pagina las órdenes recibidas y parcialmente recibidas en el servidor. Las órdenes adicionales seleccionadas se conservan por ID al buscar otras páginas y pueden retirarse desde un resumen accesible; no sustituir esta consulta por un límite fijo local.
 - Los formularios de cobros y pagos seleccionan clientes/proveedores con `SelectorRemoto` y búsqueda paginada del API; no precargar una sola página para construir un desplegable local. Mantener el contexto empresarial fuera de los parámetros y conservar el nombre del tercero cuando la operación llega precargada desde una cuota.
+
+## Selectores de tesoreria por empresa
+- En cobros y pagos, cajas, sesiones abiertas, cuentas bancarias y medios de pago deben usar `SelectorRemoto` con consulta paginada del servidor.
+- Filtrar sesiones abiertas por la caja elegida y reiniciar su contexto al cambiar de caja; ocultar resultados mientras se consulta un filtro/contexto nuevo.
+- No regresar a precargas locales de tamano fijo ni enviar `empresa_id`; conservar permisos y validaciones del backend.

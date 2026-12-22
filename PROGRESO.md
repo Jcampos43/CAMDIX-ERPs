@@ -3394,3 +3394,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Sin cambios backend, migraciones ni escrituras MariaDB. La política de obligaciones, aplicaciones y saldos no cambió.
 - ERP **79%** / MVP navegable **98%**, sin cambio; sigue pendiente aceptación manual y E2E con MariaDB aislada.
 - Próximo: revisar si los selectores de cajas, sesiones, cuentas bancarias y medios de pago necesitan paginación remota; quitar límites fijos que puedan impedir operaciones, sin cambiar permisos ni origen de fondos.
+
+## Selectores remotos de origen en tesoreria - 2026-12-22
+
+- [x] Sustituir precargas locales de cajas, sesiones abiertas, cuentas bancarias y medios de pago en el formulario de cobros/pagos por `SelectorRemoto` y busqueda/paginacion de servidor.
+- [x] Filtrar la consulta de sesiones abiertas por la caja seleccionada y cambiar el contexto del selector al cambiar de caja.
+- [x] Cubrir busqueda en los cuatro catalogos, seleccion de caja/sesion/cuenta/medio y ausencia de `empresa_id` enviado por React.
+- Verificacion: PHPUnit con PHP 8.3 **524/524 (6.510 aserciones)**; E2E dirigida de tesoreria **13/13**; Playwright **219 aprobadas / 12 integraciones MariaDB opt-in omitidas**; frontend **26/26**; ESLint, Vite build y `git diff --check` aprobados. Pint no aplica porque no se modifico PHP.
+- No hubo cambios de backend, migraciones, API financiera ni escrituras MariaDB. El origen se vuelve a validar en la API al registrar el movimiento.
+- ERP **79%** / MVP navegable **98%**, sin cambio. Estas pruebas no sustituyen las integraciones reales MariaDB ni la aceptacion manual.
+- Siguiente: continuar con el siguiente pendiente verificable de `PLAN_DESARROLLO.md`, empezando por las integraciones/contenciones reales que puedan ejecutarse de forma segura en un esquema aislado autorizado; conservar los bloqueos profesionales de contabilidad y SUNAT.
