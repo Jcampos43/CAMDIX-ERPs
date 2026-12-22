@@ -3414,3 +3414,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No se modifico el backend, el contrato de conciliacion, el esquema ni MariaDB.
 - ERP **79%** / MVP navegable **98%**, sin cambio; las E2E MariaDB omitidas no cuentan como evidencia de integracion real.
 - Siguiente: revisar los selectores de almacen de reservas, recepciones/despachos y otros formularios con `por_pagina=100`; priorizar un flujo completo sin alterar movimientos ni permisos.
+
+## Busqueda remota de almacenes para recepciones y despachos - 2026-12-22
+
+- [x] El formulario de recepcion/despacho carga el documento independientemente y busca almacenes activos con `SelectorRemoto`; deja de depender de una unica pagina de 100.
+- [x] Mantener el formulario disponible cuando falla la consulta de almacenes, con reintento local del selector.
+- [x] Conservar el reinicio de seleccion manual de lotes al cambiar el almacen de despacho y verificar que la solicitud no incluya `empresa_id`.
+- Verificacion: E2E dirigida **6/6**; Playwright completo **220/232 aprobadas, 12 integraciones reales opt-in omitidas**; `npm test` **26/26**; ESLint y Vite build aprobados. `git diff --check` se ejecutara antes del commit. Pint no aplica: no se modifico PHP.
+- No hay cambios de backend, permisos, API, migraciones ni MariaDB. ERP **79%** / MVP navegable **98%**, sin cambio.
+- Siguiente pendiente localizado: el panel de reservas de pedidos y la consulta de Kardex todavia precargan hasta 100 almacenes/productos; sustituir esos catalogos por busqueda remota preservando el formulario y filtros aplicados.

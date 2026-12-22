@@ -1192,3 +1192,9 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 ## Conciliacion bancaria
 - El selector de cuenta al registrar un extracto debe usar busqueda/paginacion remota; no precargar un maximo fijo de cuentas.
 - Permitir abrir el formulario aunque el catalogo este vacio, comunicar que no hay opciones y mantener deshabilitado el registro hasta seleccionar una cuenta valida.
+
+## Selectores de almacen en movimientos
+- Recepciones y despachos buscan almacenes activos con `SelectorRemoto` y paginacion del servidor; el catalogo no se debe cargar con un maximo fijo de 100.
+- Mantener el documento visible aunque la busqueda de almacenes falle; el selector ofrece su propio reintento y el servidor vuelve a validar pertenencia/estado al registrar.
+- Al cambiar el almacen del despacho, invalidar las selecciones manuales de lote y volver a cargar la trazabilidad asociada al almacen vigente.
+- No enviar `empresa_id`; la empresa se deriva exclusivamente del contexto autenticado de la API.

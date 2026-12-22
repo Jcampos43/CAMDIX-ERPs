@@ -3521,7 +3521,6 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
   const basePath = isReceipt ? '/compras' : '/ventas';
   const recordKey = isReceipt ? 'compra' : 'pedido';
   const [document, setDocument] = useState(null);
-  const [warehouses, setWarehouses] = useState([]);
   const [number, setNumber] = useState('');
   const [warehouseId, setWarehouseId] = useState('');
   const [date, setDate] = useState(() => fechaISOEnZona(new Date(), company.zona_horaria));
@@ -3541,14 +3540,10 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
 
   useEffect(() => {
     let live = true;
-    Promise.all([
-      apiRequest(`${basePath}/${workflow.row.id}`, { token }),
-      apiRequest('/almacenes?activo=1&por_pagina=100', { token }),
-    ]).then(([documentResult, warehouseResult]) => {
+    apiRequest(`${basePath}/${workflow.row.id}`, { token }).then((documentResult) => {
       if (!live) return;
       const current = documentResult?.[recordKey];
       setDocument(current);
-      setWarehouses(collectionFrom(warehouseResult, 'almacenes'));
       // Purchase details only reference inventory products; unlike sales details,
       // they do not snapshot tipo_producto on the detail itself.
       const items = (current?.detalles ?? []).filter((item) => isReceipt || item.tipo_producto === 'producto');
@@ -3588,7 +3583,6 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
     setLoading(true);
     setLoadError('');
     setDocument(null);
-    setWarehouses([]);
     setQuantities({});
     setCosts({});
     setTraceInputs({});
@@ -3597,7 +3591,7 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
 
   async function submit(event) {
     event.preventDefault();
-    if (loading || loadError || !document) { setLoadError('Vuelve a cargar el documento y los almacenes antes de continuar.'); return; }
+    if (loading || loadError || !document) { setLoadError('Vuelve a cargar el documento antes de continuar.'); return; }
     setBusy(true);
     setError('');
     const selected = details.filter((item) => quantities[item.id] !== '' && quantities[item.id] !== '0');
@@ -3657,7 +3651,7 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
 
   return <div className="modal-backdrop"><section className="modal-card movement-modal" role="dialog" aria-modal="true" aria-labelledby="movement-title"><header className="modal-head"><div><span className="eyebrow">{isReceipt ? 'ENTRADA DE MERCADERÍA' : 'SALIDA DE MERCADERÍA'}</span><h2 id="movement-title">{isReceipt ? 'Registrar recepción' : 'Registrar despacho'}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
-    {loadError && !document && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>No se pudo cargar el documento y sus almacenes. {loadError}</p><button type="button" className="text-button" onClick={retryLoad} disabled={loading}>Reintentar carga</button></div>}
+    {loadError && !document && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>No se pudo cargar el documento. {loadError}</p><button type="button" className="text-button" onClick={retryLoad} disabled={loading}>Reintentar carga</button></div>}
     {registroCompletado ? <section className="movement-trace-results" aria-labelledby="movement-trace-results-title">
       <h3 id="movement-trace-results-title">{isReceipt ? 'Recepción confirmada' : 'Despacho confirmado'}</h3>
       <p className="muted">El servidor registró la operación. Esta trazabilidad se volvió a consultar desde la API; no se deriva de los datos del formulario.</p>
@@ -3669,10 +3663,17 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
         {registro.series?.length ? <ul>{registro.series.map((asignacion) => <li key={asignacion.id}>Serie {asignacion.serie?.numero_serie ?? 'registrada'} · {asignacion.tipo}</li>)}</ul> : <p className="muted">Sin asignaciones de serie en este movimiento.</p>}
       </article>)}
       <div className="form-actions"><button type="button" className="primary-button" onClick={onClose}>Cerrar</button></div>
-    </section> : loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Cargando documento y almacenes…</div> : !document ? <p className="permission-footnote" role="status">El formulario permanece bloqueado hasta cargar los datos necesarios.</p> : <form className="stack-form" onSubmit={submit}>
+    </section> : loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Cargando documento…</div> : !document ? <p className="permission-footnote" role="status">El formulario permanece bloqueado hasta cargar los datos necesarios.</p> : <form className="stack-form" onSubmit={submit}>
       <div className="form-row"><Field label="Número" required><input value={number} onChange={(event) => setNumber(event.target.value)} required maxLength="40" /></Field><Field label="Fecha" required><input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></Field></div>
-      <Field label="Almacén de destino" required><select value={warehouseId} onChange={(event) => {
-        const siguienteAlmacen = event.target.value;
+      <Field label="Almacén de destino" required><SelectorRemoto
+        token={token}
+        endpoint="/almacenes?activo=1"
+        collectionKey="almacenes"
+        label="Almacén de destino"
+        value={warehouseId}
+        contextKey={company?.id ?? ''}
+        required
+        onChange={(siguienteAlmacen) => {
         setWarehouseId(siguienteAlmacen);
         if (!isReceipt) {
           setTraceInputs((actuales) => Object.fromEntries(Object.entries(actuales).map(([id, traza]) => [
@@ -3680,7 +3681,7 @@ function DocumentMovementModal({ workflow, token, company, permissions, onClose,
             traza.seleccionManual ? { ...traza, seleccionManual: false, lotes: [], motivo: '' } : traza,
           ])));
         }
-      }} required><option value="">Selecciona almacén</option>{warehouses.map((item) => <option key={item.id} value={item.id}>{item.nombre} ({item.codigo})</option>)}</select></Field>
+      }} /></Field>
       <div className="movement-lines"><div className="movement-line movement-line-head"><span>Producto inventariable</span><span>Pendiente</span><span>{isReceipt ? 'Recibir' : 'Despachar'}</span>{isReceipt && <span>Costo unitario</span>}</div>{details.length === 0 && <p className="muted movement-empty">Este documento no tiene líneas de inventario pendientes en este flujo. Los servicios se atienden en la sección de cumplimiento.</p>}
         {details.map((item) => {
           const ordered = quantityUnits(item.cantidad ?? 0);

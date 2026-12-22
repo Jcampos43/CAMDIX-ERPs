@@ -2400,3 +2400,12 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] Verificar E2E dirigida **4/4**, Playwright **220 aprobadas / 12 integraciones MariaDB opt-in omitidas**, frontend **26/26**, ESLint y build.
 - No hay cambios de API, backend, permisos, migraciones o MariaDB; el servicio conserva la validacion transaccional de la cuenta por empresa.
 - ERP **79%** / MVP navegable **98%**. Siguiente brecha: selectores de almacen en reservas y recepciones/despachos que siguen usando una pagina fija, sujeto a revisar el efecto en el flujo y la trazabilidad.
+
+## Selectores de almacen en recepciones y despachos - 2026-12-22
+
+- [x] Reemplazar la precarga fija de almacenes por `SelectorRemoto` activo y paginado en el modal de recepcion/despacho.
+- [x] Separar el error de consulta del documento del error de consulta del catalogo; habilitar reintento de almacenes sin cerrar el flujo.
+- [x] Verificar seleccion y envio de `almacen_id` sin enviar `empresa_id`, conservando el reinicio de lotes manuales al cambiar almacen.
+- Verificacion: Playwright dirigida **6/6**, suite completa **220/232 aprobadas y 12 integraciones reales opt-in omitidas**, frontend **26/26**, ESLint, Vite build y diff check. No se modifico PHP.
+- Sin cambios de esquema, API o MariaDB. ERP **79%** / MVP navegable **98%**; la corrida usa mocks, no prueba contencion real.
+- Proxima tarea verificable: migrar las precargas de almacenes/productos del panel de reservas y Kardex a selectores con busqueda/paginacion, conservando disponibilidad y filtros aplicados.

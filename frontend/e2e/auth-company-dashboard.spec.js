@@ -6476,17 +6476,19 @@ test('filtra compras y ventas con estados admitidos sin mezclar los filtros entr
   expect(api.solicitudes.some(({ path, query }) => path === '/api/ventas' && new URLSearchParams(query).get('estado') === 'despacho_parcial')).toBe(true);
 });
 
-test('bloquea y permite reintentar una recepción si falla la carga de almacenes', async ({ page }) => {
+test('mantiene la recepción disponible y permite reintentar la búsqueda remota de almacenes', async ({ page }) => {
   await interceptarApi(page, ['compras.ver', 'compras.recibir']);
   let consultarAlmacenesDelFormulario = false;
   let permitirRecuperacion = false;
   let intentosAlmacenes = 0;
+  const solicitudesAlmacenes = [];
   const recepciones = [];
   await page.route('**/api/almacenes**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     if (!consultarAlmacenesDelFormulario || url.pathname !== '/api/almacenes' || request.method() !== 'GET') return route.fallback();
     intentosAlmacenes += 1;
+    solicitudesAlmacenes.push(url.searchParams);
     if (!permitirRecuperacion) {
       return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'Almacenes temporalmente no disponibles.' }) });
     }
@@ -6511,17 +6513,18 @@ test('bloquea y permite reintentar una recepción si falla la carga de almacenes
   await trigger.click();
 
   const dialog = page.getByRole('dialog', { name: 'Registrar recepción' });
-  await expect(dialog.getByRole('alert')).toContainText('No se pudo cargar el documento y sus almacenes.');
-  await expect(dialog.locator('form')).toHaveCount(0);
+  await expect(dialog.getByLabel('Almacén de destino', { exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('alert')).toContainText('No se pudieron cargar las opciones.');
+  await expect(dialog.locator('form')).toBeVisible();
   expect(recepciones).toHaveLength(0);
 
   permitirRecuperacion = true;
-  await dialog.getByRole('button', { name: 'Reintentar carga' }).click();
-  await expect(dialog.getByLabel('Almacén de destino')).toContainText('Almacén principal');
+  await dialog.getByRole('button', { name: 'Reintentar' }).click();
+  await expect(dialog.getByLabel('Almacén de destino', { exact: true })).toContainText('Almacén principal');
   const line = dialog.locator('.movement-line').filter({ hasText: 'Insumo parcial' });
   await line.getByRole('textbox').nth(0).fill('1.5');
   await line.getByRole('textbox').nth(1).fill('12.50');
-  await dialog.getByLabel('Almacén de destino').selectOption('1');
+  await dialog.getByLabel('Almacén de destino', { exact: true }).selectOption('1');
   await dialog.getByRole('button', { name: 'Registrar recepción' }).click();
   await expect(dialog.getByRole('heading', { name: /confirmada/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Registrar recepci/ })).toHaveCount(0);
@@ -6531,6 +6534,12 @@ test('bloquea y permite reintentar una recepción si falla la carga de almacenes
   expect(intentosAlmacenes).toBeGreaterThan(1);
   expect(recepciones).toHaveLength(1);
   expect(recepciones[0]).toMatchObject({ almacen_id: 1, detalles: [{ detalle_id: 902, cantidad: '1.5', costo_unitario: '12.50' }] });
+  expect(solicitudesAlmacenes.length).toBeGreaterThan(0);
+  expect(solicitudesAlmacenes.every((parametros) => {
+    return parametros.get('activo') === '1'
+      && Number(parametros.get('por_pagina')) <= 25
+      && !parametros.has('empresa_id');
+  })).toBe(true);
 });
 
 test('bloquea el cumplimiento del servicio y permite reintentar la carga del pedido', async ({ page }) => {
