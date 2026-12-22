@@ -1965,6 +1965,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const [documentStatuses, setDocumentStatuses] = useState({});
   const [dateRanges, setDateRanges] = useState({});
   const [activeFilter, setActiveFilter] = useState('');
+  const [productTypeFilter, setProductTypeFilter] = useState('');
   const [modal, setModal] = useState(null);
   const [actionToConfirm, setActionToConfirm] = useState(null);
   const [actionReason, setActionReason] = useState('');
@@ -1973,6 +1974,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const [selected, setSelected] = useState(null);
   const [workflow, setWorkflow] = useState(null);
   const [exportingTerceros, setExportingTerceros] = useState(false);
+  const [exportingProductos, setExportingProductos] = useState(false);
   const may = (permission) => Boolean(permission && permissions?.includes(permission));
   const rows = collectionFrom(payload, module.key);
   const paginationPersonalizada = module.id === 'usuarios' ? payload?.paginacion : null;
@@ -2013,6 +2015,32 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
     }
   }
 
+  async function exportarProductos() {
+    if (module.id !== 'productos' || !may('productos.ver') || !may('reportes.exportar') || exportingProductos) return;
+
+    const parametros = new URLSearchParams();
+    if (query) parametros.set('buscar', query);
+    if (productTypeFilter) parametros.set('tipo', productTypeFilter);
+    if (activeFilter !== '') parametros.set('activo', activeFilter);
+    const sufijo = parametros.size ? `?${parametros.toString()}` : '';
+    setExportingProductos(true);
+
+    try {
+      const archivo = await apiBlob(`/productos/exportar${sufijo}`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `catalogo_productos_${new Date().toISOString().slice(0, 10)}.csv`;
+      enlace.click();
+      URL.revokeObjectURL(url);
+      onNotice({ type: 'success', text: 'Se descargó el catálogo de productos y servicios.' });
+    } catch (requestError) {
+      onNotice({ type: 'error', text: requestError.message || 'No se pudo exportar el catálogo de productos.' });
+    } finally {
+      setExportingProductos(false);
+    }
+  }
+
   const load = useCallback(async () => {
     const currentRequestId = ++requestId.current;
     setLoading(true);
@@ -2021,6 +2049,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
     try {
       const params = new URLSearchParams();
       if (supportsSearch && query) params.set('buscar', query);
+      if (module.id === 'productos' && productTypeFilter) params.set('tipo', productTypeFilter);
       if (supportsActiveFilter && activeFilter !== '') params.set('activo', activeFilter);
       if (RESOURCE_STATUS_FILTERS[module.id] && documentStatus) params.set('estado', documentStatus);
       if (dateConfig?.desde && dateRange.desde) params.set(dateConfig.desde, dateRange.desde);
@@ -2040,7 +2069,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
     } finally {
       if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, [module.endpoint, module.id, token, query, pageNumber, quoteStatus, documentStatus, dateConfig, dateRange, supportsSearch, supportsActiveFilter, activeFilter]);
+  }, [module.endpoint, module.id, token, query, pageNumber, quoteStatus, documentStatus, dateConfig, dateRange, supportsSearch, supportsActiveFilter, activeFilter, productTypeFilter]);
 
   useEffect(() => {
     // load() starts network I/O; its state updates happen after the asynchronous response.
@@ -2136,7 +2165,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const hasRowActions = module.id === 'compras' || module.id === 'ventas' || module.id === 'cotizaciones' || module.id === 'notas_venta' || module.id === 'roles' || module.id === 'usuarios' || Boolean(module.editPermission || module.deletePermission);
 
   return <section className="content-page resource-page">
-    <div className="page-heading"><div><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>{title}</h1><p>Los resultados corresponden únicamente a la empresa activa.</p></div><div className="page-heading-actions">{module.id === 'terceros' && may('terceros.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarTerceros} disabled={exportingTerceros} aria-busy={exportingTerceros}>{exportingTerceros ? 'Exportando...' : 'Exportar terceros CSV'}</button>}{canCreate && <button className="primary-button" onClick={() => setModal({ mode: 'create', record: null })}><span>＋</span> Nuevo registro</button>}</div></div>
+    <div className="page-heading"><div><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>{title}</h1><p>Los resultados corresponden únicamente a la empresa activa.</p></div><div className="page-heading-actions">{module.id === 'terceros' && may('terceros.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarTerceros} disabled={exportingTerceros} aria-busy={exportingTerceros}>{exportingTerceros ? 'Exportando...' : 'Exportar terceros CSV'}</button>}{module.id === 'productos' && may('productos.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarProductos} disabled={exportingProductos} aria-busy={exportingProductos}>{exportingProductos ? 'Exportando...' : 'Exportar catálogo CSV'}</button>}{canCreate && <button className="primary-button" onClick={() => setModal({ mode: 'create', record: null })}><span>＋</span> Nuevo registro</button>}</div></div>
     {module.id === 'roles' && <div className="inline-info"><span>◇</span> Los roles personalizados se administran dentro de esta empresa. El servidor controla las asignaciones y protege los roles de sistema.</div>}
     {module.id === 'existencias' && <div className="inline-info"><span>▧</span> Los saldos son calculados por el backend desde movimientos de inventario; esta vista no edita existencias directamente.</div>}
     {module.id === 'ventas' && <div className="inline-info"><span>↗</span> Los descuentos, la base imponible, los impuestos y el total se calculan en el servidor y quedan fotografiados por línea.</div>}
@@ -2153,7 +2182,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
         onNotice={onNotice}
       />
       : <div className="table-card">
-      <div className="table-toolbar"><div><strong>{pageInfo?.total ?? rows.length} registros</strong><small>{loading ? 'Actualizando…' : 'Datos sincronizados con la API'}</small></div><div className="toolbar-controls">{module.id === 'cotizaciones' && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar cotizaciones por estado" value={quoteStatus} onChange={(event) => { setQuoteStatus(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="aceptada">Aceptada</option><option value="rechazada">Rechazada</option><option value="convertida">Convertida</option><option value="anulada">Anulada</option></select></label>}{RESOURCE_STATUS_FILTERS[module.id] && <label className="quote-filter"><span>Estado</span><select aria-label={`Filtrar ${module.id === 'compras' ? 'compras' : 'ventas'} por estado`} value={documentStatus} onChange={(event) => { setDocumentStatuses((current) => ({ ...current, [module.id]: event.target.value })); setPageNumber(1); }}><option value="">Todos</option>{RESOURCE_STATUS_FILTERS[module.id].map(([estado, label]) => <option key={estado} value={estado}>{label}</option>)}</select></label>}{dateConfig && <><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} desde</span><input type="date" aria-label={`${dateConfig.etiqueta} desde`} value={dateRange.desde} max={dateRange.hasta || undefined} onChange={(event) => { const desde = event.target.value; setDateRanges((current) => ({ ...current, [module.id]: { desde, hasta: current[module.id]?.hasta && current[module.id].hasta < desde ? "" : current[module.id]?.hasta ?? "" } })); setPageNumber(1); }} /></label><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} hasta</span><input type="date" aria-label={`${dateConfig.etiqueta} hasta`} value={dateRange.hasta} min={dateRange.desde || undefined} onChange={(event) => { setDateRanges((current) => ({ ...current, [module.id]: { ...(current[module.id] ?? { desde: "", hasta: "" }), hasta: event.target.value } })); setPageNumber(1); }} /></label></>}{supportsActiveFilter && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar registros por estado" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="1">Activos</option><option value="0">Inactivos</option></select></label>}{supportsSearch && <label className="search-box"><span className="sr-only">Buscar registros</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPageNumber(1); }} placeholder="Buscar registros…" /></label>}<button className="icon-button refresh-button" aria-label="Actualizar" onClick={load}>↻</button></div></div>
+      <div className="table-toolbar"><div><strong>{pageInfo?.total ?? rows.length} registros</strong><small>{loading ? 'Actualizando…' : 'Datos sincronizados con la API'}</small></div><div className="toolbar-controls">{module.id === 'cotizaciones' && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar cotizaciones por estado" value={quoteStatus} onChange={(event) => { setQuoteStatus(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="aceptada">Aceptada</option><option value="rechazada">Rechazada</option><option value="convertida">Convertida</option><option value="anulada">Anulada</option></select></label>}{RESOURCE_STATUS_FILTERS[module.id] && <label className="quote-filter"><span>Estado</span><select aria-label={`Filtrar ${module.id === 'compras' ? 'compras' : 'ventas'} por estado`} value={documentStatus} onChange={(event) => { setDocumentStatuses((current) => ({ ...current, [module.id]: event.target.value })); setPageNumber(1); }}><option value="">Todos</option>{RESOURCE_STATUS_FILTERS[module.id].map(([estado, label]) => <option key={estado} value={estado}>{label}</option>)}</select></label>}{dateConfig && <><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} desde</span><input type="date" aria-label={`${dateConfig.etiqueta} desde`} value={dateRange.desde} max={dateRange.hasta || undefined} onChange={(event) => { const desde = event.target.value; setDateRanges((current) => ({ ...current, [module.id]: { desde, hasta: current[module.id]?.hasta && current[module.id].hasta < desde ? "" : current[module.id]?.hasta ?? "" } })); setPageNumber(1); }} /></label><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} hasta</span><input type="date" aria-label={`${dateConfig.etiqueta} hasta`} value={dateRange.hasta} min={dateRange.desde || undefined} onChange={(event) => { setDateRanges((current) => ({ ...current, [module.id]: { ...(current[module.id] ?? { desde: "", hasta: "" }), hasta: event.target.value } })); setPageNumber(1); }} /></label></>}{module.id === 'productos' && <label className="quote-filter"><span>Tipo</span><select aria-label="Filtrar productos por tipo" value={productTypeFilter} onChange={(event) => { setProductTypeFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="producto">Productos</option><option value="servicio">Servicios</option></select></label>}{supportsActiveFilter && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar registros por estado" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="1">Activos</option><option value="0">Inactivos</option></select></label>}{supportsSearch && <label className="search-box"><span className="sr-only">Buscar registros</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPageNumber(1); }} placeholder="Buscar registros…" /></label>}<button className="icon-button refresh-button" aria-label="Actualizar" onClick={load}>↻</button></div></div>
       {error ? <div className="empty-state error-state"><span aria-hidden="true">!</span><strong>No se pudo cargar esta sección</strong><p>{error}</p><button className="secondary-button" onClick={load}>Reintentar</button></div>
         : loading ? <div className="table-loading"><span className="spinner" /> Cargando información…</div>
           : rows.length === 0 ? <div className="empty-state"><span aria-hidden="true">⌕</span><strong>No hay registros para mostrar</strong><p>Cuando haya información disponible en esta empresa, aparecerá aquí.</p></div>

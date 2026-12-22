@@ -463,6 +463,88 @@ class CatalogoProductosApiTest extends TestCase
         ]);
     }
 
+    public function test_exportar_catalogo_incluye_productos_y_servicios_con_filtros_y_aislamiento(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('91999999991');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('91999999992');
+        $unidadA = $this->crearUnidad($empresaA, 'UNI-EXPORT', null);
+        $categoriaA = $this->crearCategoria($empresaA, 'CAT-EXPORT', 'Categoria exportada');
+
+        for ($indice = 1; $indice <= 22; $indice++) {
+            $codigo = $indice === 1 ? '=2+2' : 'CAT-EXPORT-'.str_pad((string) $indice, 2, '0', STR_PAD_LEFT);
+            $producto = $this->crearProducto($empresaA, $unidadA, $codigo, null);
+            $producto->update([
+                'nombre' => 'Producto exportado '.str_pad((string) $indice, 2, '0', STR_PAD_LEFT),
+                'descripcion' => $indice === 1 ? '=FORMULA' : 'Descripcion de catalogo',
+                'categoria_id' => $categoriaA->id,
+                'precio_venta' => '25.50',
+                'precio_compra_referencial' => '123.45',
+                'tipo_afectacion_tributaria' => 'catalogo_demo',
+            ]);
+        }
+
+        $servicio = $empresaA->productos()->create([
+            'unidad_medida_id' => $unidadA->id,
+            'codigo' => 'SER-EXPORT',
+            'nombre' => 'Servicio exportado',
+            'tipo' => 'servicio',
+            'precio_venta' => '50.00',
+            'controla_existencias' => false,
+            'activo' => true,
+        ]);
+        $inactivo = $this->crearProducto($empresaA, $unidadA, 'CAT-EXPORT-INACTIVO', null);
+        $inactivo->update(['nombre' => 'Producto exportado inactivo', 'activo' => false]);
+
+        $unidadB = $this->crearUnidad($empresaB, 'UNI-EXPORT', null);
+        $productoB = $this->crearProducto($empresaB, $unidadB, 'CAT-EXPORT-OTRA', null);
+        $productoB->update(['nombre' => 'Producto exportado de otra empresa']);
+
+        $csv = $this->solicitudConToken($tokenA)->get(
+            '/api/productos/exportar?buscar=Producto%20exportado&tipo=producto&activo=1&controla_existencias=1'
+        )->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+
+        $this->assertStringContainsString('producto_id,codigo_interno,codigo_barras,nombre,descripcion,tipo', $csv);
+        $this->assertStringContainsString('afectacion_tributaria_configurada', $csv);
+        $this->assertStringContainsString("'=2+2", $csv);
+        $this->assertStringContainsString("'=FORMULA", $csv);
+        $this->assertSame(22, substr_count($csv, 'Producto exportado'));
+        $this->assertStringContainsString('catalogo_demo', $csv);
+        $this->assertStringNotContainsString('123.45', $csv);
+        $this->assertStringNotContainsString('Servicio exportado', $csv);
+        $this->assertStringNotContainsString('inactivo', $csv);
+        $this->assertStringNotContainsString('otra empresa', $csv);
+        $this->assertDatabaseHas('productos', ['id' => $servicio->id, 'empresa_id' => $empresaA->id, 'tipo' => 'servicio']);
+
+        $this->solicitudConToken($tokenA)->get('/api/productos/exportar?empresa_id='.$empresaB->getKey())
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $csvEmpresaB = $this->solicitudConToken($tokenB)->get('/api/productos/exportar?buscar=Producto%20exportado')
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('Producto exportado de otra empresa', $csvEmpresaB);
+        $this->assertStringNotContainsString('Producto exportado 01', $csvEmpresaB);
+    }
+
+    public function test_exportar_catalogo_exige_autenticacion_y_permisos_de_productos_y_reportes(): void
+    {
+        [, $empresa, $tokenAdministrador] = $this->prepararAdministrador('91999999993');
+        $soloProductos = User::factory()->create();
+        $empresa->usuarios()->attach($soloProductos->id, ['rol' => 'usuario', 'activo' => true]);
+        $this->asignarPermisos($soloProductos, $empresa, 'solo-productos-exportar', ['productos.ver']);
+        $tokenSoloProductos = $this->crearToken($soloProductos, $empresa, 'solo-productos');
+
+        $soloReporte = User::factory()->create();
+        $empresa->usuarios()->attach($soloReporte->id, ['rol' => 'usuario', 'activo' => true]);
+        $this->asignarPermisos($soloReporte, $empresa, 'solo-reporte-productos', ['reportes.exportar']);
+        $tokenSoloReporte = $this->crearToken($soloReporte, $empresa, 'solo-reporte');
+
+        $this->getJson('/api/productos/exportar')->assertUnauthorized();
+        $this->solicitudConToken($tokenSoloProductos)->get('/api/productos/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenSoloReporte)->get('/api/productos/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenAdministrador)->get('/api/productos/exportar')->assertOk();
+    }
+
     private function prepararAdministrador(string $documento): array
     {
         $usuario = User::factory()->create();

@@ -7790,3 +7790,42 @@ test('oculta exportacion de terceros sin permiso de reporte', async ({ page }) =
   await navegarA(page, 'Clientes y proveedores');
   await expect(page.getByRole('button', { name: 'Exportar terceros CSV' })).toHaveCount(0);
 });
+
+
+test('exporta el catalogo de productos y servicios con filtros visibles', async ({ page }) => {
+  await interceptarApi(page, ['productos.ver', 'reportes.exportar']);
+  const exportaciones = [];
+  await page.route('**/api/productos/exportar**', async (route) => {
+    const solicitud = route.request();
+    const url = new URL(solicitud.url());
+    exportaciones.push({ path: url.pathname, query: url.searchParams, autorizacion: solicitud.headers().authorization });
+    await route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFproducto_id,codigo_interno,nombre\r\n7,SKU-01,Servicio demo\r\n' });
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Productos y servicios');
+  await expect(page.getByRole('button', { name: 'Exportar catálogo CSV' })).toBeVisible();
+
+  await page.getByRole('textbox', { name: 'Buscar registros' }).fill('Servicio demo');
+  await page.getByRole('combobox', { name: 'Filtrar productos por tipo' }).selectOption('servicio');
+  await page.getByRole('combobox', { name: 'Filtrar registros por estado' }).selectOption('1');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar catálogo CSV' }).click();
+  expect((await descarga).suggestedFilename()).toMatch(/^catalogo_productos_\d{4}-\d{2}-\d{2}\.csv$/);
+
+  expect(exportaciones).toHaveLength(1);
+  expect(exportaciones[0].path).toBe('/api/productos/exportar');
+  expect(exportaciones[0].autorizacion).toBe('Bearer pat-ui-e2e');
+  expect(exportaciones[0].query.get('buscar')).toBe('Servicio demo');
+  expect(exportaciones[0].query.get('tipo')).toBe('servicio');
+  expect(exportaciones[0].query.get('activo')).toBe('1');
+  expect(exportaciones[0].query.has('empresa_id')).toBe(false);
+  expect(exportaciones[0].query.has('page')).toBe(false);
+  expect(exportaciones[0].query.has('por_pagina')).toBe(false);
+});
+
+test('oculta la exportacion del catalogo sin permiso de reportes', async ({ page }) => {
+  await interceptarApi(page, ['productos.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Productos y servicios');
+  await expect(page.getByRole('button', { name: 'Exportar catálogo CSV' })).toHaveCount(0);
+});

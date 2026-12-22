@@ -7,6 +7,8 @@ use App\Models\Empresa;
 use App\Models\Producto;
 use App\Models\TrasladoInventario;
 use App\Services\CalculoTotalesVentaService;
+use App\Support\CsvSeguro;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProductoController extends Controller
 {
@@ -28,27 +31,74 @@ class ProductoController extends Controller
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
-        $consulta = $this->empresaDelContexto($request)->productos()
+        $consulta = $this->consultaFiltrada($this->empresaDelContexto($request), $filtros)
             ->with(['categoria', 'unidadMedida'])
             ->orderBy('nombre')
             ->orderBy('id');
 
-        if (isset($filtros['buscar'])) {
-            $termino = $filtros['buscar'];
-            $consulta->where(function ($consulta) use ($termino): void {
-                $consulta->where('codigo', 'like', '%'.$termino.'%')
-                    ->orWhere('codigo_barras', 'like', '%'.$termino.'%')
-                    ->orWhere('nombre', 'like', '%'.$termino.'%');
-            });
-        }
-
-        foreach (['tipo', 'activo', 'controla_existencias'] as $filtro) {
-            if (array_key_exists($filtro, $filtros)) {
-                $consulta->where($filtro, $filtros[$filtro]);
-            }
-        }
-
         return response()->json(['productos' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function exportar(Request $request): StreamedResponse
+    {
+        $this->authorize('productos.ver');
+        $this->authorize('reportes.exportar');
+        $request->headers->set('Accept', 'application/json');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
+            'tipo' => ['sometimes', Rule::in(['producto', 'servicio'])],
+            'activo' => ['sometimes', 'boolean'],
+            'controla_existencias' => ['sometimes', 'boolean'],
+        ]);
+        $consulta = $this->consultaFiltrada($this->empresaDelContexto($request), $filtros)
+            ->with([
+                'categoria:id,empresa_id,nombre',
+                'unidadMedida:id,empresa_id,codigo,descripcion,simbolo',
+            ]);
+
+        return response()->streamDownload(static function () use ($consulta): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'producto_id', 'codigo_interno', 'codigo_barras', 'nombre', 'descripcion', 'tipo',
+                'categoria', 'unidad_codigo', 'unidad_descripcion', 'unidad_simbolo', 'precio_venta',
+                'afectacion_tributaria_configurada',
+                'controla_existencias', 'controla_lotes', 'controla_vencimientos', 'controla_series', 'activo',
+            ]);
+
+            foreach ($consulta->select([
+                'id', 'categoria_id', 'unidad_medida_id', 'codigo', 'codigo_barras', 'nombre', 'descripcion',
+                'tipo', 'precio_venta', 'tipo_afectacion_tributaria', 'controla_existencias', 'controla_lotes', 'controla_vencimientos',
+                'controla_series', 'activo',
+            ])->lazyById(250) as $producto) {
+                fputcsv($salida, [
+                    $producto->id,
+                    CsvSeguro::texto($producto->codigo),
+                    CsvSeguro::texto($producto->codigo_barras ?? ''),
+                    CsvSeguro::texto($producto->nombre),
+                    CsvSeguro::texto($producto->descripcion ?? ''),
+                    CsvSeguro::texto($producto->tipo),
+                    CsvSeguro::texto($producto->categoria?->nombre ?? ''),
+                    CsvSeguro::texto($producto->unidadMedida?->codigo ?? ''),
+                    CsvSeguro::texto($producto->unidadMedida?->descripcion ?? ''),
+                    CsvSeguro::texto($producto->unidadMedida?->simbolo ?? ''),
+                    CsvSeguro::texto($producto->precio_venta),
+                    CsvSeguro::texto($producto->tipo_afectacion_tributaria ?? ''),
+                    $producto->controla_existencias ? 'si' : 'no',
+                    $producto->controla_lotes ? 'si' : 'no',
+                    $producto->controla_vencimientos ? 'si' : 'no',
+                    $producto->controla_series ? 'si' : 'no',
+                    $producto->activo ? 'activo' : 'inactivo',
+                ]);
+            }
+
+            fclose($salida);
+        }, 'catalogo_productos.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function store(Request $request, CalculoTotalesVentaService $calculoTotales): JsonResponse
@@ -195,6 +245,29 @@ class ProductoController extends Controller
         });
 
         return response()->json(['message' => 'Producto o servicio eliminado lógicamente.']);
+    }
+
+    /** @param array<string, mixed> $filtros */
+    private function consultaFiltrada(Empresa $empresa, array $filtros): HasMany
+    {
+        $consulta = $empresa->productos();
+
+        if (isset($filtros['buscar'])) {
+            $termino = $filtros['buscar'];
+            $consulta->where(function ($consulta) use ($termino): void {
+                $consulta->where('codigo', 'like', '%'.$termino.'%')
+                    ->orWhere('codigo_barras', 'like', '%'.$termino.'%')
+                    ->orWhere('nombre', 'like', '%'.$termino.'%');
+            });
+        }
+
+        foreach (['tipo', 'activo', 'controla_existencias'] as $filtro) {
+            if (array_key_exists($filtro, $filtros)) {
+                $consulta->where($filtro, $filtros[$filtro]);
+            }
+        }
+
+        return $consulta;
     }
 
     private function empresaDelContexto(Request $request): Empresa

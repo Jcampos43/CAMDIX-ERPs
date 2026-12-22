@@ -236,6 +236,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 
     Route::get('/productos', [ProductoController::class, 'index']);
     Route::post('/productos', [ProductoController::class, 'store']);
+    Route::get('/productos/exportar', [ProductoController::class, 'exportar']);
     Route::get('/productos/{producto}', [ProductoController::class, 'show']);
     Route::put('/productos/{producto}', [ProductoController::class, 'update']);
     Route::patch('/productos/{producto}', [ProductoController::class, 'update']);
