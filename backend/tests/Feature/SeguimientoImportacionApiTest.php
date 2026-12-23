@@ -528,6 +528,60 @@ class SeguimientoImportacionApiTest extends TestCase
         $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 2);
     }
 
+    public function test_resumen_de_gastos_separa_monedas_exporta_y_respeta_el_aislamiento(): void
+    {
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('resumen-gastos-a');
+        [$orden, , , $almacen] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'RESUMEN-GASTOS');
+        $recepcionA = $this->registrarRecepcionParcial($empresaA, $usuarioA, $orden, $almacen);
+        $recepcionB = $this->registrarRecepcionParcial($empresaA, $usuarioA, $orden, $almacen);
+        $embarqueA = $this->crearSeguimiento($tokenA, [$orden->getKey()], 'BL-RESUMEN-GASTOS');
+        $rutaRecepciones = "/api/compras/embarques/{$embarqueA}/recepciones";
+        $this->solicitudConToken($tokenA)->postJson($rutaRecepciones, [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcionA->getKey(), $recepcionB->getKey()],
+        ])->assertCreated();
+
+        $ruta = "/api/compras/embarques/{$embarqueA}/gastos-preliminares";
+        foreach ([['USD', '10.01'], ['PEN', '7.09']] as [$moneda, $importe]) {
+            $this->solicitudConToken($tokenA)->postJson($ruta, [
+                'clave_idempotencia' => (string) Str::uuid(), 'concepto' => 'Referencia '.$moneda,
+                'fecha_referencia' => '2026-12-22', 'moneda' => $moneda, 'importe_referencial' => $importe,
+            ])->assertCreated();
+        }
+
+        $resumen = $this->solicitudConToken($tokenA)->getJson($ruta.'/resumen')
+            ->assertOk()
+            ->assertJsonPath('resumen_gastos_importacion_preliminares.seguimiento_importacion_id', $embarqueA)
+            ->assertJsonPath('resumen_gastos_importacion_preliminares.conversion_moneda', false)
+            ->assertJsonPath('resumen_gastos_importacion_preliminares.costo_capitalizado', false)
+            ->json('resumen_gastos_importacion_preliminares');
+        $monedas = collect($resumen['monedas'])->keyBy('moneda');
+        $this->assertCount(2, $monedas);
+        $this->assertSame('10.01', $monedas['USD']['importe_referencial']);
+        $this->assertSame('10.01', $monedas['USD']['importe_distribuido']);
+        $this->assertSame('0.00', $monedas['USD']['diferencia_referencial']);
+        $this->assertTrue($monedas['USD']['distribucion_completa']);
+        $this->assertSame(2, $monedas['USD']['cantidad_recepciones']);
+        $this->assertSame('7.09', $monedas['PEN']['importe_referencial']);
+        $this->assertSame('7.09', $monedas['PEN']['importe_distribuido']);
+
+        $csv = $this->solicitudConToken($tokenA)->get($ruta.'/resumen/exportar')
+            ->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8')->streamedContent();
+        $this->assertStringContainsString("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString('USD', $csv);
+        $this->assertStringContainsString('PEN', $csv);
+        $this->assertStringContainsString('10.01', $csv);
+        $this->assertStringContainsString('7.09', $csv);
+
+        [$empresaB, , $tokenB] = $this->prepararAdministrador('resumen-gastos-b');
+        $this->solicitudConToken($tokenB)->getJson($ruta.'/resumen')->assertNotFound();
+        $tokenConsulta = $this->tokenConPermisos($empresaA, 'lector-resumen-importacion', ['compras.importaciones.ver']);
+        $this->solicitudConToken($tokenConsulta)->get($ruta.'/resumen/exportar')->assertForbidden();
+        $this->solicitudConToken($tokenA)->getJson($ruta.'/resumen?empresa_id='.$empresaB->getKey())->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        Auth::forgetGuards();
+        $this->flushHeaders()->getJson($ruta.'/resumen')->assertUnauthorized();
+    }
+
     public function test_gasto_preliminar_no_cruza_empresa_no_acepta_contexto_del_cliente_y_exige_recepciones(): void
     {
         [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('gasto-islamiento-a');

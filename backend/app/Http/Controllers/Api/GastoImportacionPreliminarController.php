@@ -5,11 +5,55 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Services\GastoImportacionPreliminarService;
+use App\Support\CsvSeguro;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GastoImportacionPreliminarController extends Controller
 {
+    public function resumen(Request $request, string $embarque, GastoImportacionPreliminarService $gastos): JsonResponse
+    {
+        $this->authorize('compras.importaciones.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+
+        return response()->json([
+            'resumen_gastos_importacion_preliminares' => $gastos->resumen($this->empresaActual($request), (int) $embarque),
+        ]);
+    }
+
+    public function exportarResumen(Request $request, string $embarque, GastoImportacionPreliminarService $gastos): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('compras.importaciones.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+        $resumen = $gastos->resumen($this->empresaActual($request), (int) $embarque);
+
+        return response()->streamDownload(static function () use ($resumen): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'referencia_transporte', 'estado', 'moneda', 'cantidad_referencias', 'importe_referencial',
+                'importe_distribuido', 'diferencia_referencial', 'lineas_distribuidas', 'cantidad_recepciones',
+                'distribucion_completa', 'costo_capitalizado',
+            ]);
+            foreach ($resumen['monedas'] as $moneda) {
+                fputcsv($salida, [
+                    CsvSeguro::texto($resumen['referencia_transporte']), CsvSeguro::texto($resumen['estado']),
+                    CsvSeguro::texto($moneda['moneda']), $moneda['cantidad_referencias'], $moneda['importe_referencial'],
+                    $moneda['importe_distribuido'], $moneda['diferencia_referencial'], $moneda['lineas_distribuidas'],
+                    $moneda['cantidad_recepciones'], $moneda['distribucion_completa'] ? 'si' : 'no', 'no',
+                ]);
+            }
+
+            fclose($salida);
+        }, sprintf('gastos_importacion_preliminares_%d.csv', (int) $embarque), ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     public function index(Request $request, string $embarque, GastoImportacionPreliminarService $gastos): JsonResponse
     {
         $this->authorize('compras.importaciones.ver');

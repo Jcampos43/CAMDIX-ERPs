@@ -3499,3 +3499,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - El reporte requiere permiso de consulta contable; la descarga requiere tambien exportacion. Filtra por periodo de la empresa activa y no publica saldos ni se presenta como reporte oficial. No se agregaron migraciones.
 - Verificacion dirigida: **7 pruebas / 104 aserciones**, E2E de voucher + reporte + descarga **1/1**, frontend **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. Regresion backend completa con PHP 8.3: **536 pruebas / 6.747 aserciones aprobadas**. Playwright completo mas reciente antes de esta ampliacion: **225 aprobadas / 12 integraciones MariaDB optativas omitidas**; la E2E modificada paso dirigida.
 - Siguiente bloque programable: reporte de gastos/distribuciones de importacion persistidos por moneda, sin conversion ni capitalizacion. MariaDB aislada/E2E real para las migraciones del 23/12 sigue pendiente. ERP **79%** / MVP navegable **98%**.
+
+## Resumen de gastos preliminares de importacion - 2026-12-23
+
+- Se agrego consulta y exportacion CSV del resumen de gastos guardados por expediente, agrupado por moneda original, con cantidad de referencias, total referencial, total distribuido, diferencia, recepciones y consistencia.
+- El endpoint usa el expediente de la empresa activa, rechaza `empresa_id`, exige permisos separados para consulta/exportacion y neutraliza texto peligroso en CSV. La pantalla del detalle muestra el resumen sin mezclar monedas ni convertir, capitalizar o modificar inventario.
+- Sin migraciones ni escrituras financieras. Pruebas del modulo de importaciones **17/17 / 174 aserciones**; frontend E2E dirigida **1/1**; unitarias **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. Rutas verificadas con middleware Sanctum, contexto y limites SaaS.
+- Siguiente bloque identificado en el propio plan contable: configuracion de reglas de integracion guardadas solo como borradores/revision, sin activacion automatica ni publicacion. Los importes, contrapartidas finales y tratamiento PCGE seguiran sin asumirse ni ejecutarse.
+- Pendientes: MariaDB aislada, E2E React-Laravel-MariaDB y concurrencia en las migraciones/operaciones nuevas del 23/12. No se conecto a MariaDB. ERP **79%** / MVP navegable **98%**.

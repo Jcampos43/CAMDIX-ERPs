@@ -2520,3 +2520,14 @@ ERP **79%** / MVP navegable **98%** se mantiene sin inflar por pruebas con mocks
 ERP **79%** / MVP navegable **98%** se mantiene; cobertura mock y pruebas SQLite no acreditan integracion productiva.
 
 Verificacion de esta actualizacion: PHPUnit **536/536, 6.747 aserciones**; E2E dirigida de contabilidad **1/1**; unitarias frontend **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se conecto a MariaDB.
+
+## Resumen preliminar de importaciones implementado - 2026-12-23
+
+- **Terminado:** consulta y exportacion de totales de documentos/gastos de referencia y sus distribuciones guardadas, agrupados estrictamente por moneda. No se convierten importes ni se calcula costo capitalizable.
+- **Terminado:** tabla compacta en el detalle de importacion, estados de carga/error/reintento y descarga condicionada a `reportes.exportar`; el backend vuelve a validar `compras.importaciones.ver` y el expediente de la empresa activa.
+- **Pruebas:** `SeguimientoImportacionApiTest` **17/17, 174 aserciones**; E2E del flujo de importacion y resumen **1/1**; frontend **26/26**, ESLint, build, Pint, rutas y diff check aprobados.
+- **Pendiente de programacion:** espacio de configuracion de reglas de integracion contable guardadas como borrador/revision, sin activar eventos ni crear vouchers automáticamente. Debe incluir API, permisos, relaciones a cuentas de la misma empresa, pantalla y pruebas. No asumir reglas PCGE, bases de calculo o reconocimiento definitivo.
+- **Pruebas pendientes:** MariaDB aislada, E2E React-Laravel-MariaDB y concurrencia; requieren preflight de un destino aislado autorizado. No se puede declarar integracion real por SQLite o API mock.
+- **Bloqueado profesionalmente/externamente:** contabilizacion definitiva, WIP y recepcion valorizada; emision fiscal y catalogos oficiales SUNAT completos.
+
+La suite backend completa mas reciente anterior a esta ampliacion fue **536/536**. Esta ampliacion cerro con regresion completa del modulo afectado, no con una segunda suite general. ERP **79%** / MVP navegable **98%**.

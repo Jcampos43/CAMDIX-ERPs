@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest } from './api';
+import { apiBlob, apiRequest } from './api';
 
 const collectionFrom = (response, key) => response?.[key]?.data ?? [];
 const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '' };
@@ -15,12 +15,16 @@ function idempotencyKey() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export default function GastosImportacionPreliminaresPanel({ token, embarqueId, puedeGestionar = false, onNotice }) {
+export default function GastosImportacionPreliminaresPanel({ token, embarqueId, puedeGestionar = false, puedeExportar = false, onNotice }) {
   const [pagina, setPagina] = useState(1);
   const [lista, setLista] = useState({ embarqueId: null, gastos: [], paginacion: null });
   const [estadoCarga, setEstadoCarga] = useState({ embarqueId: null, cargando: false, error: '' });
   const [guardando, setGuardando] = useState(false);
+  const [resumenEstado, setResumenEstado] = useState({ embarqueId: null, cargando: false, error: '', resumen: null });
+  const [exportandoResumen, setExportandoResumen] = useState(false);
+  const [errorExportacion, setErrorExportacion] = useState('');
   const solicitud = useRef(0);
+  const solicitudResumen = useRef(0);
   const [borradorFormulario, setBorradorFormulario] = useState({ embarqueId: null, campos: formularioInicial });
   const formulario = borradorFormulario.embarqueId === embarqueId ? borradorFormulario.campos : formularioInicial;
   const listaVigente = lista.embarqueId === embarqueId;
@@ -29,6 +33,10 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
   const estadoCargaVigente = estadoCarga.embarqueId === embarqueId;
   const cargando = estadoCargaVigente && estadoCarga.cargando;
   const error = estadoCargaVigente ? estadoCarga.error : '';
+  const resumenVigente = resumenEstado.embarqueId === embarqueId;
+  const resumen = resumenVigente ? resumenEstado.resumen : null;
+  const cargandoResumen = resumenVigente && resumenEstado.cargando;
+  const errorResumen = resumenVigente ? resumenEstado.error : '';
 
   const cargar = useCallback(async (paginaSolicitada = 1) => {
     if (!embarqueId) {
@@ -58,15 +66,35 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
     }
   }, [embarqueId, token]);
 
+  const cargarResumen = useCallback(async () => {
+    if (!embarqueId) return;
+    const actual = ++solicitudResumen.current;
+    setResumenEstado((anterior) => ({ embarqueId, cargando: true, error: '', resumen: anterior.embarqueId === embarqueId ? anterior.resumen : null }));
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/gastos-preliminares/resumen`, { token });
+      if (solicitudResumen.current === actual) {
+        setResumenEstado({ embarqueId, cargando: false, error: '', resumen: response?.resumen_gastos_importacion_preliminares ?? null });
+      }
+    } catch (cause) {
+      if (solicitudResumen.current === actual) {
+        setResumenEstado({ embarqueId, cargando: false, error: cause?.message || 'No se pudo calcular el resumen preliminar.', resumen: null });
+      }
+    }
+  }, [embarqueId, token]);
+
   useEffect(() => {
     const temporizador = window.setTimeout(() => {
-      if (embarqueId) void cargar(1);
+      if (embarqueId) {
+        void cargar(1);
+        void cargarResumen();
+      }
     }, 0);
     return () => {
       window.clearTimeout(temporizador);
       solicitud.current += 1;
+      solicitudResumen.current += 1;
     };
-  }, [embarqueId, cargar]);
+  }, [embarqueId, cargar, cargarResumen]);
 
   const actualizar = (campo) => (event) => setBorradorFormulario((actual) => ({
     embarqueId,
@@ -90,11 +118,32 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
       });
       onNotice?.(response?.message || 'Gasto preliminar registrado.');
       setBorradorFormulario({ embarqueId, campos: formularioInicial });
-      await cargar(1);
+      await Promise.all([cargar(1), cargarResumen()]);
     } catch (cause) {
       setEstadoCarga({ embarqueId, cargando: false, error: cause?.message || 'No se pudo registrar el gasto preliminar.' });
     } finally {
       setGuardando(false);
+    }
+  };
+
+  const exportarResumen = async () => {
+    if (!embarqueId || !puedeExportar || exportandoResumen) return;
+    setExportandoResumen(true);
+    setErrorExportacion('');
+    try {
+      const blob = await apiBlob(`/compras/embarques/${embarqueId}/gastos-preliminares/resumen/exportar`, { token });
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `gastos_importacion_preliminares_${embarqueId}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setErrorExportacion(cause?.message || 'No se pudo exportar el resumen preliminar.');
+    } finally {
+      setExportandoResumen(false);
     }
   };
 
@@ -137,6 +186,23 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
       )}
 
       {error && <div className="form-error" role="alert">{error}<button type="button" className="secondary-button" onClick={() => cargar(pagina)}>Reintentar</button></div>}
+      <section className="importacion-preliminar-resumen" aria-labelledby="resumen-gastos-importacion-titulo">
+        <div className="section-heading">
+          <div><h4 id="resumen-gastos-importacion-titulo">Resumen referencial por moneda</h4><p>No convierte monedas ni capitaliza costos.</p></div>
+          <div className="button-row">
+            <button className="secondary-button" type="button" onClick={cargarResumen} disabled={cargandoResumen}>Actualizar resumen</button>
+            {puedeExportar && <button className="secondary-button" type="button" onClick={exportarResumen} disabled={exportandoResumen || cargandoResumen}>{exportandoResumen ? 'Preparando CSV…' : 'Exportar resumen CSV'}</button>}
+          </div>
+        </div>
+        {errorResumen && <div className="form-error" role="alert">{errorResumen}<button type="button" className="secondary-button" onClick={cargarResumen}>Reintentar</button></div>}
+        {errorExportacion && <div className="form-error" role="alert">{errorExportacion}</div>}
+        {cargandoResumen && <div className="table-loading" role="status">Calculando resumen…</div>}
+        {!cargandoResumen && !errorResumen && resumen && (resumen.monedas.length === 0 ? <p className="empty-state">Sin importes referenciales registrados.</p> : <div className="table-scroll"><table>
+          <caption className="sr-only">Resumen de gastos de importación por moneda, sin conversión ni capitalización</caption>
+          <thead><tr><th>Moneda</th><th>Referencias</th><th>Importe</th><th>Distribuido</th><th>Diferencia</th><th>Recepciones</th><th>Distribución</th></tr></thead>
+          <tbody>{resumen.monedas.map((moneda) => <tr key={moneda.moneda}><th scope="row">{moneda.moneda}</th><td>{moneda.cantidad_referencias}</td><td>{moneda.importe_referencial}</td><td>{moneda.importe_distribuido}</td><td>{moneda.diferencia_referencial}</td><td>{moneda.cantidad_recepciones}</td><td>{moneda.distribucion_completa ? 'Completa' : 'Revisar'}</td></tr>)}</tbody>
+        </table></div>)}
+      </section>
       {cargando && <div className="table-loading" role="status" aria-live="polite">Consultando gastos de referencia…</div>}
       {!cargando && !error && gastos.length === 0 && <p className="empty-state">No hay gastos preliminares registrados para este expediente.</p>}
       {!cargando && !error && gastos.length > 0 && (

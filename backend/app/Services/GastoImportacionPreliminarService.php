@@ -31,6 +31,76 @@ class GastoImportacionPreliminarService
             ->through(fn (GastoImportacionPreliminar $gasto): array => $this->representar($gasto));
     }
 
+    /** @return array<string, mixed> */
+    public function resumen(Empresa $empresa, int $embarqueId): array
+    {
+        $embarque = $this->embarque($empresa, $embarqueId);
+        $monedas = [];
+        $gastos = DB::table('gastos_importacion_preliminares')
+            ->where('empresa_id', $empresa->getKey())
+            ->where('seguimiento_importacion_id', $embarque->getKey())
+            ->select(['id', 'moneda', 'importe_referencial'])
+            ->orderBy('id');
+
+        foreach ($gastos->cursor() as $gasto) {
+            $moneda = (string) $gasto->moneda;
+            $monedas[$moneda] ??= [
+                'moneda' => $moneda,
+                'cantidad_referencias' => 0,
+                'importe_referencial' => BigDecimal::zero()->toScale(2),
+                'importe_distribuido' => BigDecimal::zero()->toScale(2),
+                'lineas_distribuidas' => 0,
+                'recepciones' => [],
+            ];
+            $monedas[$moneda]['cantidad_referencias']++;
+            $monedas[$moneda]['importe_referencial'] = $monedas[$moneda]['importe_referencial']
+                ->plus(BigDecimal::of((string) $gasto->importe_referencial)->toScale(2));
+        }
+
+        $distribuciones = DB::table('gasto_importacion_distribuciones_preliminares as distribucion')
+            ->join('gastos_importacion_preliminares as gasto', function ($join): void {
+                $join->on('gasto.empresa_id', '=', 'distribucion.empresa_id')
+                    ->on('gasto.id', '=', 'distribucion.gasto_importacion_preliminar_id');
+            })
+            ->where('gasto.empresa_id', $empresa->getKey())
+            ->where('gasto.seguimiento_importacion_id', $embarque->getKey())
+            ->select(['gasto.moneda', 'distribucion.recepcion_compra_id', 'distribucion.importe_referencial_distribuido'])
+            ->orderBy('gasto.moneda')->orderBy('distribucion.id');
+
+        foreach ($distribuciones->cursor() as $distribucion) {
+            $moneda = (string) $distribucion->moneda;
+            if (! isset($monedas[$moneda])) {
+                continue;
+            }
+            $monedas[$moneda]['importe_distribuido'] = $monedas[$moneda]['importe_distribuido']
+                ->plus(BigDecimal::of((string) $distribucion->importe_referencial_distribuido)->toScale(2));
+            $monedas[$moneda]['lineas_distribuidas']++;
+            $monedas[$moneda]['recepciones'][(int) $distribucion->recepcion_compra_id] = true;
+        }
+
+        foreach ($monedas as &$resumen) {
+            $diferencia = $resumen['importe_referencial']->minus($resumen['importe_distribuido']);
+            $resumen['importe_referencial'] = $resumen['importe_referencial']->__toString();
+            $resumen['importe_distribuido'] = $resumen['importe_distribuido']->__toString();
+            $resumen['diferencia_referencial'] = $diferencia->__toString();
+            $resumen['distribucion_completa'] = $diferencia->isZero();
+            $resumen['cantidad_recepciones'] = count($resumen['recepciones']);
+            unset($resumen['recepciones']);
+        }
+        unset($resumen);
+
+        return [
+            'seguimiento_importacion_id' => (int) $embarque->getKey(),
+            'referencia_transporte' => $embarque->referencia_transporte,
+            'estado' => 'preliminar_no_contabilizado',
+            'monedas' => array_values($monedas),
+            'conversion_moneda' => false,
+            'costo_capitalizado' => false,
+            'inventario_actualizado' => false,
+            'asiento_generado' => false,
+        ];
+    }
+
     /** @return array{gasto:GastoImportacionPreliminar,creado:bool} */
     public function registrar(Empresa $empresa, User $usuario, int $embarqueId, array $datos): array
     {

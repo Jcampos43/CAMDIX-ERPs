@@ -6,7 +6,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
   const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], exportUrl: null, orderRequests: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], expenseSummaryRequests: [], expenseSummaryExports: [], exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -51,6 +51,18 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
       return respond(route, 201, { seguimiento_importacion: shipment });
     }
     if (url.pathname === '/api/compras/embarques/801' && method === 'GET') return respond(route, 200, { seguimiento_importacion: state.shipments[0] });
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/resumen' && method === 'GET') {
+      state.expenseSummaryRequests.push(url);
+      return respond(route, 200, { resumen_gastos_importacion_preliminares: {
+        seguimiento_importacion_id: 801, referencia_transporte: 'BL-EXP-2026-101', estado: 'preliminar_no_contabilizado',
+        conversion_moneda: false, costo_capitalizado: false, inventario_actualizado: false, asiento_generado: false,
+        monedas: state.expenses.length ? [{ moneda: 'USD', cantidad_referencias: 1, importe_referencial: '125.50', importe_distribuido: '125.50', diferencia_referencial: '0.00', lineas_distribuidas: 1, cantidad_recepciones: 1, distribucion_completa: true }] : [],
+      } });
+    }
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/resumen/exportar' && method === 'GET') {
+      state.expenseSummaryExports.push(url);
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFmoneda,importe_referencial,importe_distribuido\\r\\nUSD,125.50,125.50\\r\\n' });
+    }
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'GET') return respond(route, 200, { gastos_importacion_preliminares: { data: state.expenses, current_page: 1, last_page: 1, total: state.expenses.length } });
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'POST') {
       state.expensePayload = request.postDataJSON();
@@ -111,13 +123,23 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   await detailDialog.getByLabel('Concepto').fill('Flete internacional de referencia');
   await detailDialog.getByLabel('Referencia de soporte').fill('COT-FLETE-01');
   await detailDialog.getByLabel('Fecha de referencia').fill('2026-12-21');
-  await detailDialog.getByLabel('Moneda').selectOption('USD');
+  await detailDialog.locator('.importacion-preliminar-form select').selectOption('USD');
   await detailDialog.getByLabel('Importe referencial').fill('125.50');
   await detailDialog.getByRole('button', { name: 'Registrar referencia' }).click();
   await expect(detailDialog.getByText('Flete internacional de referencia')).toBeVisible();
   expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50' });
   expect(state.expensePayload).not.toHaveProperty('empresa_id');
   expect(state.expensePayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  const tablaResumen = detailDialog.getByRole('table', { name: /Resumen de gastos de importación por moneda/ });
+  await expect(tablaResumen).toContainText('125.50');
+  await expect(tablaResumen).toContainText('Completa');
+  const descargaResumen = page.waitForEvent('download');
+  await detailDialog.getByRole('button', { name: 'Exportar resumen CSV' }).click();
+  expect((await descargaResumen).suggestedFilename()).toBe('gastos_importacion_preliminares_801.csv');
+  expect(state.expenseSummaryRequests.length).toBeGreaterThanOrEqual(1);
+  expect(state.expenseSummaryRequests.every((url) => !url.searchParams.has('empresa_id'))).toBe(true);
+  expect(state.expenseSummaryExports).toHaveLength(1);
+  expect(state.expenseSummaryExports[0].searchParams.has('empresa_id')).toBe(false);
 
   expect(state.createPayload).not.toHaveProperty('empresa_id');
   expect(state.createPayload.ordenes_compra_ids).toEqual([purchase.id, secondPurchase.id]);
