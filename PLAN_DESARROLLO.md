@@ -2508,3 +2508,15 @@ Las tres migraciones aditivas del 23/12 permanecen pendientes de MariaDB. El cie
 4. Avanzar otros modulos independientes de validacion profesional o SUNAT; mantener final posting, ingreso valorizado de produccion y emision fiscal apagados.
 
 ERP **79%** / MVP navegable **98%** se mantiene sin inflar por pruebas con mocks o migraciones pendientes.
+
+## Prioridad actualizada - balanza preliminar lista - 2026-12-23
+
+- **Terminado:** balanza informativa de vouchers en borrador, agrupada por cuenta/moneda, con descuadre y CSV seguro. Permisos empresariales y periodo se validan en backend; no se contabiliza.
+- **Pendiente de programacion:** reporte de importacion sobre los gastos/distribuciones ya persistidos, por moneda y sin sumar monedas distintas ni capitalizar. Luego avanzar integraciones nuevas solo donde exista una brecha concreta.
+- **Pruebas pendientes:** MariaDB/InnoDB aislada para migraciones y escrituras nuevas, E2E real React-Laravel-MariaDB y concurrencia; no usar `camdix_erp` ni demo como sustituto de una base aislada.
+- **Bloqueado por validacion profesional:** publicar vouchers, asientos definitivos, WIP y recepcion valorizada de producto terminado.
+- **Bloqueado por validacion oficial externa:** emision fiscal real y catalogos SUNAT no verificados integralmente.
+
+ERP **79%** / MVP navegable **98%** se mantiene; cobertura mock y pruebas SQLite no acreditan integracion productiva.
+
+Verificacion de esta actualizacion: PHPUnit **536/536, 6.747 aserciones**; E2E dirigida de contabilidad **1/1**; unitarias frontend **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se conecto a MariaDB.

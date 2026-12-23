@@ -8,11 +8,13 @@ use App\Models\Empresa;
 use App\Models\PeriodoContable;
 use App\Models\User;
 use App\Services\ContabilidadPreliminarService;
+use App\Support\CsvSeguro;
 use Brick\Math\BigDecimal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ContabilidadPreliminarController extends Controller
 {
@@ -97,6 +99,49 @@ class ContabilidadPreliminarController extends Controller
         ]);
 
         return response()->json(['comprobantes_contables_borrador' => $this->contabilidad->comprobantes($this->empresaActual($request), isset($datos['periodo_contable_id']) ? (int) $datos['periodo_contable_id'] : null)]);
+    }
+
+    public function balanzaPreliminar(Request $request): JsonResponse
+    {
+        $this->authorize('contabilidad.comprobantes.ver');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'], 'periodo_contable_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        return response()->json(['balanza_preliminar' => $this->contabilidad->balanzaPreliminar($this->empresaActual($request), (int) $datos['periodo_contable_id'])]);
+    }
+
+    public function exportarBalanzaPreliminar(Request $request): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('contabilidad.comprobantes.ver');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'], 'periodo_contable_id' => ['required', 'integer', 'min:1'],
+        ]);
+        $reporte = $this->contabilidad->balanzaPreliminar($this->empresaActual($request), (int) $datos['periodo_contable_id']);
+
+        return response()->streamDownload(static function () use ($reporte): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, ['periodo', 'estado_periodo', 'moneda', 'codigo_cuenta', 'cuenta', 'debe', 'haber', 'saldo_neto', 'descuadre_moneda', 'cantidad_comprobantes', 'oficial']);
+            foreach ($reporte['monedas'] as $moneda) {
+                foreach ($moneda['cuentas'] as $cuenta) {
+                    fputcsv($salida, [
+                        sprintf('%04d-%02d', $reporte['periodo']['anio'], $reporte['periodo']['mes']),
+                        CsvSeguro::texto($reporte['periodo']['estado']), CsvSeguro::texto($moneda['codigo_moneda']),
+                        CsvSeguro::texto($cuenta['codigo']), CsvSeguro::texto($cuenta['nombre']),
+                        $cuenta['debe'], $cuenta['haber'], $cuenta['saldo_neto'],
+                        $moneda['descuadre'], $moneda['cantidad_comprobantes'], 'no',
+                    ]);
+                }
+            }
+
+            fclose($salida);
+        }, sprintf('balanza_preliminar_%04d_%02d.csv', $reporte['periodo']['anio'], $reporte['periodo']['mes']), ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function crearBorrador(Request $request, string $periodo): JsonResponse

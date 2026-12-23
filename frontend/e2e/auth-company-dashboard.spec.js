@@ -8389,14 +8389,14 @@ test('oculta la exportacion del catalogo sin permiso de reportes', async ({ page
 test('prepara un comprobante contable preliminar desde el flujo empresarial', async ({ page }) => {
   const api = await interceptarApi(page, [
     'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
-    'contabilidad.comprobantes.borrador.crear',
+    'contabilidad.comprobantes.borrador.crear', 'reportes.exportar',
   ]);
   const cuentas = [
     { id: 901, codigo: '6101', nombre: 'Gastos operativos', activo: true },
     { id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', activo: true },
   ];
   const periodo = { id: 903, anio: 2026, mes: 12, estado: 'abierto', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-31' };
-  const estado = { cuerpo: null, comprobantes: [] };
+  const estado = { cuerpo: null, comprobantes: [], consultasBalanza: [], exportacionesBalanza: [] };
   const paginada = (datos) => ({ data: datos, current_page: 1, last_page: 1, per_page: 25, total: datos.length });
   await page.route('**/api/contabilidad/**', async (route) => {
     const request = route.request();
@@ -8405,6 +8405,18 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
     if (path === '/api/contabilidad/cuentas' && request.method() === 'GET') return responder(200, { cuentas_contables: paginada(cuentas) });
     if (path === '/api/contabilidad/periodos' && request.method() === 'GET') return responder(200, { periodos_contables: paginada([periodo]) });
     if (path === '/api/contabilidad/comprobantes-borrador' && request.method() === 'GET') return responder(200, { comprobantes_contables_borrador: paginada(estado.comprobantes) });
+    if (path === '/api/contabilidad/reportes/balanza-preliminar' && request.method() === 'GET') {
+      const url = new URL(request.url());
+      estado.consultasBalanza.push(url);
+      return responder(200, { balanza_preliminar: {
+        periodo: { id: 903, anio: 2026, mes: 12, estado: 'abierto' }, solo_borradores: true, oficial: false,
+        monedas: [{ codigo_moneda: 'PEN', cantidad_comprobantes: 1, total_debe: '125.50', total_haber: '125.49', descuadre: '0.01', cuadrada: false, cuentas: [{ cuenta_contable_id: 901, codigo: '6101', nombre: 'Gastos operativos', debe: '125.50', haber: '0.00', saldo_neto: '125.50' }, { cuenta_contable_id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', debe: '0.00', haber: '125.49', saldo_neto: '-125.49' }] }],
+      } });
+    }
+    if (path === '/api/contabilidad/reportes/balanza-preliminar/exportar' && request.method() === 'GET') {
+      estado.exportacionesBalanza.push(new URL(request.url()));
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFperiodo,moneda,codigo_cuenta,cuenta,debe,haber\\r\\n2026-12,PEN,6101,Gastos operativos,125.50,125.50\\r\\n' });
+    }
     if (path === '/api/contabilidad/periodos/903/comprobantes-borrador' && request.method() === 'POST') {
       estado.cuerpo = request.postDataJSON();
       estado.comprobantes = [{ id: 904, fecha: estado.cuerpo.fecha, glosa: estado.cuerpo.glosa, codigo_moneda: estado.cuerpo.codigo_moneda, total_debe: '125.50', total_haber: '125.50', descuadre: '0.00', estado: 'borrador', periodo }];
@@ -8416,7 +8428,7 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, 'Contabilidad preliminar');
   await expect(page.getByRole('heading', { name: /Preparaci/ })).toBeVisible();
-  await expect(page.getByRole('note')).toContainText('No se publican');
+  await expect(page.getByRole('note').filter({ hasText: 'No se publican' })).toBeVisible();
   await page.getByLabel('Periodo abierto').selectOption('903');
   await page.getByLabel('Fecha', { exact: true }).fill('2026-12-23');
   await page.getByLabel('Glosa', { exact: true }).fill('Registro preliminar de prueba');
@@ -8432,6 +8444,19 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
   expect(estado.cuerpo.lineas).toHaveLength(2);
   expect(estado.cuerpo.lineas[0]).toMatchObject({ cuenta_contable_id: 901, debe: '125.50', haber: '0' });
   expect(estado.cuerpo.lineas[1]).toMatchObject({ cuenta_contable_id: 902, debe: '0', haber: '125.50' });
+  await page.getByLabel('Periodo de borradores').selectOption('903');
+  await page.getByRole('button', { name: 'Consultar balanza' }).click();
+  await expect(page.getByRole('heading', { name: 'Balanza preliminar por borradores' })).toBeVisible();
+  await expect(page.getByText('PEN · 1 comprobantes')).toBeVisible();
+  await expect(page.getByRole('table', { name: /Balanza preliminar de PEN/ })).toContainText('Descuadre');
+  const exportacion = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar balanza CSV' }).click();
+  expect((await exportacion).suggestedFilename()).toBe('balanza_preliminar_2026_12.csv');
+  expect(estado.consultasBalanza).toHaveLength(1);
+  expect(estado.consultasBalanza[0].searchParams.get('periodo_contable_id')).toBe('903');
+  expect(estado.consultasBalanza[0].searchParams.has('empresa_id')).toBe(false);
+  expect(estado.exportacionesBalanza).toHaveLength(1);
+  expect(estado.exportacionesBalanza[0].searchParams.has('empresa_id')).toBe(false);
   expect(api.selecciones).toEqual([{ empresa_id: empresa.id }]);
 });
 

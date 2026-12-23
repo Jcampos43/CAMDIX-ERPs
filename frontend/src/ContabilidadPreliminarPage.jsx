@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 
 const LINEA_VACIA = { cuenta_contable_id: '', glosa: '', lado: 'debe', importe: '' };
 
@@ -25,6 +25,11 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [borradorForm, setBorradorForm] = useState({ periodo_contable_id: '', fecha: new Date().toISOString().slice(0, 10), codigo_moneda: 'PEN', glosa: '', lineas: [{ ...LINEA_VACIA }, { ...LINEA_VACIA, lado: 'haber' }] });
   const [saving, setSaving] = useState('');
   const [formError, setFormError] = useState('');
+  const [periodoBalanzaId, setPeriodoBalanzaId] = useState('');
+  const [balanza, setBalanza] = useState(null);
+  const [balanzaLoading, setBalanzaLoading] = useState(false);
+  const [balanzaExportando, setBalanzaExportando] = useState(false);
+  const [balanzaError, setBalanzaError] = useState('');
   const sequence = useRef(0);
   const idempotency = useRef(null);
   const canSeeAccounts = permissions.includes('contabilidad.cuentas.ver');
@@ -32,6 +37,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const canSeePeriods = permissions.includes('contabilidad.periodos.ver');
   const canManagePeriods = !readOnly && permissions.includes('contabilidad.periodos.gestionar');
   const canSeeDrafts = permissions.includes('contabilidad.comprobantes.ver');
+  const canExport = permissions.includes('reportes.exportar');
   const canCreateDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.crear');
   const accounts = collectionFrom(cuentasResult, 'cuentas_contables');
   const periods = collectionFrom(periodosResult, 'periodos_contables');
@@ -55,6 +61,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       setPeriodosResult(periodResult);
       setBorradoresResult(draftResult);
       setBorradorForm((actual) => ({ ...actual, periodo_contable_id: actual.periodo_contable_id || String(collectionFrom(periodResult, 'periodos_contables').find((period) => period.estado === 'abierto')?.id || '') }));
+      setPeriodoBalanzaId((actual) => actual || String(collectionFrom(periodResult, 'periodos_contables')[0]?.id || ''));
     } catch (failure) {
       if (current === sequence.current) setError(failure.message);
     } finally {
@@ -123,6 +130,57 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
   }
 
+  async function loadBalanza(event) {
+    event.preventDefault();
+    setBalanzaError('');
+    setBalanzaLoading(true);
+    try {
+      const response = await apiRequest(`/contabilidad/reportes/balanza-preliminar?periodo_contable_id=${encodeURIComponent(periodoBalanzaId)}`, { token });
+      setBalanza(response?.balanza_preliminar ?? null);
+    } catch (failure) {
+      setBalanza(null);
+      setBalanzaError(failure.message || 'No se pudo consultar la balanza preliminar.');
+    } finally { setBalanzaLoading(false); }
+  }
+
+  async function exportarBalanza() {
+    if (!canExport || !periodoBalanzaId) return;
+    setBalanzaError('');
+    setBalanzaExportando(true);
+    try {
+      const blob = await apiBlob(`/contabilidad/reportes/balanza-preliminar/exportar?periodo_contable_id=${encodeURIComponent(periodoBalanzaId)}`, { token });
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `balanza_preliminar_${balanza?.periodo?.anio ?? 'periodo'}_${String(balanza?.periodo?.mes ?? '').padStart(2, '0')}.csv`;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (failure) {
+      setBalanzaError(failure.message || 'No se pudo exportar la balanza preliminar.');
+    } finally { setBalanzaExportando(false); }
+  }
+
+  const balanceSection = canSeeDrafts && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-balance-title">
+    <header className="accounting-section-heading"><div><h2 id="accounting-balance-title">Balanza preliminar por borradores</h2><p>Los importes se separan por moneda y solo incluyen comprobantes no publicados.</p></div></header>
+    <div className="inline-info" role="note">Este resumen no es una balanza oficial ni genera saldos contables. Puede mostrar descuadres de comprobantes en preparaciÃ³n.</div>
+    <form className="accounting-inline-form" onSubmit={loadBalanza}>
+      <label><span>Periodo de borradores</span><select required value={periodoBalanzaId} onChange={(event) => { setPeriodoBalanzaId(event.target.value); setBalanza(null); setBalanzaError(''); }}><option value="">Selecciona periodo</option>{periods.map((period) => <option key={period.id} value={period.id}>{period.anio}-{String(period.mes).padStart(2, '0')} Â· {period.estado}</option>)}</select></label>
+      <button className="primary-button" type="submit" disabled={balanzaLoading || !periodoBalanzaId}>{balanzaLoading ? 'Consultando…' : 'Consultar balanza'}</button>
+      {canExport && balanza && <button className="secondary-button" type="button" onClick={exportarBalanza} disabled={balanzaExportando}>{balanzaExportando ? 'Exportando…' : 'Exportar balanza CSV'}</button>}
+    </form>
+    {balanzaError && <ApiError error={balanzaError} />}
+    {balanzaLoading && <div className="table-loading" role="status">Consultando importes de borradores…</div>}
+    {balanza && <div className="accounting-balance-results" aria-live="polite">
+      <p className="muted">Periodo {balanza.periodo.anio}-{String(balanza.periodo.mes).padStart(2, '0')} · {balanza.periodo.estado} · Solo borradores</p>
+      {balanza.monedas.length === 0 ? <div className="empty-state"><strong>Sin líneas de borrador</strong><p>El periodo seleccionado no tiene vouchers para resumir.</p></div> : balanza.monedas.map((moneda) => <section className="accounting-balance-currency" key={moneda.codigo_moneda} aria-label={`Balanza en ${moneda.codigo_moneda}`}>
+        <h3>{moneda.codigo_moneda} · {moneda.cantidad_comprobantes} comprobantes</h3>
+        <div className="table-scroll"><table><caption className="sr-only">Balanza preliminar de {moneda.codigo_moneda}; no oficial</caption><thead><tr><th>Código</th><th>Cuenta</th><th>Debe</th><th>Haber</th><th>Saldo neto</th></tr></thead><tbody>{moneda.cuentas.map((cuenta) => <tr key={cuenta.cuenta_contable_id}><td>{cuenta.codigo}</td><td>{cuenta.nombre}</td><td>{cuenta.debe}</td><td>{cuenta.haber}</td><td>{cuenta.saldo_neto}</td></tr>)}</tbody><tfoot><tr><th colSpan="2">Total {moneda.codigo_moneda}</th><th>{moneda.total_debe}</th><th>{moneda.total_haber}</th><th>{moneda.descuadre === '0.00' ? 'Cuadrada' : `Descuadre ${moneda.descuadre}`}</th></tr></tfoot></table></div>
+      </section>)}
+    </div>}
+  </section>;
+
   return <section className="content-page accounting-preliminary-page" aria-labelledby="accounting-preliminary-title">
     <header className="page-heading"><div><span className="eyebrow">CONTABILIDAD · PRELIMINAR</span><h1 id="accounting-preliminary-title">Preparación contable</h1><p>Cuentas manuales, periodos de trabajo y comprobantes en borrador para {company?.nombre_comercial || company?.razon_social || 'la empresa activa'}.</p></div><button type="button" className="icon-button refresh-button" aria-label="Actualizar contabilidad" onClick={load} disabled={loading}>↻</button></header>
     <div className="inline-info" role="note">Los comprobantes permanecen en borrador. No se publican, no contabilizan y no cambian inventario, cuentas por cobrar ni cuentas por pagar.</div>
@@ -173,5 +231,6 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       {loading ? <div className="table-loading" role="status">Cargando borradores…</div> : drafts.length === 0 ? <div className="empty-state"><strong>Sin comprobantes preliminares</strong><p>Los borradores no crean saldos ni movimientos oficiales.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Comprobantes contables preliminares</caption><thead><tr><th>Fecha</th><th>Periodo</th><th>Glosa</th><th>Moneda</th><th>Debe</th><th>Haber</th><th>Descuadre</th><th>Estado</th></tr></thead><tbody>{drafts.map((draft) => <tr key={draft.id}><td>{draft.fecha}</td><td>{draft.periodo?.anio}-{String(draft.periodo?.mes ?? '').padStart(2, '0')}</td><td>{draft.glosa}</td><td>{draft.codigo_moneda}</td><td>{draft.total_debe ?? '—'}</td><td>{draft.total_haber ?? '—'}</td><td>{draft.descuadre ?? '—'}</td><td>{draft.estado}</td></tr>)}</tbody></table></div>}
       {pagination?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de comprobantes preliminares"><button type="button" className="secondary-button" disabled={loading || pagina <= 1} onClick={() => setPagina((actual) => actual - 1)}>Anterior</button><span aria-live="polite">Página {pagination.current_page} de {pagination.last_page}</span><button type="button" className="secondary-button" disabled={loading || pagina >= pagination.last_page} onClick={() => setPagina((actual) => actual + 1)}>Siguiente</button></div>}
     </section>}
+    {balanceSection}
   </section>;
 }

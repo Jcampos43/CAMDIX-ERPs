@@ -3492,3 +3492,10 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - No se ejecuto E2E React-Laravel-MariaDB ni concurrencia InnoDB para estas migraciones: no se identifico en esta ejecucion un destino MariaDB de pruebas aislado con preflight vigente y autorizacion de esquema. No se conecto a `camdix_erp`, a la demo ni a esquemas historicos.
 - El estado del producto permanece ERP **79%** / MVP navegable **98%**: las pruebas Playwright usan API simulada y las migraciones nuevas aun no tienen evidencia de ejecucion en MariaDB aislada.
 - Pendiente programable inmediato: reporte de balanza preliminar a partir de vouchers guardados, con separacion explicita de borradores y sin presentarla como estado financiero oficial. Pendiente de validacion profesional: reglas finales PCGE, WIP y contabilizacion definitiva. Pendiente externo: habilitar emision fiscal tras validar artefactos SUNAT vigentes.
+
+## Balanza contable preliminar - 2026-12-23
+
+- Se implemento la consulta y exportacion CSV de la balanza preliminar a partir de vouchers guardados en borrador. Agrupa importes exactos por cuenta y moneda, conserva descuadres y neutraliza formulas en celdas de texto.
+- El reporte requiere permiso de consulta contable; la descarga requiere tambien exportacion. Filtra por periodo de la empresa activa y no publica saldos ni se presenta como reporte oficial. No se agregaron migraciones.
+- Verificacion dirigida: **7 pruebas / 104 aserciones**, E2E de voucher + reporte + descarga **1/1**, frontend **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. Regresion backend completa con PHP 8.3: **536 pruebas / 6.747 aserciones aprobadas**. Playwright completo mas reciente antes de esta ampliacion: **225 aprobadas / 12 integraciones MariaDB optativas omitidas**; la E2E modificada paso dirigida.
+- Siguiente bloque programable: reporte de gastos/distribuciones de importacion persistidos por moneda, sin conversion ni capitalizacion. MariaDB aislada/E2E real para las migraciones del 23/12 sigue pendiente. ERP **79%** / MVP navegable **98%**.

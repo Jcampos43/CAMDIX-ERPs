@@ -105,6 +105,96 @@ class ContabilidadPreliminarService
             ->orderByDesc('fecha')->orderByDesc('id')->paginate(25);
     }
 
+    /**
+     * Calcula una balanza informativa solo con vouchers en borrador, separada por moneda.
+     * No representa saldos oficiales ni modifica la contabilidad.
+     *
+     * @return array<string, mixed>
+     */
+    public function balanzaPreliminar(Empresa $empresa, int $periodoId): array
+    {
+        $periodo = PeriodoContable::query()->where('empresa_id', $empresa->getKey())->whereKey($periodoId)->firstOrFail();
+        $consulta = DB::table('comprobante_contable_borrador_lineas as linea')
+            ->join('comprobantes_contables_borrador as comprobante', function ($join): void {
+                $join->on('comprobante.empresa_id', '=', 'linea.empresa_id')
+                    ->on('comprobante.id', '=', 'linea.comprobante_contable_borrador_id');
+            })
+            ->join('cuentas_contables as cuenta', function ($join): void {
+                $join->on('cuenta.empresa_id', '=', 'linea.empresa_id')
+                    ->on('cuenta.id', '=', 'linea.cuenta_contable_id');
+            })
+            ->where('comprobante.empresa_id', $empresa->getKey())
+            ->where('comprobante.periodo_contable_id', $periodo->getKey())
+            ->where('comprobante.estado', ComprobanteContableBorrador::ESTADO_BORRADOR)
+            ->select([
+                'comprobante.id as comprobante_id', 'comprobante.codigo_moneda',
+                'cuenta.id as cuenta_id', 'cuenta.codigo', 'cuenta.nombre', 'linea.debe', 'linea.haber',
+            ])
+            ->orderBy('comprobante.codigo_moneda')->orderBy('cuenta.codigo')->orderBy('linea.numero_linea');
+
+        $monedas = [];
+        foreach ($consulta->cursor() as $linea) {
+            $moneda = (string) $linea->codigo_moneda;
+            $cuentaId = (int) $linea->cuenta_id;
+            if (! isset($monedas[$moneda])) {
+                $monedas[$moneda] = [
+                    'codigo_moneda' => $moneda,
+                    'total_debe' => BigDecimal::zero()->toScale(2),
+                    'total_haber' => BigDecimal::zero()->toScale(2),
+                    'comprobantes' => [],
+                    'cuentas' => [],
+                ];
+            }
+            if (! isset($monedas[$moneda]['cuentas'][$cuentaId])) {
+                $monedas[$moneda]['cuentas'][$cuentaId] = [
+                    'cuenta_contable_id' => $cuentaId, 'codigo' => (string) $linea->codigo,
+                    'nombre' => (string) $linea->nombre,
+                    'debe' => BigDecimal::zero()->toScale(2),
+                    'haber' => BigDecimal::zero()->toScale(2),
+                ];
+            }
+
+            $debe = BigDecimal::of((string) $linea->debe)->toScale(2);
+            $haber = BigDecimal::of((string) $linea->haber)->toScale(2);
+            $monedas[$moneda]['cuentas'][$cuentaId]['debe'] = $monedas[$moneda]['cuentas'][$cuentaId]['debe']->plus($debe);
+            $monedas[$moneda]['cuentas'][$cuentaId]['haber'] = $monedas[$moneda]['cuentas'][$cuentaId]['haber']->plus($haber);
+            $monedas[$moneda]['total_debe'] = $monedas[$moneda]['total_debe']->plus($debe);
+            $monedas[$moneda]['total_haber'] = $monedas[$moneda]['total_haber']->plus($haber);
+            $monedas[$moneda]['comprobantes'][(int) $linea->comprobante_id] = true;
+        }
+
+        foreach ($monedas as &$resumen) {
+            $resumen['cuentas'] = array_values(array_map(static function (array $cuenta): array {
+                $saldo = $cuenta['debe']->minus($cuenta['haber']);
+
+                return [
+                    'cuenta_contable_id' => $cuenta['cuenta_contable_id'], 'codigo' => $cuenta['codigo'],
+                    'nombre' => $cuenta['nombre'], 'debe' => $cuenta['debe']->__toString(),
+                    'haber' => $cuenta['haber']->__toString(), 'saldo_neto' => $saldo->__toString(),
+                ];
+            }, $resumen['cuentas']));
+            $descuadre = $resumen['total_debe']->minus($resumen['total_haber']);
+            $resumen['total_debe'] = $resumen['total_debe']->__toString();
+            $resumen['total_haber'] = $resumen['total_haber']->__toString();
+            $resumen['descuadre'] = $descuadre->abs()->__toString();
+            $resumen['cuadrada'] = $descuadre->isZero();
+            $resumen['cantidad_comprobantes'] = count($resumen['comprobantes']);
+            unset($resumen['comprobantes']);
+        }
+        unset($resumen);
+
+        return [
+            'periodo' => [
+                'id' => (int) $periodo->getKey(), 'anio' => (int) $periodo->anio, 'mes' => (int) $periodo->mes,
+                'estado' => $periodo->estado,
+            ],
+            'monedas' => array_values($monedas),
+            'solo_borradores' => true,
+            'oficial' => false,
+            'alcance' => 'Resumen informativo de vouchers en borrador. No es una balanza oficial ni genera saldos contables.',
+        ];
+    }
+
     /** @return array{comprobante:ComprobanteContableBorrador,repetida:bool} */
     public function crearBorrador(Empresa $empresa, User $usuario, int $periodoId, array $datos): array
     {

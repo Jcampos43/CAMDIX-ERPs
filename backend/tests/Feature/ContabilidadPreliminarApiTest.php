@@ -79,6 +79,57 @@ class ContabilidadPreliminarApiTest extends TestCase
         $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
     }
 
+    public function test_balanza_preliminar_agrega_borradores_por_cuenta_y_moneda_sin_publicar_saldos(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuentaPen = $this->crearCuenta($token, 'BALPEN-9001', '=Cuenta de referencia');
+        $periodo = $this->crearPeriodo($token);
+        $this->crearBorrador($token, $periodo, $cuentaPen, 'bal-pen-001', '10.01', '10.00');
+        $cuentaUsd = $this->crearCuenta($token, 'BALUSD-9002', 'Cuenta USD');
+        $this->crearBorrador($token, $periodo, $cuentaUsd, 'bal-usd-001', '5.25', '5.25', 'USD');
+
+        $reporte = $this->solicitud($token)->getJson('/api/contabilidad/reportes/balanza-preliminar?periodo_contable_id='.$periodo)
+            ->assertOk()->assertJsonPath('balanza_preliminar.solo_borradores', true)
+            ->assertJsonPath('balanza_preliminar.oficial', false)
+            ->assertJsonPath('balanza_preliminar.periodo.id', $periodo)
+            ->json('balanza_preliminar');
+        $monedas = collect($reporte['monedas'])->keyBy('codigo_moneda');
+        $this->assertSame('10.01', $monedas['PEN']['total_debe']);
+        $this->assertSame('10.00', $monedas['PEN']['total_haber']);
+        $this->assertSame('0.01', $monedas['PEN']['descuadre']);
+        $this->assertFalse($monedas['PEN']['cuadrada']);
+        $this->assertSame('5.25', $monedas['USD']['total_debe']);
+        $this->assertSame('5.25', $monedas['USD']['total_haber']);
+        $this->assertTrue($monedas['USD']['cuadrada']);
+        $this->assertSame('=Cuenta de referencia', $monedas['PEN']['cuentas'][0]['nombre']);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', ['empresa_id' => $empresa->getKey(), 'periodo_contable_id' => $periodo, 'estado' => 'borrador']);
+
+        $csv = $this->solicitud($token)->get('/api/contabilidad/reportes/balanza-preliminar/exportar?periodo_contable_id='.$periodo)
+            ->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8')->streamedContent();
+        $this->assertStringContainsString("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=Cuenta de referencia", $csv);
+        $this->assertStringContainsString('PEN', $csv);
+        $this->assertStringContainsString('USD', $csv);
+    }
+
+    public function test_balanza_preliminar_rechaza_periodo_de_otra_empresa_y_requiere_permiso(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $periodoB = $this->crearPeriodo($tokenB);
+
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/reportes/balanza-preliminar?periodo_contable_id='.$periodoB)->assertNotFound();
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/reportes/balanza-preliminar')->assertUnprocessable()->assertJsonValidationErrors(['periodo_contable_id']);
+
+        $usuario = User::factory()->create();
+        $empresaA->usuarios()->attach($usuario->getKey(), ['rol' => 'lector', 'activo' => true]);
+        $tokenLector = $this->token($usuario, $empresaA, 'lector-balanza');
+        $this->solicitud($tokenLector)->getJson('/api/contabilidad/reportes/balanza-preliminar?periodo_contable_id='.$periodoB)->assertForbidden();
+        Auth::forgetGuards();
+        $this->flushHeaders()->getJson('/api/contabilidad/reportes/balanza-preliminar?periodo_contable_id='.$periodoB)->assertUnauthorized();
+        $this->assertSame(2, Empresa::query()->count());
+    }
+
     public function test_no_cruza_empresas_ni_acepta_contexto_o_publicacion_del_cliente(): void
     {
         [$empresaA, $tokenA] = $this->prepararAdministrador();
@@ -217,12 +268,13 @@ class ContabilidadPreliminarApiTest extends TestCase
             ->assertCreated()->json('periodo_contable.id');
     }
 
-    private function crearBorrador(string $token, int $periodo, int $debe, string $key, string $importeDebe, string $importeHaber): int
+    private function crearBorrador(string $token, int $periodo, int $debe, string $key, string $importeDebe, string $importeHaber, string $moneda = 'PEN'): int
     {
-        $haber = $this->crearCuenta($token, 'H'.substr($key, -4), 'Haber');
+        $codigoHaber = 'H'.strtoupper(preg_replace('/[^A-Za-z0-9]/', '', $key));
+        $haber = $this->crearCuenta($token, $codigoHaber, 'Haber');
 
         return $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodo}/comprobantes-borrador", [
-            'fecha' => '2026-12-23', 'codigo_moneda' => 'PEN', 'glosa' => 'Borrador '.$key, 'clave_idempotencia' => $key,
+            'fecha' => '2026-12-23', 'codigo_moneda' => $moneda, 'glosa' => 'Borrador '.$key, 'clave_idempotencia' => $key,
             'lineas' => [
                 ['cuenta_contable_id' => $debe, 'debe' => $importeDebe, 'haber' => '0'],
                 ['cuenta_contable_id' => $haber, 'debe' => '0', 'haber' => $importeHaber],

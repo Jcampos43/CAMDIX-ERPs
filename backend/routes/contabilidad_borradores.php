@@ -9,6 +9,8 @@ return static function (): void {
         Route::get('/periodos', [ContabilidadPreliminarController::class, 'periodos'])->name('contabilidad.periodos.index');
         Route::get('/comprobantes-borrador', [ContabilidadPreliminarController::class, 'comprobantes'])->name('contabilidad.comprobantes.index');
         Route::get('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'mostrarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.show');
+        Route::get('/reportes/balanza-preliminar', [ContabilidadPreliminarController::class, 'balanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar');
+        Route::get('/reportes/balanza-preliminar/exportar', [ContabilidadPreliminarController::class, 'exportarBalanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar.exportar');
         Route::middleware('suscripcion.escritura')->group(function (): void {
             Route::post('/cuentas', [ContabilidadPreliminarController::class, 'crearCuenta'])->name('contabilidad.cuentas.store');
             Route::patch('/cuentas/{cuenta}', [ContabilidadPreliminarController::class, 'actualizarCuenta'])->whereNumber('cuenta')->name('contabilidad.cuentas.update');
