@@ -14,7 +14,7 @@ class VerificadorLimitesSuscripcionService
     /** @var list<string> */
     private const MODULOS = [
         'empresas', 'usuarios', 'roles', 'configuracion', 'terceros', 'productos', 'inventario',
-        'compras', 'ventas', 'caja', 'bancos', 'cuentas_por_cobrar', 'cuentas_por_pagar', 'reportes',
+        'compras', 'ventas', 'caja', 'bancos', 'cuentas_por_cobrar', 'cuentas_por_pagar', 'contabilidad', 'reportes',
     ];
 
     /** @var list<string> */
@@ -180,6 +180,7 @@ class VerificadorLimitesSuscripcionService
             'almacenes' => 'inventario',
             'inventario' => 'inventario',
             'compras' => 'compras',
+            'contabilidad' => 'contabilidad',
             'facturas-proveedor' => 'compras',
             'cotizaciones' => 'ventas',
             'ventas' => 'ventas',

@@ -3481,3 +3481,14 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificacion: E2E dirigida de ordenes **1/1**, frontend **26/26**, ESLint y Vite build aprobados; suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**.
 - No hubo cambios backend, migraciones ni escrituras MariaDB. ERP **79%** / MVP navegable **98%**, sin incremento por la mejora de un selector.
 - Siguiente: continuar con capacidades operativas independientes. La recepcion valorizada/WIP y los asientos definitivos siguen bloqueados por validacion profesional; importacion aduanera y emision fiscal requieren datos/reglas verificadas.
+
+## Importaciones, contabilidad preliminar y reporte operativo de fabricacion - 2026-12-23
+
+- Implementado seguimiento de gastos/documentos de referencia por expediente de importacion, con idempotencia y reparto preliminar por cantidad entre recepciones vinculadas. No crea facturas, cuentas por pagar, movimientos de inventario ni costo capitalizado.
+- Implementados catalogo empresarial de cuentas manuales, periodos mensuales y vouchers editables en borrador con validacion de cuentas, fechas, equilibrio visible e idempotencia. No hay mapeo PCGE supuesto ni contabilizacion/publicacion definitiva.
+- Implementados reporte paginado y exportacion CSV del avance operativo de fabricacion usando resultados persistidos, reservas, consumos y mermas. No representa WIP, costo ni ingreso de producto terminado a existencias.
+- Migraciones nuevas: `2026_12_23_100000_create_gastos_importacion_preliminares_tables.php`, `2026_12_23_110000_create_contabilidad_preliminar_tables.php` y `2026_12_23_111000_grant_contabilidad_preliminar_permissions.php`. No se aplicaron en MariaDB; solo se ejercitaron en las pruebas con SQLite.
+- Verificacion integrada: PHPUnit con PHP 8.3 **534 aprobadas / 6.704 aserciones**; Playwright **225 aprobadas / 12 integraciones MariaDB optativas omitidas**; unitarias frontend **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados. E2E dirigidas de importaciones, contabilidad y fabricacion **3/3**.
+- No se ejecuto E2E React-Laravel-MariaDB ni concurrencia InnoDB para estas migraciones: no se identifico en esta ejecucion un destino MariaDB de pruebas aislado con preflight vigente y autorizacion de esquema. No se conecto a `camdix_erp`, a la demo ni a esquemas historicos.
+- El estado del producto permanece ERP **79%** / MVP navegable **98%**: las pruebas Playwright usan API simulada y las migraciones nuevas aun no tienen evidencia de ejecucion en MariaDB aislada.
+- Pendiente programable inmediato: reporte de balanza preliminar a partir de vouchers guardados, con separacion explicita de borradores y sin presentarla como estado financiero oficial. Pendiente de validacion profesional: reglas finales PCGE, WIP y contabilizacion definitiva. Pendiente externo: habilitar emision fiscal tras validar artefactos SUNAT vigentes.

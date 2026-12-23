@@ -105,4 +105,11 @@ class SeguimientoImportacion extends Model
             ->where('empresa_id', $this->empresa_id)
             ->orderBy('id');
     }
+
+    public function gastosPreliminares(): HasMany
+    {
+        return $this->hasMany(GastoImportacionPreliminar::class, 'seguimiento_importacion_id')
+            ->where('empresa_id', $this->empresa_id)
+            ->orderByDesc('id');
+    }
 }

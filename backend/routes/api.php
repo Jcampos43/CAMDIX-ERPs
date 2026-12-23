@@ -400,3 +400,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/reportes/inventario', [ReportesController::class, 'inventario']);
     Route::get('/reportes/inventario/exportar', [ReportesController::class, 'exportarInventario']);
 });
+
+(require __DIR__.'/importaciones_gastos.php')();
+(require __DIR__.'/contabilidad_borradores.php')();
+require __DIR__.'/reportes_fabricacion.php';

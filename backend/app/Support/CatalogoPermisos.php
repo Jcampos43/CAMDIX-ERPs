@@ -30,6 +30,14 @@ final class CatalogoPermisos
             'configuracion.ver' => ['modulo' => 'configuracion', 'accion' => 'ver', 'descripcion' => 'Consultar parámetros generales de la empresa activa.'],
             'configuracion.gestionar' => ['modulo' => 'configuracion', 'accion' => 'gestionar', 'descripcion' => 'Crear, actualizar y eliminar parámetros generales de la empresa activa.'],
 
+            'contabilidad.cuentas.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_cuentas', 'descripcion' => 'Consultar las cuentas manuales configuradas para preparar comprobantes preliminares.'],
+            'contabilidad.cuentas.gestionar' => ['modulo' => 'contabilidad', 'accion' => 'gestionar_cuentas', 'descripcion' => 'Crear cuentas empresariales manuales y actualizar sus nombres o estado; no importa ni certifica un catálogo PCGE.'],
+            'contabilidad.periodos.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_periodos', 'descripcion' => 'Consultar periodos mensuales de trabajo contable de la empresa.'],
+            'contabilidad.periodos.gestionar' => ['modulo' => 'contabilidad', 'accion' => 'gestionar_periodos', 'descripcion' => 'Crear y cerrar periodos de trabajo preliminar; no publica ni contabiliza comprobantes.'],
+            'contabilidad.comprobantes.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_borradores', 'descripcion' => 'Consultar comprobantes contables guardados como borradores no publicados.'],
+            'contabilidad.comprobantes.borrador.crear' => ['modulo' => 'contabilidad', 'accion' => 'crear_borrador', 'descripcion' => 'Registrar vouchers preliminares; no genera asientos definitivos ni altera saldos o submódulos.'],
+            'contabilidad.comprobantes.borrador.editar' => ['modulo' => 'contabilidad', 'accion' => 'editar_borrador', 'descripcion' => 'Editar líneas de comprobantes que continúan en borrador y periodo abierto.'],
+
             'terceros.ver' => ['modulo' => 'terceros', 'accion' => 'ver', 'descripcion' => 'Consultar clientes y proveedores.'],
             'terceros.crear' => ['modulo' => 'terceros', 'accion' => 'crear', 'descripcion' => 'Registrar clientes y proveedores.'],
             'terceros.editar' => ['modulo' => 'terceros', 'accion' => 'editar', 'descripcion' => 'Modificar datos de clientes y proveedores.'],
@@ -181,6 +189,8 @@ final class CatalogoPermisos
                     'bancos.ver', 'bancos.configurar', 'bancos.registrar_movimientos', 'bancos.conciliar',
                     'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_cobrar.anular_cobros', 'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes',
                     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'cuentas_por_pagar.aprobar_pagos',
+                    'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver', 'contabilidad.periodos.gestionar',
+                    'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
                     'reportes.ver', 'reportes.exportar',
                 ],
             ],
@@ -200,6 +210,7 @@ final class CatalogoPermisos
                     'ventas.documentos_financieros.ver',
                     'caja.ver', 'caja.abrir', 'caja.cerrar', 'caja.registrar_ingresos', 'caja.registrar_egresos', 'caja.anular_movimientos',
                     'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
+                    'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
                 ],
             ],
             'vendedor' => [
@@ -246,6 +257,8 @@ final class CatalogoPermisos
                     'ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar',
                     'cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_cobros', 'cuentas_por_cobrar.anular_cobros', 'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes',
                     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'reportes.ver', 'reportes.exportar',
+                    'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver',
+                    'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
                 ],
             ],
             'consulta' => [

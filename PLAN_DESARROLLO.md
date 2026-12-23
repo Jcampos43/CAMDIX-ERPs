@@ -2456,3 +2456,55 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] E2E dirigida 1/1 incluye pagina 2, busqueda, cambio de empresa y seleccion; frontend 26/26, ESLint/build y suite Playwright 223 aprobadas / 12 integraciones MariaDB opt-in omitidas.
 - Sin cambios de backend, API, migraciones o MariaDB. ERP 79% / MVP navegable 98%.
 - Siguiente: continuar con capacidades operativas independientes; mantener contabilidad definitiva, WIP valorizado e integracion fiscal bloqueados hasta validaciones profesionales/oficiales correspondientes.
+
+## Priorizacion por brechas funcionales y bloqueos - 2026-12-23
+
+Esta matriz reemplaza el uso de pendientes historicos aislados como si describieran el estado actual. Solo se reabre una funcionalidad terminada ante una regresion reproducible.
+
+| Area | Estado funcional verificado | Trabajo programable restante | Dependencia/bloqueo real | Impacto |
+|---|---|---|---|---|
+| Fabricacion | Formulas versionadas, ordenes, reservas, consumo real idempotente con trazabilidad, mermas y avances preliminares existen. | Integraciones E2E/InnoDB solo para escenarios aun no cubiertos; extender reportes operativos si hay una brecha concreta. No duplicar consumo/reserva. | Recepcion de producto terminado valorizado, WIP y costo final requieren politica contable aprobada. | Alto |
+| Importaciones | Expedientes de embarque, vinculos a ordenes/recepciones, eventos, exportacion y previsualizacion de reparto por cantidades verificables. | Capturar conceptos/documentos de gasto de forma operativa y producir distribucion preliminar con fuentes verificables; sin duplicar facturas ni obligaciones. | Capitalizacion, recuperabilidad tributaria, bases por valor/peso/volumen y tipo de cambio requieren documentos fuente y revision contable/legal. | Alto |
+| Contabilidad | Existe propuesta configurable de politica y calculos preliminares; no se generan asientos definitivos. | Maestros/periodos configurables, reglas no publicadas y vouchers en borrador/reportes preliminares, sin mapa PCGE supuesto ni contabilizacion. | Catalogo PCGE completo, moneda funcional, reglas finales y aprobacion profesional antes de publicar/postear asientos. | Alto |
+| Comercial/compras/tesoreria | Circuitos principales de cotizacion, pedido, despacho/servicio, documentos no fiscales, factura proveedor, cartera, cobros/pagos, devolucion/reembolso y caja/bancos estan implementados. | Continuar solo ante brechas funcionales concretas; integrar sus saldos/documentos a borradores contables una vez disponibles. | Emision fiscal y reconocimiento contable definitivo no se derivan de documentos internos. | Alto |
+| Reportes | Hay reportes operativos, cartera, inventario, ventas, compras, servicios y exportaciones CSV por permisos. | Reportes contables preliminares dependen de periodos/vouchers; reportar importacion/produccion solo con fuentes persistidas. | Estados financieros oficiales requieren asientos y politica aprobada. | Medio/alto |
+| Administracion SaaS | Planes, limites configurables, prueba, activacion/renovacion manual y restricciones de escritura existen. | No se identifica un bloque de implementacion pendiente sin evidencia de brecha; pasarelas de pago no forman parte del MVP autorizado. | Cobro automatico requiere proveedor y credenciales externos. | Medio |
+| Facturacion electronica | La emision fiscal permanece deshabilitada; documentos comerciales internos no se declaran fiscales. | Componentes independientes comprobables pueden avanzar sin producir XML enviable ni activar emision. | Verificar artefactos oficiales completos/vigentes. El Anexo 8/Catalogo 03 completo no se pudo recuperar; la guia oficial solo muestra ejemplos. | Alto, bloqueado para emision |
+| Pruebas | SQLite y varias E2E/InnoDB selectivas tienen cobertura; no todas las integraciones optativas se ejecutan en la suite normal. | Completar E2E reales y concurrencia para bloques nuevos en esquemas MariaDB aislados verificados/autorizados; no usar la base principal. | Destino aislado y autorizado, fixtures ficticios y preflight satisfactorio. | Alto |
+| Preparacion productiva | No se ha publicado/deplegado. | Cerrar checklist operativo, monitoreo, secretos, respaldos/restauracion, politicas de sesion y pruebas de despliegue local reproducibles. | Dominios, certificados, credenciales y aceptacion operativa externa. | Alto, no bloquea desarrollo local |
+
+## Orden funcional activo - 2026-12-23
+
+1. Importaciones: gastos de referencia y distribucion preliminar sin crear CxP ni capitalizar.
+2. Contabilidad: periodos y vouchers editables en borrador sin asiento publicado; no asumir PCGE.
+3. Integrar y probar ambos flujos con contexto multiempresa, permisos, reversibilidad e idempotencia.
+4. Añadir reportes preliminares solo sobre datos persistidos y con su limite claramente visible.
+5. Ejecutar E2E/InnoDB aislados una vez haya preflight especifico y destino permitido.
+6. Mantener los bloqueos de recepcion valorizada/WIP, contabilizacion definitiva y emision fiscal separados del trabajo operativo.
+
+ERP **79%** / MVP navegable **98%** se conserva hasta verificar nuevos flujos integrados y cerrar las pruebas correspondientes.
+
+## Estado actualizado tras el bloque funcional integrado - 2026-12-23
+
+| Area | Estado actual | Siguiente trabajo programable | Bloqueo o prueba pendiente | Impacto |
+|---|---|---|---|---|
+| Fabricacion | Ordenes, reservas, consumo idempotente, mermas, resultados preliminares, reporte paginado y CSV operativo. | Usar el reporte operativo en consultas integradas; no duplicar operaciones ya terminadas. | Recepcion de producto terminado al inventario valorizado, WIP y costo permanecen deshabilitados hasta aprobar la politica. E2E/InnoDB de este bloque pendiente. | Alto |
+| Importaciones | Expedientes y eventos; documentos/gastos de referencia persistidos con clave idempotente y distribucion preliminar por cantidad entre recepciones de unidad comun. | Reportar los gastos/distribuciones persistidos y avanzar documentos de soporte con reglas de acceso y retencion verificables. | Capitalizacion, tratamiento tributario, bases de valor/peso/volumen y cambio requieren documentos y revision profesional; MariaDB aislada pendiente. | Alto |
+| Contabilidad | Cuentas manuales, periodos mensuales y vouchers balanceados/editables en borrador, con API y pantalla; ningun asiento se publica. | Balanza preliminar agregada solo de borradores; reglas de integracion permanecen configurables y no contabilizantes. | PCGE, moneda funcional, reglas definitivas y contabilizacion requieren aprobacion profesional. No llamar oficiales a reportes preliminares. | Alto |
+| Reportes | Reportes empresariales existentes y nuevo avance operativo de fabricacion con CSV. | Reporte preliminar contable y reporte de importaciones cuando las fuentes guardadas lo permitan. | Estados financieros oficiales esperan asientos aprobados; no se confirma E2E real MariaDB para migraciones del 23/12. | Medio/alto |
+| Comercial, compras y tesoreria | Circuitos funcionales existentes, sin cambios de reglas de negocio en este bloque. | Solo atender brechas reproducibles; integrar documentos a vouchers borrador despues de validar reglas. | La suite del navegador es mockeada; 12 pruebas reales optativas quedaron omitidas. | Alto |
+| Administracion SaaS | Planes, limites y activacion manual implementados. | Sin brecha nueva demostrada en este bloque. | Pasarela real depende de proveedor y credenciales externas; no requerida para desarrollo local. | Medio |
+| Facturacion electronica | Componentes internos de preparacion, sin emision fiscal. | Continuar piezas independientes solo si pueden validarse sin emitir ni inventar catálogos. | Anexos/Catalogos oficiales completos y vigentes pendientes de verificacion; emision continua apagada. | Alto, bloqueado para emision |
+| Pruebas | PHPUnit 534/534 y Playwright 225 aprobadas; 12 E2E reales opt-in omitidas. | Ejecutar E2E real y pruebas de concurrencia de las nuevas operaciones en MariaDB aislada. | Falta identificar y pasar preflight de una base aislada autorizada sin tocar bases principales o historicas. | Alto |
+| Preparacion productiva | Sin despliegue externo. | Mantener checklist y pruebas repetibles de despliegue. | Dominio, certificados, secretos, observabilidad y aceptacion manual dependen de recursos/operadores externos. | Alto, no bloquea desarrollo |
+
+Las tres migraciones aditivas del 23/12 permanecen pendientes de MariaDB. El cierre de este bloque se limita a SQLite, API simulada de Playwright, lint, build y estilo; no acredita ejecucion real ni concurrencia InnoDB.
+
+### Orden activo
+
+1. Implementar balanza preliminar de vouchers borrador, nunca como estado financiero oficial.
+2. Completar reportes de importacion sobre gastos/distribuciones persistidos, sin capitalizar.
+3. Ejecutar E2E real de los bloques nuevos solo tras preflight y destino MariaDB aislado/autorizado.
+4. Avanzar otros modulos independientes de validacion profesional o SUNAT; mantener final posting, ingreso valorizado de produccion y emision fiscal apagados.
+
+ERP **79%** / MVP navegable **98%** se mantiene sin inflar por pruebas con mocks o migraciones pendientes.

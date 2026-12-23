@@ -25,6 +25,8 @@ const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
 const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
 const FabricacionOrdenesPage = lazy(() => import('./FabricacionOrdenesPage.jsx'));
+const ReporteFabricacionOperativaPage = lazy(() => import('./ReporteFabricacionOperativaPage.jsx'));
+const ContabilidadPreliminarPage = lazy(() => import('./ContabilidadPreliminarPage.jsx'));
 const PoliticaContablePage = lazy(() => import('./PoliticaContablePage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
@@ -159,8 +161,10 @@ const MODULES = [
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
   { id: 'politica_contable', label: 'Política contable', icon: '▤', permission: 'configuracion.ver' },
+  { id: 'contabilidad', label: 'Contabilidad preliminar', icon: 'document', permission: 'contabilidad.cuentas.ver' },
   { id: 'fabricacion_formulas', label: 'Fórmulas de producción', icon: '▱', permission: 'fabricacion.formulas.ver', endpoint: '/fabricacion/formulas', key: 'formulas' },
   { id: 'fabricacion_ordenes', label: 'Órdenes de producción', icon: '▧', permission: 'fabricacion.ordenes.ver', endpoint: '/fabricacion/ordenes', key: 'ordenes' },
+  { id: 'reporte_fabricacion', label: 'Reporte de fabricación', icon: 'chart', permission: 'reportes.ver' },
   { id: 'importaciones', label: 'Seguimiento de importaciones', icon: 'receipt', permission: 'compras.importaciones.ver', endpoint: '/compras/embarques', key: 'seguimientos_importacion' },
 ];
 
@@ -177,6 +181,14 @@ function permisoVisibleModulo(module, permissions) {
     ].some((permission) => permissions.includes(permission));
 
     return permissions.includes('reportes.ver') || puedeExportarOperaciones;
+  }
+  if (module.id === 'reporte_fabricacion') {
+    const puedeConsultar = permissions.includes('reportes.ver');
+    const puedeExportar = permissions.includes('reportes.exportar');
+    return (puedeConsultar || puedeExportar) && permissions.includes('fabricacion.ordenes.ver');
+  }
+  if (module.id === 'contabilidad') {
+    return permissions.some((permission) => permission.startsWith('contabilidad.'));
   }
   if (module.id === 'movimientos_tesoreria') {
     return permissions.includes('caja.ver') || permissions.includes('bancos.ver');
@@ -198,6 +210,8 @@ function planPermiteModulo(id, modulosHabilitados) {
   const clavePorModulo = {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
+    reporte_fabricacion: ['reportes', 'inventario'],
+    contabilidad: 'contabilidad',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
     almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
     compras: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
@@ -222,6 +236,7 @@ function planPermitePermiso(permiso, modulosHabilitados) {
     inventario: 'inventario', fabricacion: 'inventario', compras: 'compras', ventas: 'ventas', caja: 'caja',
     bancos: 'bancos', cuentas_por_cobrar: 'cuentas_por_cobrar',
     cuentas_por_pagar: 'cuentas_por_pagar', reportes: 'reportes',
+    contabilidad: 'contabilidad',
   };
   const clave = clavePorPrefijo[prefijo];
   return clave ? modulosHabilitados.includes(clave) : true;
@@ -839,6 +854,10 @@ function App() {
               ? <FabricacionFormulasPage key={`${company.id}-fabricacion-formulas`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'fabricacion_ordenes'
               ? <FabricacionOrdenesPage key={`${company.id}-fabricacion-ordenes`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'reporte_fabricacion'
+              ? <ReporteFabricacionOperativaPage key={`${company.id}-reporte-fabricacion`} token={token} company={company} permissions={permisosVisibles} />
+            : activeModule?.id === 'contabilidad'
+              ? <ContabilidadPreliminarPage key={`${company.id}-contabilidad`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'reportes'
               ? <ReportsPage key={`${company.id}-reportes`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'antiguedad_saldos'

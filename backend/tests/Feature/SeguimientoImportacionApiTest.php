@@ -10,10 +10,12 @@ use App\Models\User;
 use App\Services\CompraService;
 use App\Services\ProvisionarAdministradorInicialService;
 use App\Services\SeguimientoImportacionService;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -27,6 +29,14 @@ class SeguimientoImportacionApiTest extends TestCase
     private int $documento = 94100000000;
 
     private int $secuencia = 1;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $registrarRutas = require base_path('routes/importaciones_gastos.php');
+        Route::prefix('api')->middleware('api')->group($registrarRutas);
+    }
 
     public function test_crea_lista_y_registra_transiciones_con_idempotencia(): void
     {
@@ -457,6 +467,98 @@ class SeguimientoImportacionApiTest extends TestCase
         } finally {
             DB::unprepared('DROP TRIGGER IF EXISTS seguimiento_importacion_evento_falla');
         }
+    }
+
+    public function test_registra_gasto_referencial_y_fija_distribucion_por_cantidad_con_idempotencia(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('gasto-preliminar');
+        [$orden, , , $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'GASTO');
+        $recepcionA = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $recepcionB = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-GASTO-PRELIMINAR');
+        $this->solicitudConToken($token)
+            ->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+                'clave_idempotencia' => (string) Str::uuid(),
+                'recepcion_compra_ids' => [$recepcionA->getKey(), $recepcionB->getKey()],
+            ])
+            ->assertCreated();
+
+        $datos = [
+            'clave_idempotencia' => 'e2a4ff31-6a9e-41c1-9329-a3a1183d2a18',
+            'concepto' => 'Cotización de flete internacional',
+            'referencia_documental' => 'COT-FLETE-778',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'USD',
+            'importe_referencial' => '10.01',
+        ];
+        $ruta = "/api/compras/embarques/{$embarque}/gastos-preliminares";
+        $respuestaInicial = $this->solicitudConToken($token)->postJson($ruta, $datos)
+            ->assertCreated()
+            ->assertJsonPath('gasto_importacion_preliminar.estado', 'preliminar_no_contabilizado')
+            ->assertJsonPath('gasto_importacion_preliminar.cuenta_por_pagar_creada', false)
+            ->assertJsonPath('gasto_importacion_preliminar.inventario_actualizado', false)
+            ->assertJsonPath('gasto_importacion_preliminar.asiento_generado', false)
+            ->assertJsonPath('gasto_importacion_preliminar.base_distribucion', 'cantidad');
+        $primero = $respuestaInicial->json('gasto_importacion_preliminar');
+        $this->assertCount(2, $primero['distribuciones']);
+
+        $this->solicitudConToken($token)->postJson($ruta, $datos)
+            ->assertOk()
+            ->assertJsonPath('gasto_importacion_preliminar.id', $primero['id']);
+        $this->solicitudConToken($token)->postJson($ruta, [...$datos, 'importe_referencial' => '10.02'])
+            ->assertStatus(409);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 2);
+
+        $listado = $this->solicitudConToken($token)->getJson($ruta.'?por_pagina=1')
+            ->assertOk()
+            ->assertJsonPath('gastos_importacion_preliminares.total', 1)
+            ->assertJsonPath('gastos_importacion_preliminares.data.0.usuario.id', $usuario->getKey())
+            ->json('gastos_importacion_preliminares.data.0');
+        $this->assertCount(2, $listado['distribuciones']);
+        $this->assertSame('2.0000', $listado['distribuciones'][0]['base_cantidad']);
+        $this->assertSame('5.00', $listado['distribuciones'][0]['importe_referencial_distribuido']);
+        $this->assertSame('5.01', $listado['distribuciones'][1]['importe_referencial_distribuido']);
+        $totalDistribuido = array_reduce(
+            $listado['distribuciones'],
+            static fn (BigDecimal $total, array $fila): BigDecimal => $total->plus($fila['importe_referencial_distribuido']),
+            BigDecimal::zero()->toScale(2),
+        );
+        $this->assertTrue($totalDistribuido->isEqualTo('10.01'));
+        $this->assertDatabaseCount('gastos_importacion_preliminares', 1);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 2);
+    }
+
+    public function test_gasto_preliminar_no_cruza_empresa_no_acepta_contexto_del_cliente_y_exige_recepciones(): void
+    {
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('gasto-islamiento-a');
+        [$empresaB, $usuarioB, $tokenB] = $this->prepararAdministrador('gasto-islamiento-b');
+        [$ordenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'GASTO-A');
+        $embarqueA = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-GASTO-A');
+        $rutaA = "/api/compras/embarques/{$embarqueA}/gastos-preliminares";
+        $datos = [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'concepto' => 'Referencia operativa',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'PEN',
+            'importe_referencial' => '25.00',
+        ];
+
+        $this->solicitudConToken($tokenA)->postJson($rutaA, $datos)->assertUnprocessable();
+        $this->solicitudConToken($tokenA)->postJson($rutaA, $datos + ['empresa_id' => $empresaB->getKey()])
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenB)->getJson($rutaA)->assertNotFound();
+        $this->solicitudConToken($tokenB)->postJson($rutaA, $datos)->assertNotFound();
+        $tokenConsulta = $this->tokenConPermisos($empresaA, 'consulta-gasto-preliminar', ['compras.importaciones.ver']);
+        $this->solicitudConToken($tokenConsulta)->getJson($rutaA)->assertOk();
+        $this->solicitudConToken($tokenConsulta)->postJson($rutaA, $datos)->assertForbidden();
+        $this->assertDatabaseCount('gastos_importacion_preliminares', 0);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 0);
+    }
+
+    public function test_gastos_importacion_preliminares_requieren_autenticacion(): void
+    {
+        $this->getJson('/api/compras/embarques/1/gastos-preliminares')->assertUnauthorized();
+        $this->postJson('/api/compras/embarques/1/gastos-preliminares', [])->assertUnauthorized();
     }
 
     private function prepararAdministrador(string $nombre): array

@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { apiRequest } from './api';
+
+const collectionFrom = (response, key) => response?.[key]?.data ?? [];
+const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '' };
+
+function idempotencyKey() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else bytes.forEach((_, index) => { bytes[index] = Math.floor(Math.random() * 256); });
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export default function GastosImportacionPreliminaresPanel({ token, embarqueId, puedeGestionar = false, onNotice }) {
+  const [pagina, setPagina] = useState(1);
+  const [lista, setLista] = useState({ embarqueId: null, gastos: [], paginacion: null });
+  const [estadoCarga, setEstadoCarga] = useState({ embarqueId: null, cargando: false, error: '' });
+  const [guardando, setGuardando] = useState(false);
+  const solicitud = useRef(0);
+  const [borradorFormulario, setBorradorFormulario] = useState({ embarqueId: null, campos: formularioInicial });
+  const formulario = borradorFormulario.embarqueId === embarqueId ? borradorFormulario.campos : formularioInicial;
+  const listaVigente = lista.embarqueId === embarqueId;
+  const gastos = listaVigente ? lista.gastos : [];
+  const paginacion = listaVigente ? lista.paginacion : null;
+  const estadoCargaVigente = estadoCarga.embarqueId === embarqueId;
+  const cargando = estadoCargaVigente && estadoCarga.cargando;
+  const error = estadoCargaVigente ? estadoCarga.error : '';
+
+  const cargar = useCallback(async (paginaSolicitada = 1) => {
+    if (!embarqueId) {
+      return;
+    }
+    const actual = ++solicitud.current;
+    setEstadoCarga({ embarqueId, cargando: true, error: '' });
+    try {
+      const result = await apiRequest(`/compras/embarques/${embarqueId}/gastos-preliminares?por_pagina=20&page=${paginaSolicitada}`, { token });
+      if (solicitud.current !== actual) return;
+      const collection = result?.gastos_importacion_preliminares;
+      setLista({ embarqueId, gastos: collectionFrom(result, 'gastos_importacion_preliminares'), paginacion: collection ? {
+        actual: Number(collection.current_page ?? paginaSolicitada),
+        ultima: Number(collection.last_page ?? 1),
+        total: Number(collection.total ?? 0),
+      } : null });
+      setPagina(paginaSolicitada);
+      setEstadoCarga({ embarqueId, cargando: false, error: '' });
+    } catch (cause) {
+      if (solicitud.current !== actual) return;
+      setEstadoCarga({ embarqueId, cargando: false, error: cause?.message || 'No se pudieron consultar los gastos preliminares.' });
+      setLista({ embarqueId, gastos: [], paginacion: null });
+    } finally {
+      if (solicitud.current === actual) setEstadoCarga((actualEstado) => actualEstado.embarqueId === embarqueId
+        ? { ...actualEstado, cargando: false }
+        : actualEstado);
+    }
+  }, [embarqueId, token]);
+
+  useEffect(() => {
+    const temporizador = window.setTimeout(() => {
+      if (embarqueId) void cargar(1);
+    }, 0);
+    return () => {
+      window.clearTimeout(temporizador);
+      solicitud.current += 1;
+    };
+  }, [embarqueId, cargar]);
+
+  const actualizar = (campo) => (event) => setBorradorFormulario((actual) => ({
+    embarqueId,
+    campos: { ...(actual.embarqueId === embarqueId ? actual.campos : formularioInicial), [campo]: event.target.value },
+  }));
+
+  const registrar = async (event) => {
+    event.preventDefault();
+    if (!embarqueId || guardando) return;
+    setGuardando(true);
+    setEstadoCarga({ embarqueId, cargando: false, error: '' });
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/gastos-preliminares`, {
+        token,
+        method: 'POST',
+        body: {
+          ...formulario,
+          referencia_documental: formulario.referencia_documental.trim() || null,
+          clave_idempotencia: idempotencyKey(),
+        },
+      });
+      onNotice?.(response?.message || 'Gasto preliminar registrado.');
+      setBorradorFormulario({ embarqueId, campos: formularioInicial });
+      await cargar(1);
+    } catch (cause) {
+      setEstadoCarga({ embarqueId, cargando: false, error: cause?.message || 'No se pudo registrar el gasto preliminar.' });
+    } finally {
+      setGuardando(false);
+    }
+  };
+
+  if (!embarqueId) return null;
+
+  return (
+    <section className="importacion-preliminar-panel" aria-labelledby="gastos-importacion-preliminares-titulo">
+      <div className="section-heading">
+        <div>
+          <h3 id="gastos-importacion-preliminares-titulo">Gastos y documentos de referencia</h3>
+          <p>Registro operativo preliminar. No registra facturas, CxP, inventario ni asientos.</p>
+        </div>
+        <button className="secondary-button" type="button" onClick={() => cargar(pagina)} disabled={cargando}>
+          {cargando ? 'Actualizando…' : 'Actualizar'}
+        </button>
+      </div>
+
+      {puedeGestionar && (
+        <form className="importacion-preliminar-form" onSubmit={registrar}>
+          <label>Concepto
+            <input value={formulario.concepto} onChange={actualizar('concepto')} maxLength={200} required disabled={guardando} />
+          </label>
+          <label>Referencia de soporte
+            <input value={formulario.referencia_documental} onChange={actualizar('referencia_documental')} maxLength={120} placeholder="Cotización o documento logístico" disabled={guardando} />
+          </label>
+          <label>Fecha de referencia
+            <input type="date" value={formulario.fecha_referencia} onChange={actualizar('fecha_referencia')} required disabled={guardando} />
+          </label>
+          <label>Moneda
+            <select value={formulario.moneda} onChange={actualizar('moneda')} required disabled={guardando}>
+              <option value="PEN">PEN</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+          <label>Importe referencial
+            <input type="number" min="0.01" step="0.01" value={formulario.importe_referencial} onChange={actualizar('importe_referencial')} required disabled={guardando} />
+          </label>
+          <button className="primary-button" type="submit" disabled={guardando}>{guardando ? 'Registrando…' : 'Registrar referencia'}</button>
+        </form>
+      )}
+
+      {error && <div className="form-error" role="alert">{error}<button type="button" className="secondary-button" onClick={() => cargar(pagina)}>Reintentar</button></div>}
+      {cargando && <div className="table-loading" role="status" aria-live="polite">Consultando gastos de referencia…</div>}
+      {!cargando && !error && gastos.length === 0 && <p className="empty-state">No hay gastos preliminares registrados para este expediente.</p>}
+      {!cargando && !error && gastos.length > 0 && (
+        <div className="table-scroll">
+          <table>
+            <caption className="sr-only">Gastos de importación preliminares</caption>
+            <thead><tr><th>Concepto</th><th>Referencia</th><th>Fecha</th><th>Importe</th><th>Distribución por recepciones</th></tr></thead>
+            <tbody>{gastos.map((gasto) => (
+              <tr key={gasto.id}>
+                <td>{gasto.concepto}<small>{gasto.advertencia}</small></td>
+                <td>{gasto.referencia_documental || '—'}</td>
+                <td>{gasto.fecha_referencia}</td>
+                <td>{gasto.moneda} {gasto.importe_referencial}</td>
+                <td><ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {!cargando && !error && paginacion?.ultima > 1 && <div className="table-pagination" role="group" aria-label="Paginación de gastos preliminares">
+        <button className="secondary-button" type="button" disabled={cargando || pagina <= 1} onClick={() => cargar(pagina - 1)}>Anterior</button>
+        <span aria-live="polite">Página {paginacion.actual} de {paginacion.ultima} · {paginacion.total} referencias</span>
+        <button className="secondary-button" type="button" disabled={cargando || pagina >= paginacion.ultima} onClick={() => cargar(pagina + 1)}>Siguiente</button>
+      </div>}
+      <p className="accounting-policy-note">La distribución usa únicamente cantidades de recepciones vinculadas con unidad común; no equivale a costo capitalizable.</p>
+    </section>
+  );
+}

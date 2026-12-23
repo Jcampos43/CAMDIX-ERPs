@@ -17,6 +17,8 @@ export const RUTAS_ERP = [
   { key: 'trazabilidad_inventario', page: 'trazabilidad_inventario', label: 'Lotes, series y vencimientos', group: 'almacenes', route: 'almacenes/trazabilidad', icon: 'box' },
   { key: 'fabricacion_formulas', page: 'fabricacion_formulas', label: 'Fórmulas de producción', group: 'almacenes', route: 'almacenes/formulas-de-produccion', icon: 'layers' },
   { key: 'fabricacion_ordenes', page: 'fabricacion_ordenes', label: 'Órdenes de producción', group: 'almacenes', route: 'almacenes/ordenes-de-produccion', icon: 'check' },
+  { key: 'reporte_fabricacion', page: 'reporte_fabricacion', label: 'Reporte de fabricación', group: 'almacenes', route: 'almacenes/reporte-de-fabricacion', icon: 'chart' },
+  { key: 'contabilidad', page: 'contabilidad', label: 'Contabilidad preliminar', group: 'contabilidad', route: 'contabilidad/borradores', icon: 'document' },
   { key: 'cuentas_por_cobrar', page: 'cuentas_por_cobrar', label: 'Cuentas por cobrar', group: 'tesoreria', route: 'tesoreria/cuentas-por-cobrar', icon: 'wallet' },
   { key: 'cuentas_por_pagar', page: 'cuentas_por_pagar', label: 'Cuentas por pagar', group: 'tesoreria', route: 'tesoreria/cuentas-por-pagar', icon: 'wallet' },
   { key: 'antiguedad_saldos', page: 'antiguedad_saldos', label: 'Antigüedad de saldos', group: 'tesoreria', route: 'tesoreria/antiguedad-de-saldos', icon: 'chart' },
@@ -47,7 +49,7 @@ export const GRUPOS_ERP = [
   { id: 'compras', label: 'Compras', icon: 'cart' },
   { id: 'almacenes', label: 'Almacenes', icon: 'boxes' },
   { id: 'tesoreria', label: 'Tesorería', icon: 'wallet' },
-  // Contabilidad se incorpora cuando exista una pantalla funcional y autorizada.
+  { id: 'contabilidad', label: 'Contabilidad', icon: 'document' },
   { id: 'maestros', label: 'Maestros', icon: 'grid' },
   { id: 'administracion', label: 'Administración', icon: 'settings' },
 ];

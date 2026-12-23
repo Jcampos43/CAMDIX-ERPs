@@ -8385,3 +8385,84 @@ test('oculta la exportacion del catalogo sin permiso de reportes', async ({ page
   await navegarA(page, 'Productos y servicios');
   await expect(page.getByRole('button', { name: 'Exportar catálogo CSV' })).toHaveCount(0);
 });
+
+test('prepara un comprobante contable preliminar desde el flujo empresarial', async ({ page }) => {
+  const api = await interceptarApi(page, [
+    'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
+    'contabilidad.comprobantes.borrador.crear',
+  ]);
+  const cuentas = [
+    { id: 901, codigo: '6101', nombre: 'Gastos operativos', activo: true },
+    { id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', activo: true },
+  ];
+  const periodo = { id: 903, anio: 2026, mes: 12, estado: 'abierto', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-31' };
+  const estado = { cuerpo: null, comprobantes: [] };
+  const paginada = (datos) => ({ data: datos, current_page: 1, last_page: 1, per_page: 25, total: datos.length });
+  await page.route('**/api/contabilidad/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path === '/api/contabilidad/cuentas' && request.method() === 'GET') return responder(200, { cuentas_contables: paginada(cuentas) });
+    if (path === '/api/contabilidad/periodos' && request.method() === 'GET') return responder(200, { periodos_contables: paginada([periodo]) });
+    if (path === '/api/contabilidad/comprobantes-borrador' && request.method() === 'GET') return responder(200, { comprobantes_contables_borrador: paginada(estado.comprobantes) });
+    if (path === '/api/contabilidad/periodos/903/comprobantes-borrador' && request.method() === 'POST') {
+      estado.cuerpo = request.postDataJSON();
+      estado.comprobantes = [{ id: 904, fecha: estado.cuerpo.fecha, glosa: estado.cuerpo.glosa, codigo_moneda: estado.cuerpo.codigo_moneda, total_debe: '125.50', total_haber: '125.50', descuadre: '0.00', estado: 'borrador', periodo }];
+      return responder(201, { message: 'Comprobante preliminar guardado.', comprobante_contable_borrador: estado.comprobantes[0] });
+    }
+    return responder(200, {});
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Contabilidad preliminar');
+  await expect(page.getByRole('heading', { name: /Preparaci/ })).toBeVisible();
+  await expect(page.getByRole('note')).toContainText('No se publican');
+  await page.getByLabel('Periodo abierto').selectOption('903');
+  await page.getByLabel('Fecha', { exact: true }).fill('2026-12-23');
+  await page.getByLabel('Glosa', { exact: true }).fill('Registro preliminar de prueba');
+  await page.getByLabel('Cuenta de línea 1').selectOption('901');
+  await page.getByLabel('Importe de línea 1').fill('125.50');
+  await page.getByLabel('Cuenta de línea 2').selectOption('902');
+  await page.getByLabel('Importe de línea 2').fill('125.50');
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  await expect(page.getByText('Registro preliminar de prueba')).toBeVisible();
+  expect(estado.cuerpo).not.toHaveProperty('empresa_id');
+  expect(estado.cuerpo).toMatchObject({ fecha: '2026-12-23', codigo_moneda: 'PEN', glosa: 'Registro preliminar de prueba' });
+  expect(estado.cuerpo.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(estado.cuerpo.lineas).toHaveLength(2);
+  expect(estado.cuerpo.lineas[0]).toMatchObject({ cuenta_contable_id: 901, debe: '125.50', haber: '0' });
+  expect(estado.cuerpo.lineas[1]).toMatchObject({ cuenta_contable_id: 902, debe: '0', haber: '125.50' });
+  expect(api.selecciones).toEqual([{ empresa_id: empresa.id }]);
+});
+
+test('consulta y exporta avance operativo de fabricación sin asumir costo o inventario terminado', async ({ page }) => {
+  await interceptarApi(page, ['reportes.ver', 'reportes.exportar', 'fabricacion.ordenes.ver']);
+  const consultas = [];
+  const exportaciones = [];
+  const orden = { codigo: 'OF-E2E-01', estado: 'en_proceso', fecha_programada: '2026-12-23', producto_codigo: 'P-E2E', producto_nombre: 'Producto en proceso', unidad: 'UND', cantidad_objetivo: '10.000000', cantidad_reportada_preliminar: '4.000000', cantidad_pendiente_preliminar: '6.000000', cantidad_reserva_pendiente: '2.000000', cantidad_consumida_material: '3.500000', cantidad_mermada_material: '0.500000' };
+  await page.route('**/api/reportes/fabricacion/ordenes**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname.endsWith('/exportar')) {
+      exportaciones.push(url);
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFForden,estado,cantidad_reportada_preliminar\\r\\nOF-E2E-01,en_proceso,4.000000\\r\\n' });
+    }
+    consultas.push(url);
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ reporte: { ordenes: { data: [orden], current_page: 1, last_page: 1, per_page: 25, total: 1 } } }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Reporte de fabricacion');
+  await expect(page.getByRole('heading', { name: /Avance de/ })).toBeVisible();
+  await expect(page.getByText(/No representa recepci/i)).toBeVisible();
+  await expect(page.getByText('OF-E2E-01')).toBeVisible();
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toBe('reporte_fabricacion_operativa.csv');
+  expect(consultas.length).toBeGreaterThan(0);
+  expect(consultas[0].searchParams.has('empresa_id')).toBe(false);
+  expect(exportaciones).toHaveLength(1);
+  expect(exportaciones[0].searchParams.has('empresa_id')).toBe(false);
+  expect(exportaciones[0].searchParams.has('desde')).toBe(true);
+  expect(exportaciones[0].searchParams.has('hasta')).toBe(true);
+});

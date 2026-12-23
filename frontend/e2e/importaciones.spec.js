@@ -6,7 +6,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
   const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, exportUrl: null, orderRequests: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -51,6 +51,12 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
       return respond(route, 201, { seguimiento_importacion: shipment });
     }
     if (url.pathname === '/api/compras/embarques/801' && method === 'GET') return respond(route, 200, { seguimiento_importacion: state.shipments[0] });
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'GET') return respond(route, 200, { gastos_importacion_preliminares: { data: state.expenses, current_page: 1, last_page: 1, total: state.expenses.length } });
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'POST') {
+      state.expensePayload = request.postDataJSON();
+      state.expenses = [{ id: 901, ...state.expensePayload, advertencia: 'Distribución preliminar por cantidad; no capitalizable.', distribuciones: [] }];
+      return respond(route, 201, { message: 'Gasto de referencia registrado.', gasto_importacion_preliminar: state.expenses[0] });
+    }
     if (url.pathname === '/api/compras/embarques/801/eventos' && method === 'POST') {
       state.eventPayload = request.postDataJSON();
       const shipment = { ...state.shipments[0], estado_actual: state.eventPayload.estado, eventos: [{ id: 802, estado: state.eventPayload.estado, nota: state.eventPayload.nota, created_at: '2026-12-21T12:00:00.000000Z', usuario: { id: user.id, nombre: user.name } }] };
@@ -102,6 +108,17 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
     await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
   }
   await page.setViewportSize({ width: 1366, height: 768 });
+  await detailDialog.getByLabel('Concepto').fill('Flete internacional de referencia');
+  await detailDialog.getByLabel('Referencia de soporte').fill('COT-FLETE-01');
+  await detailDialog.getByLabel('Fecha de referencia').fill('2026-12-21');
+  await detailDialog.getByLabel('Moneda').selectOption('USD');
+  await detailDialog.getByLabel('Importe referencial').fill('125.50');
+  await detailDialog.getByRole('button', { name: 'Registrar referencia' }).click();
+  await expect(detailDialog.getByText('Flete internacional de referencia')).toBeVisible();
+  expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50' });
+  expect(state.expensePayload).not.toHaveProperty('empresa_id');
+  expect(state.expensePayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+
   expect(state.createPayload).not.toHaveProperty('empresa_id');
   expect(state.createPayload.ordenes_compra_ids).toEqual([purchase.id, secondPurchase.id]);
   expect(state.orderRequests.some(({ page }) => page === 2)).toBe(true);
