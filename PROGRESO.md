@@ -3473,3 +3473,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - [x] E2E del portal **9/9**, frontend **26/26**, ESLint y Vite build aprobados. Playwright completo **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**; tras ocultar metadatos obsoletos se repitio E2E dirigida **9/9**.
 - No hubo cambios de backend, API, migraciones ni MariaDB. ERP permanece **79%** y MVP navegable **98%**; el porcentaje no aumenta por una mejora puntual de paginacion.
 - Siguiente bloque: migrar el selector de formulas de las ordenes de fabricacion (hoy consulta hasta 100) a busqueda/paginacion remota; conservar la seleccion de version publicada y los permisos existentes.
+
+## Selector de formulas de fabricacion paginado - 2026-12-22
+
+- [x] Sustituir la consulta unica de hasta 100 formulas por `SelectorRemoto` con `activo=1`, busqueda y paginacion de 25; mantener el detalle de versiones publicadas por API.
+- [x] Comprobar pagina 2, busqueda por codigo/nombre y seleccion de version publicada sin enviar `empresa_id`; al cambiar empresa se invalida la seleccion anterior y la busqueda nueva usa el contexto vigente.
+- Verificacion: E2E dirigida de ordenes **1/1**, frontend **26/26**, ESLint y Vite build aprobados; suite Playwright completa **223 aprobadas / 12 integraciones MariaDB opt-in omitidas**.
+- No hubo cambios backend, migraciones ni escrituras MariaDB. ERP **79%** / MVP navegable **98%**, sin incremento por la mejora de un selector.
+- Siguiente: continuar con capacidades operativas independientes. La recepcion valorizada/WIP y los asientos definitivos siguen bloqueados por validacion profesional; importacion aduanera y emision fiscal requieren datos/reglas verificadas.

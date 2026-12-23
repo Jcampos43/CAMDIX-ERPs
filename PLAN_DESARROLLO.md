@@ -2449,3 +2449,10 @@ Fuentes: [Guias y Manuales CPE — SUNAT](https://cpe.sunat.gob.pe/guias-y-manua
 - [x] E2E dirigida 9/9, Playwright completo 223 aprobadas / 12 integraciones MariaDB opt-in omitidas, frontend 26/26, ESLint y build aprobados; E2E dirigida repetida 9/9 tras el ajuste final de estado obsoleto.
 - No se modificaron backend, API, migraciones ni base de datos. La aceptacion E2E con MariaDB sigue opt-in y no se ejecuto con una base no verificada.
 - Siguiente pendiente verificable: sustituir la carga fija de hasta 100 formulas en el formulario de orden de fabricacion por busqueda/paginacion remota (`GET /api/fabricacion/formulas` ya admite `buscar`, `activo` y paginacion), manteniendo aislamiento y seleccion de version publicada.
+
+### Selector de formulas de fabricacion paginado - 2026-12-22
+- [x] Sustituir la consulta de hasta 100 formulas por selector remoto con `activo=1`, busqueda y paginas de 25, usando el filtro de codigo/nombre ya disponible en la API.
+- [x] Mantener la seleccion de version publicada mediante la consulta de detalle existente; invalidar el dialogo/solicitud de versiones al cambiar empresa; no cambiar permisos ni el payload al planificar.
+- [x] E2E dirigida 1/1 incluye pagina 2, busqueda, cambio de empresa y seleccion; frontend 26/26, ESLint/build y suite Playwright 223 aprobadas / 12 integraciones MariaDB opt-in omitidas.
+- Sin cambios de backend, API, migraciones o MariaDB. ERP 79% / MVP navegable 98%.
+- Siguiente: continuar con capacidades operativas independientes; mantener contabilidad definitiva, WIP valorizado e integracion fiscal bloqueados hasta validaciones profesionales/oficiales correspondientes.

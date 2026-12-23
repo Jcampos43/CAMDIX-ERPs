@@ -63,9 +63,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const [formulario, setFormulario] = useState(null);
   const [guardando, setGuardando] = useState(false);
   const [errorFormulario, setErrorFormulario] = useState('');
-  const [formulas, setFormulas] = useState([]);
   const [versiones, setVersiones] = useState([]);
-  const [cargandoFormulas, setCargandoFormulas] = useState(false);
   const [cargandoVersiones, setCargandoVersiones] = useState(false);
   const [detalle, setDetalle] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
@@ -120,7 +118,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   const claveLiberacion = useRef(null);
   const claveConsumo = useRef(null);
   const claveMerma = useRef(null);
-  const solicitudes = useRef({ lista: 0, detalle: 0, formulas: 0, versiones: 0, reservas: 0, mermas: 0, costos: 0 });
+  const solicitudes = useRef({ lista: 0, detalle: 0, versiones: 0, reservas: 0, mermas: 0, costos: 0 });
 
   const puedeVer = permissions.includes('fabricacion.ordenes.ver');
   const puedeExportarMermas = puedeVer && permissions.includes('reportes.exportar');
@@ -210,8 +208,13 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
 
   useEffect(() => {
     solicitudes.current.detalle += 1;
+    solicitudes.current.versiones += 1;
     solicitudes.current.reservas += 1;
     solicitudes.current.costos += 1;
+    setFormulario(null);
+    setVersiones([]);
+    setCargandoVersiones(false);
+    setErrorFormulario('');
     setDetalle(null);
     setReservas([]);
     setReporteCostos(null);
@@ -219,25 +222,15 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
     setErrorCostos('');
   }, [company?.id, token]);
 
-  const cargarFormulas = useCallback(async () => {
-    const actual = ++solicitudes.current.formulas;
-    setCargandoFormulas(true);
-    setErrorFormulario('');
-    try {
-      const respuesta = await apiRequest('/fabricacion/formulas?activo=1&por_pagina=100', { token });
-      if (actual === solicitudes.current.formulas) setFormulas(collectionFrom(respuesta, 'formulas'));
-    } catch (fallo) {
-      if (actual === solicitudes.current.formulas) setErrorFormulario(fallo.message || 'No se pudieron cargar las fórmulas. Reintenta antes de crear la orden.');
-    } finally {
-      if (actual === solicitudes.current.formulas) setCargandoFormulas(false);
-    }
-  }, [token]);
-
   const seleccionarFormula = useCallback(async (formulaId) => {
+    const actual = ++solicitudes.current.versiones;
     setFormulario((actual) => ({ ...actual, formula_produccion_id: formulaId, version_id: '' }));
     setVersiones([]);
-    if (!formulaId) return;
-    const actual = ++solicitudes.current.versiones;
+    if (!formulaId) {
+      setCargandoVersiones(false);
+      setErrorFormulario('');
+      return;
+    }
     setCargandoVersiones(true);
     setErrorFormulario('');
     try {
@@ -609,7 +602,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
   return <section className="formula-page" aria-labelledby="ordenes-produccion-title">
     <header className="formula-page-header">
       <div><span className="eyebrow">FABRICACIÓN · {company?.nombre_comercial || company?.razon_social || 'EMPRESA ACTIVA'}</span><h1 id="ordenes-produccion-title">Órdenes de producción</h1><p>Planifica cantidades a partir de fórmulas publicadas. La planificacion no reserva materiales automaticamente. Las reservas manuales reducen la disponibilidad, sin mover el stock fisico ni registrar movimientos de kardex.</p></div>
-      {puedePlanificar && <button type="button" className="primary-button" onClick={() => { setErrorFormulario(''); setFormulario({ ...FORMULARIO_VACIO }); cargarFormulas(); }} disabled={cargandoFormulas}>Planificar producción</button>}
+      {puedePlanificar && <button type="button" className="primary-button" onClick={() => { solicitudes.current.versiones += 1; setVersiones([]); setCargandoVersiones(false); setErrorFormulario(''); setFormulario({ ...FORMULARIO_VACIO }); }}>Planificar producción</button>}
     </header>
     <ErrorApi error={error} onRetry={() => cargar()} />
     <div className="formula-inline-actions formula-history-toggle"><button type="button" className="secondary-button" aria-expanded={mostrarHistorialMermas} aria-controls="fabricacion-historial-mermas" onClick={() => { const mostrar = !mostrarHistorialMermas; setMostrarHistorialMermas(mostrar); if (mostrar) cargarMermas(1); }} disabled={cargandoMermas}>Historial de mermas</button></div>
@@ -689,13 +682,12 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       {reservas.some((reserva) => Array.isArray(reserva.eventos) && reserva.eventos.length > 0) && <details className="formula-reservation-events"><summary>Ver trazabilidad de eventos</summary><ul>{reservas.flatMap((reserva) => (reserva.eventos ?? []).map((evento, indice) => <li key={`${reserva.id}-${indice}`}><strong>{reserva.producto_codigo}</strong> · {evento.tipo} {evento.cantidad} · {evento.motivo || 'sin motivo'} · {evento.created_at}</li>))}</ul></details>}
     </section>}    {formulario && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardando) setFormulario(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="orden-produccion-form-title"><header><div><span className="eyebrow">FABRICACIÓN</span><h2 id="orden-produccion-form-title">Planificar orden</h2></div><button className="text-button" type="button" onClick={() => setFormulario(null)} disabled={guardando}>Cerrar</button></header>{errorFormulario && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormulario}</p>}<form onSubmit={crear}>
       <label>Código de orden<input required maxLength={50} value={formulario.codigo} onChange={(event) => setFormulario((actual) => ({ ...actual, codigo: event.target.value }))} /></label>
-      <label>Fórmula<select required value={formulario.formula_produccion_id} onChange={(event) => seleccionarFormula(event.target.value)} disabled={cargandoFormulas}><option value="">Selecciona una fórmula activa</option>{formulas.map((formula) => <option key={formula.id} value={formula.id}>{formula.codigo} · {formula.nombre}</option>)}</select></label>
-      {cargandoFormulas && <p role="status" aria-live="polite">Cargando fórmulas…</p>}
+      <label>Fórmula<SelectorRemoto id="orden-produccion-formula" token={token} endpoint="/fabricacion/formulas?activo=1" collectionKey="formulas" optionLabel={(formula) => `${formula.codigo} · ${formula.nombre}`} label="Fórmula" value={formulario.formula_produccion_id} required disabled={guardando} contextKey={company?.id ?? ''} onChange={seleccionarFormula} /></label>
       {formulario.formula_produccion_id && <label>Versión publicada<select required value={formulario.version_id} onChange={(event) => setFormulario((actual) => ({ ...actual, version_id: event.target.value }))} disabled={cargandoVersiones}><option value="">Selecciona una versión publicada</option>{versiones.map((version) => <option key={version.id} value={version.id}>v{version.numero_version} · rendimiento {version.rendimiento} {version.unidad_medida?.simbolo ?? ''}</option>)}</select></label>}
       {cargandoVersiones && <p role="status" aria-live="polite">Cargando versiones publicadas…</p>}
       <label>Cantidad objetivo<input required inputMode="decimal" maxLength={23} value={formulario.cantidad_objetivo} onChange={(event) => setFormulario((actual) => ({ ...actual, cantidad_objetivo: event.target.value }))} aria-describedby="orden-cantidad-ayuda" /></label><small id="orden-cantidad-ayuda">Usa hasta seis decimales. La cantidad debe ser mayor que cero.</small>
       <label>Fecha programada<input type="date" value={formulario.fecha_programada} onChange={(event) => setFormulario((actual) => ({ ...actual, fecha_programada: event.target.value }))} /></label>
-      <p className="formula-help">Planificar no reserva inventario ni registra consumos o costos. Solo guarda una previsión basada en la versión seleccionada.</p><footer><button type="button" className="secondary-button" onClick={() => setFormulario(null)} disabled={guardando}>Cancelar</button><button type="submit" className="primary-button" disabled={guardando || cargandoFormulas || cargandoVersiones}>{guardando ? 'Planificando…' : 'Guardar planificación'}</button></footer>
+      <p className="formula-help">Planificar no reserva inventario ni registra consumos o costos. Solo guarda una previsión basada en la versión seleccionada.</p><footer><button type="button" className="secondary-button" onClick={() => setFormulario(null)} disabled={guardando}>Cancelar</button><button type="submit" className="primary-button" disabled={guardando || cargandoVersiones}>{guardando ? 'Planificando…' : 'Guardar planificación'}</button></footer>
     </form></section></div>}
     {formularioReserva && <div className="formula-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !guardandoReserva) setFormularioReserva(null); }}><section className="formula-dialog" role="dialog" aria-modal="true" aria-labelledby="reserva-material-title"><header><div><span className="eyebrow">ORDEN {detalle?.codigo}</span><h2 id="reserva-material-title">Reservar material</h2></div><button type="button" className="text-button" onClick={() => setFormularioReserva(null)} disabled={guardandoReserva}>Cerrar</button></header>{errorFormularioReserva && <p className="formula-alert" role="alert" aria-live="assertive">{errorFormularioReserva}</p>}<form onSubmit={reservar}>
       <p><strong>{formularioReserva.producto?.codigo} · {formularioReserva.producto?.nombre}</strong></p><p>Requerimiento pendiente: {resumenComponente(formularioReserva).pendiente} {formularioReserva.unidad_medida?.simbolo || formularioReserva.unidad_medida?.codigo || ''}</p>

@@ -2,33 +2,50 @@ import { expect, test } from '@playwright/test';
 
 const usuario = { id: 951, name: 'Operador de producción', email: 'produccion@example.test' };
 const empresa = { id: 93, razon_social: 'Producción demo S.A.C.', nombre_comercial: 'Fábrica demo', numero_documento: '20999999992', codigo_moneda: 'PEN' };
+const empresaAlterna = { id: 94, razon_social: 'Ensamble demo S.A.C.', nombre_comercial: 'Ensamble demo', numero_documento: '20999999993', codigo_moneda: 'PEN' };
 const unidad = { id: 12, codigo: 'NIU', descripcion: 'Unidad', simbolo: 'und' };
 const formula = { id: 710, codigo: 'FORM-MEZCLA', nombre: 'Mezcla', activo: true, producto: { id: 1201, codigo: 'PROD-FIN', nombre: 'Producto final' }, version_actual: { id: 2101, numero_version: 2, estado: 'publicada', rendimiento: '10.000000', unidad_medida: unidad } };
 const version = { ...formula.version_actual, formula_id: formula.id, componentes: [{ id: 3101, producto: { id: 1202, codigo: 'MAT-BASE', nombre: 'Material base' }, cantidad: '2.000000', merma_porcentaje: '5.0000' }] };
 
 test('órdenes de producción: planifica desde una versión publicada y conserva el requerimiento estimado', async ({ page }) => {
   const permisos = ['fabricacion.ordenes.ver', 'fabricacion.ordenes.planificar', 'fabricacion.ordenes.cancelar', 'fabricacion.formulas.ver', 'fabricacion.ordenes.costos.ver'];
-  const state = { empresaSeleccionada: false, payload: null, cancelPayload: null, orden: null };
+  const state = { empresaActualId: null, payload: null, cancelPayload: null, orden: null, formulaQueries: [], creaciones: 0 };
   const responder = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.route('**/api/**', async (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const method = request.method();
     if (path === '/api/auth/login' && method === 'POST') return responder(route, 200, { token: 'pat-ordenes-demo' });
     if (path === '/api/auth/me') return responder(route, 200, { user: usuario });
-    if (path === '/api/empresas') return responder(route, 200, { empresas: [empresa] });
-    if (path === '/api/empresa-activa' && method === 'GET') return state.empresaSeleccionada ? responder(route, 200, { empresa }) : responder(route, 409, { message: 'Selecciona una empresa.' });
-    if (path === '/api/empresa-activa' && method === 'PUT') { state.empresaSeleccionada = true; return responder(route, 200, { empresa }); }
+    if (path === '/api/empresas') return responder(route, 200, { empresas: [empresa, empresaAlterna] });
+    if (path === '/api/empresa-activa' && method === 'GET') {
+      const empresaActual = [empresa, empresaAlterna].find((item) => item.id === state.empresaActualId);
+      return empresaActual ? responder(route, 200, { empresa: empresaActual }) : responder(route, 409, { message: 'Selecciona una empresa.' });
+    }
+    if (path === '/api/empresa-activa' && method === 'PUT') {
+      state.empresaActualId = Number(request.postDataJSON().empresa_id);
+      return responder(route, 200, { empresa: [empresa, empresaAlterna].find((item) => item.id === state.empresaActualId) });
+    }
     if (path === '/api/suscripcion') return responder(route, 200, { suscripcion: { estado: 'activa', puede_escribir: true, solo_lectura: false, modulos_habilitados: ['inventario'] } });
-    if (path === '/api/permisos/efectivos') return responder(route, 200, { empresa_id: empresa.id, permisos });
+    if (path === '/api/permisos/efectivos') return responder(route, 200, { empresa_id: state.empresaActualId ?? empresa.id, permisos });
     if (path === '/api/fabricacion/ordenes' && method === 'GET') {
       const data = state.orden ? [state.orden] : [];
       return responder(route, 200, { ordenes: { data, current_page: 1, last_page: 1, per_page: 20, total: data.length } });
     }
-    if (path === '/api/fabricacion/formulas' && method === 'GET') return responder(route, 200, { formulas: { data: [formula], current_page: 1, last_page: 1, per_page: 100, total: 1 } });
+    if (path === '/api/fabricacion/formulas' && method === 'GET') {
+      const termino = url.searchParams.get('buscar') ?? '';
+      const pagina = Number(url.searchParams.get('page') ?? 1);
+      state.formulaQueries.push({ termino, pagina, porPagina: url.searchParams.get('por_pagina'), empresaId: url.searchParams.get('empresa_id'), empresaActualId: state.empresaActualId });
+      const filas = termino ? [formula] : pagina === 1
+        ? Array.from({ length: 25 }, (_, indice) => ({ id: 800 + indice, codigo: `FORM-${indice + 1}`, nombre: `Formula ${indice + 1}`, activo: true }))
+        : [formula];
+      return responder(route, 200, { formulas: { data: filas, current_page: pagina, last_page: termino ? 1 : 2, per_page: 25, total: termino ? 1 : 26 } });
+    }
     if (path === '/api/fabricacion/formulas/710' && method === 'GET') return responder(route, 200, { formula, versiones: [version] });
     if (path === '/api/fabricacion/ordenes' && method === 'POST') {
+      state.creaciones += 1;
       state.payload = request.postDataJSON();
       state.orden = {
         id: 880,
@@ -72,7 +89,13 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   await page.getByRole('button', { name: 'Planificar producción' }).click();
   const dialog = page.getByRole('dialog', { name: 'Planificar orden' });
   await dialog.getByLabel('Código de orden').fill('OP-001');
-  await dialog.getByLabel('Fórmula').selectOption('710');
+  const selectorFormula = dialog.locator('#orden-produccion-formula');
+  await expect(selectorFormula.locator('option[value="801"]')).toBeAttached();
+  await dialog.getByRole('button', { name: 'Página siguiente de fórmula' }).click();
+  await expect(selectorFormula.locator('option[value="710"]')).toBeAttached();
+  await dialog.getByRole('searchbox', { name: 'Buscar fórmula' }).fill('Mezcla');
+  await expect(selectorFormula.locator('option[value="710"]')).toBeAttached();
+  await selectorFormula.selectOption('710');
   await dialog.getByLabel('Versión publicada').selectOption('2101');
   await dialog.getByLabel('Cantidad objetivo').fill('25.000000');
   await dialog.getByLabel('Fecha programada').fill('2026-12-19');
@@ -85,6 +108,8 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   await expect(page.getByRole('cell', { name: /5\.2500000000 PEN/ })).toBeVisible();
   await expect(page.getByText(/No son costo de producto terminado/)).toBeVisible();
   expect(state.payload).toEqual({ codigo: 'OP-001', formula_produccion_id: 710, version_id: 2101, cantidad_objetivo: '25.000000', fecha_programada: '2026-12-19' });
+  expect(state.formulaQueries.some(({ pagina, porPagina, empresaId }) => pagina === 2 && porPagina === '25' && empresaId === null)).toBe(true);
+  expect(state.formulaQueries.some(({ termino, porPagina, empresaId }) => termino === 'Mezcla' && porPagina === '25' && empresaId === null)).toBe(true);
   expect(state.payload).not.toHaveProperty('empresa_id');
   await expect(page.getByText(/La planificacion no reserva materiales automaticamente/i)).toBeVisible();
 
@@ -97,4 +122,19 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   expect(state.cancelPayload).toEqual({ motivo: 'Programación reemplazada por una nueva versión.' });
   expect(state.cancelPayload).not.toHaveProperty('empresa_id');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  await page.getByRole('button', { name: 'Planificar producción' }).click();
+  const dialogCambioEmpresa = page.getByRole('dialog', { name: 'Planificar orden' });
+  await expect(dialogCambioEmpresa).toBeVisible();
+  await dialogCambioEmpresa.getByRole('button', { name: 'Cerrar' }).click();
+  await page.getByLabel('Empresa activa').selectOption(String(empresaAlterna.id));
+  await expect(page.getByLabel('Empresa activa')).toHaveValue(String(empresaAlterna.id));
+  await page.getByRole('button', { name: 'Órdenes de producción' }).click();
+  await expect(page.getByRole('heading', { name: 'Órdenes de producción' })).toBeVisible();
+  await page.getByRole('button', { name: 'Planificar producción' }).click();
+  const dialogNuevaEmpresa = page.getByRole('dialog', { name: 'Planificar orden' });
+  await dialogNuevaEmpresa.getByRole('searchbox', { name: 'Buscar fórmula' }).fill('Mezcla');
+  await expect(dialogNuevaEmpresa.locator('#orden-produccion-formula option[value="710"]')).toBeAttached();
+  expect(state.creaciones).toBe(1);
+  expect(state.formulaQueries.at(-1).empresaActualId).toBe(empresaAlterna.id);
 });
