@@ -3761,6 +3761,31 @@ test('asocia errores 422 de líneas comerciales al renglón enviado por la API',
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/ventas' && metodo === 'POST')).toBe(true);
 });
 
+test('envía la cantidad bonificada explícita en el pedido y conserva las unidades totales físicas', async ({ page }) => {
+  await interceptarApi(page, ['ventas.ver', 'ventas.crear', 'ventas.descuentos.aplicar', 'test.remote.selectors']);
+  const cuerpos = [];
+  await page.route('**/api/ventas', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    cuerpos.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ message: 'Pedido interno creado.' }) });
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, /^Ventas$/);
+  await page.getByRole('button', { name: /Nuevo registro/ }).click();
+
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
+  await dialog.getByLabel('Fecha').fill('2026-12-08');
+  await dialog.getByLabel('Producto de la línea 1', { exact: true }).selectOption('166');
+  await dialog.getByLabel('Cantidad de la línea 1').fill('5');
+  await dialog.getByLabel('Unidades bonificadas').fill('2');
+  await dialog.getByRole('button', { name: 'Guardar registro' }).click();
+
+  await expect.poll(() => cuerpos).toHaveLength(1);
+  expect(cuerpos[0].detalles).toEqual([{ producto_id: 166, cantidad: '5', cantidad_bonificada: '2', porcentaje_descuento: '0' }]);
+  expect(cuerpos[0]).not.toHaveProperty('empresa_id');
+});
+
 test('gestiona reservas explícitas por línea con reintentos idempotentes usando el contrato API mockeado', async ({ page }) => {
   const api = await interceptarApi(page, ['ventas.ver', 'inventario.ver', 'inventario.reservas.crear', 'inventario.reservas.liberar']);
   const operacionesReserva = [];

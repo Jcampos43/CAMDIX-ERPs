@@ -342,6 +342,39 @@ class VentasApiTest extends TestCase
         $this->assertDatabaseCount('pedidos_venta', 0);
     }
 
+    public function test_usuario_sin_permiso_no_puede_crear_ni_eliminar_bonificaciones_al_editar(): void
+    {
+        [, $empresa, $tokenAdmin] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'SIN-BONIFICACION');
+        $pedido = $this->solicitudConToken($tokenAdmin)->postJson('/api/ventas', [
+            'tercero_id' => $cliente->id,
+            'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $producto->id, 'cantidad' => '2', 'cantidad_bonificada' => '1']],
+        ])->assertCreated()->json('pedido');
+        $vendedor = $this->agregarMiembroConRol($empresa, 'vendedor');
+        $tokenVendedor = $this->crearToken($vendedor, $empresa, 'vendedor-sin-bonificacion');
+
+        $this->solicitudConToken($tokenVendedor)->postJson('/api/ventas', [
+            'tercero_id' => $cliente->id,
+            'fecha' => '2026-12-07',
+            'detalles' => [[
+                'producto_id' => $producto->id,
+                'cantidad' => '2',
+                'cantidad_bonificada' => '1',
+            ]],
+        ])->assertForbidden();
+
+        $this->solicitudConToken($tokenVendedor)->patchJson('/api/ventas/'.$pedido['id'], [
+            'detalles' => [['producto_id' => $producto->id, 'cantidad' => '2']],
+        ])->assertForbidden();
+
+        $this->assertDatabaseCount('pedidos_venta', 1);
+        $this->assertDatabaseHas('pedido_venta_detalles', [
+            'id' => $pedido['detalles'][0]['id'],
+            'cantidad_bonificada' => '1.000000',
+        ]);
+    }
+
     public function test_credito_distribuye_cuotas_a_dos_decimales_y_rechaza_importes_del_cliente(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador();
@@ -604,6 +637,46 @@ class VentasApiTest extends TestCase
         }
 
         $this->assertSame('ENT-SERVICIO-002', $segunda->json('entrega_servicio.numero'));
+    }
+
+    public function test_cumplimiento_parcial_de_servicio_guarda_separadas_las_cantidades_cobrable_y_bonificada(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $servicio] = $this->prepararClienteYProducto($empresa, 'SERVICIO-BONIF');
+        $servicio->forceFill(['tipo' => 'servicio', 'controla_existencias' => false])->save();
+        $pedido = $this->solicitudConToken($token)->postJson('/api/ventas', [
+            'tercero_id' => $cliente->getKey(),
+            'fecha' => '2026-12-07',
+            'detalles' => [[
+                'producto_id' => $servicio->getKey(),
+                'cantidad' => '3',
+                'cantidad_bonificada' => '1',
+            ]],
+        ])->assertCreated()->json('pedido');
+        $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
+
+        $primera = $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/servicios', [
+            'numero' => 'ENT-SERVICIO-BONIF-001',
+            'fecha' => '2026-12-07',
+            'detalles' => [['detalle_id' => $pedido['detalles'][0]['id'], 'cantidad' => '2']],
+        ])->assertCreated();
+        $this->assertSame('2.000000', $primera->json('entrega_servicio.detalles.0.cantidad_cobrable'));
+        $this->assertSame('0.000000', $primera->json('entrega_servicio.detalles.0.cantidad_bonificada'));
+
+        $segunda = $this->solicitudConToken($token)->postJson('/api/ventas/'.$pedido['id'].'/servicios', [
+            'numero' => 'ENT-SERVICIO-BONIF-002',
+            'fecha' => '2026-12-07',
+            'detalles' => [['detalle_id' => $pedido['detalles'][0]['id'], 'cantidad' => '1']],
+        ])->assertCreated();
+        $this->assertSame('0.000000', $segunda->json('entrega_servicio.detalles.0.cantidad_cobrable'));
+        $this->assertSame('1.000000', $segunda->json('entrega_servicio.detalles.0.cantidad_bonificada'));
+        $this->assertDatabaseHas('pedido_venta_detalles', [
+            'id' => $pedido['detalles'][0]['id'],
+            'cantidad_atendida' => '3.000000',
+            'cantidad_cobrable_atendida' => '2.000000',
+            'cantidad_bonificada_atendida' => '1.000000',
+        ]);
+        $this->assertDatabaseCount('operaciones_inventario', 0);
     }
 
     public function test_pedido_mixto_despacha_productos_y_registra_servicios_por_flujos_separados(): void

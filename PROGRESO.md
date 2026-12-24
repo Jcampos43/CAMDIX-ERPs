@@ -3590,3 +3590,13 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Verificaciones: pruebas Feature dirigidas **93/93, 2,568 aserciones**; suite PHP **605/605, 7,612 aserciones** con PHP 8.3.37; frontend **26/26**; Playwright **234 aprobadas, 18 omitidas** (integraciones MariaDB opt-in no ejecutadas en esta corrida); ESLint, Vite build, Pint y `git diff --check` aprobados.
 - Sigue pendiente ejecutar la E2E real de los centros de costo y snapshots de producción tras un preflight de datos y respaldo restaurable. La concurrencia MariaDB de las nuevas simulaciones tampoco se probó.
 - Próxima etapa programable: reporte operativo de diferencias de cambio con filtros/exportación y pruebas, sin crear un mayor general ni asientos definitivos; después atender bonificaciones comerciales y las demás brechas explícitas de `MATRIZ_COBERTURA_FUNCIONAL.md`.
+
+## Bloque de bonificaciones comerciales y diferencias cambiarias operativas — 2026-12-24
+
+- Se separó la cantidad física, cobrable y bonificada en cotizaciones, pedidos, despachos, entregas de servicios, devoluciones y reversiones. La parte bonificada se mueve físicamente, pero no se factura ni genera CxC; las notas de crédito comerciales internas solo acreditan unidades cobrables previamente facturadas.
+- Se añadió consulta y CSV de diferencias cambiarias operativas con filtros por fechas, paginación, permisos de fuente y aislamiento por empresa. Las reversiones se presentan como eventos aparte; no se genera mayor ni asiento contable.
+- Migración aditiva creada: `2026_12_24_230000_add_cantidades_bonificadas_a_ventas.php`. No se ejecutó en MariaDB; queda pendiente verificar destino aislado, datos, respaldo restaurable y SQL antes de migrarla.
+- Verificación: PHPUnit **614/614, 7,776 aserciones**; frontend **26/26**; Playwright **237/237 aprobadas, 18 omitidas (255 total)**. Las omitidas son integraciones reales opt-in de MariaDB. E2E dirigidas de bonus y FX, ESLint, Vite build, Pint y `git diff --check` aprobados.
+- La primera corrida Playwright encontró ambigüedad de campos de fecha y contraste del estado de carga; ambos se corrigieron, se agregaron pruebas del límite de 366 días y la corrida completa posterior pasó.
+- Cobertura estimada actualizada en la matriz: Comercial 84%, Tesorería/CxC/CxP 88%, Reportes 74%. Aprobación contable/tributaria, aceptación manual y preparación de producción siguen separados.
+- **Siguiente tarea concreta:** ampliar la distribución preliminar de costos de importación por peso y volumen usando datos de producto explícitos, con snapshots por línea; rechazar la simulación cuando falte una base fiable. No capitalizar inventario, crear deuda ni contabilizar.

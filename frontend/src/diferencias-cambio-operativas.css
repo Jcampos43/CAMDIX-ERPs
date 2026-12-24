@@ -1,0 +1,153 @@
+.fx-operational-report {
+  margin-top: 18px;
+  padding: 20px;
+  border: 1px solid #e2e7ef;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 18px #192b4208;
+}
+
+.fx-operational-loading {
+  padding: 12px;
+  color: #4f5d71;
+}
+
+.fx-operational-report .report-section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 20px;
+  margin-bottom: 16px;
+}
+
+.fx-operational-report .eyebrow {
+  color: #63758f;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+.fx-operational-report h2 {
+  margin: 5px 0 4px;
+  color: #24334a;
+  font-size: 17px;
+}
+
+.fx-operational-report .report-section-heading p {
+  margin: 0;
+  color: #53627a;
+  font-size: 11px;
+}
+
+.fx-operational-report .report-period-filter {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 9px;
+  background: #fafbfd;
+}
+
+.fx-operational-report .report-period-filter label {
+  display: grid;
+  gap: 5px;
+  color: #65738a;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.fx-operational-report .report-period-filter input {
+  min-width: 150px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid #dce2eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #27354a;
+  font: inherit;
+}
+
+.fx-operational-report .report-period-filter input:focus-visible,
+.fx-operational-report button:focus-visible {
+  outline: 3px solid #8ca5fa;
+  outline-offset: 2px;
+}
+
+.fx-operational-report .fx-operational-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+  margin: 13px 0;
+}
+
+.fx-operational-report .summary-card {
+  display: grid;
+  gap: 4px;
+  padding: 11px 13px;
+  border: 1px solid #e8ecf3;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+
+.fx-operational-report .summary-card span,
+.fx-operational-report .summary-card small {
+  color: #768398;
+  font-size: 9px;
+}
+
+.fx-operational-report .summary-card strong {
+  color: #2b3a51;
+  font-size: 15px;
+}
+
+.fx-operational-report .table-scroll {
+  margin-top: 12px;
+  border: 1px solid #edf0f5;
+  border-radius: 8px;
+}
+
+.fx-operational-report .pagination-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin-top: 13px;
+  color: #68768c;
+  font-size: 10px;
+}
+
+.fx-operational-report .empty-state {
+  min-height: 125px;
+  padding: 16px;
+}
+
+@media (max-width: 700px) {
+  .fx-operational-report {
+    padding: 14px;
+  }
+
+  .fx-operational-report .report-section-heading {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .fx-operational-report .report-section-heading button {
+    width: 100%;
+  }
+
+  .fx-operational-report .report-period-filter {
+    align-items: stretch;
+  }
+
+  .fx-operational-report .report-period-filter label,
+  .fx-operational-report .report-period-filter input,
+  .fx-operational-report .report-period-filter button {
+    width: 100%;
+  }
+
+  .fx-operational-report .pagination-controls {
+    flex-wrap: wrap;
+  }
+}

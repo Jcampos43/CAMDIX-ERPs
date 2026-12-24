@@ -178,6 +178,12 @@ class DevolucionService
                     ]);
                 }
 
+                if ($detalleDespacho->cantidad_bonificada > 0 && ! $linea['cantidad_bonificada_informada']) {
+                    throw ValidationException::withMessages([
+                        'detalles' => 'Indique explícitamente cuántas unidades bonificadas se devuelven para una línea que contiene bonificaciones.',
+                    ]);
+                }
+
                 $movimientoOriginal = $detalleDespacho->operacionInventario
                     ->movimientos()
                     ->where('almacen_id', $despacho->almacen_id)
@@ -187,6 +193,14 @@ class DevolucionService
                     ->minus($this->cantidad($this->cantidadDevueltaVenta($bloqueada, $detalleDespacho)));
 
                 $this->validarCantidadDisponible($linea['cantidad'], $cantidadDisponible);
+                $cantidadBonificada = $this->cantidad($linea['cantidad_bonificada']);
+                $cantidadCobrableDevuelta = $this->cantidad($linea['cantidad'])->minus($cantidadBonificada)->toScale(6);
+                if ($cantidadBonificada->isGreaterThan($this->cantidad((string) $detalleDespacho->cantidad_bonificada)
+                    ->minus($this->cantidad($this->cantidadBonificadaDevuelta($bloqueada, $detalleDespacho))))
+                    || $cantidadCobrableDevuelta->isGreaterThan($this->cantidad((string) $detalleDespacho->cantidad_cobrable)
+                        ->minus($this->cantidad($this->cantidadCobrableDevuelta($bloqueada, $detalleDespacho))))) {
+                    abort(409, 'La clasificación de la devolución supera las cantidades cobrables o bonificadas del despacho aún disponibles.');
+                }
                 $costoOriginal = (string) $movimientoOriginal->costo_unitario;
                 $producto = $detallePedido->producto()->firstOrFail();
                 $asignaciones = $this->inventario->prepararAsignacionesDevolucion(
@@ -217,7 +231,8 @@ class DevolucionService
                     'despacho_venta_detalle_id' => $detalleDespacho->getKey(),
                     'operacion_inventario_id' => $operacion->getKey(),
                     'cantidad' => $linea['cantidad'],
-                    'cantidad_facturada_disponible' => (string) $this->cantidadFacturableAlDevolver($bloqueada, $detallePedido, $linea['cantidad']),
+                    'cantidad_bonificada' => (string) $cantidadBonificada,
+                    'cantidad_facturada_disponible' => (string) $this->cantidadFacturableAlDevolver($bloqueada, $detallePedido, (string) $cantidadCobrableDevuelta),
                     'costo_unitario' => $costoOriginal,
                 ]);
                 $detalleDevolucion->forceFill(['empresa_id' => $bloqueada->getKey()]);
@@ -244,6 +259,25 @@ class DevolucionService
             ->where('despacho_venta_detalle_id', $detalle->getKey())
             ->whereHas('devolucion', fn ($consulta) => $consulta->whereDoesntHave('reversion'))
             ->sum('cantidad');
+    }
+
+    private function cantidadBonificadaDevuelta(Empresa $empresa, DespachoVentaDetalle $detalle): string
+    {
+        return (string) DevolucionVentaDetalle::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('despacho_venta_detalle_id', $detalle->getKey())
+            ->whereHas('devolucion', fn ($consulta) => $consulta->whereDoesntHave('reversion'))
+            ->sum('cantidad_bonificada');
+    }
+
+    private function cantidadCobrableDevuelta(Empresa $empresa, DespachoVentaDetalle $detalle): string
+    {
+        return (string) DevolucionVentaDetalle::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('despacho_venta_detalle_id', $detalle->getKey())
+            ->whereHas('devolucion', fn ($consulta) => $consulta->whereDoesntHave('reversion'))
+            ->selectRaw('COALESCE(SUM(cantidad - cantidad_bonificada), 0) as total')
+            ->value('total');
     }
 
     private function cantidadFacturableAlDevolver(Empresa $empresa, PedidoVentaDetalle $detallePedido, string $cantidadDevolucion): BigDecimal
@@ -273,7 +307,7 @@ class DevolucionService
                 ->from('reversiones_devolucion_venta as reversion')
                 ->whereColumn('reversion.empresa_id', 'devolucion.empresa_id')
                 ->whereColumn('reversion.devolucion_venta_id', 'devolucion.id'))
-            ->sum('detalle.cantidad'))
+            ->sum(DB::raw('detalle.cantidad - detalle.cantidad_bonificada')))
             ->toScale(6, RoundingMode::HalfUp);
         $disponible = $facturado->minus($devueltoAntes)->toScale(6);
         if (! $disponible->isGreaterThan('0')) {
@@ -285,7 +319,7 @@ class DevolucionService
         return $cantidad->isLessThan($disponible) ? $cantidad : $disponible;
     }
 
-    /** @param list<array{detalle_origen_id: int, cantidad: string}> $lineas */
+    /** @param list<array{detalle_origen_id: int, cantidad: string, cantidad_bonificada: string}> $lineas */
     private function hashSolicitud(string $tipo, int $documentoId, int $origenId, array $datos, array $lineas): string
     {
         return hash('sha256', json_encode([
@@ -298,19 +332,27 @@ class DevolucionService
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
-    /** @param list<array{detalle_origen_id: int, cantidad: string}> $lineas */
+    /** @param list<array{detalle_origen_id: int, cantidad: string, cantidad_bonificada?: string}> $lineas */
     private function normalizarLineas(array $lineas): array
     {
         $resultado = [];
         foreach ($lineas as $linea) {
             $cantidad = $this->cantidad((string) $linea['cantidad']);
+            $cantidadBonificadaInformada = array_key_exists('cantidad_bonificada', $linea);
+            $cantidadBonificada = $this->cantidad((string) ($linea['cantidad_bonificada'] ?? '0'));
             if (! $cantidad->isGreaterThan('0')) {
                 throw ValidationException::withMessages(['detalles' => 'Las cantidades de devolución deben ser mayores que cero.']);
+            }
+
+            if ($cantidadBonificada->isNegative() || $cantidadBonificada->isGreaterThan($cantidad)) {
+                throw ValidationException::withMessages(['detalles' => 'La cantidad bonificada devuelta debe estar entre cero y la cantidad total devuelta.']);
             }
 
             $resultado[] = [
                 'detalle_origen_id' => (int) $linea['detalle_origen_id'],
                 'cantidad' => (string) $cantidad,
+                'cantidad_bonificada' => (string) $cantidadBonificada,
+                'cantidad_bonificada_informada' => $cantidadBonificadaInformada,
                 'lotes' => collect($linea['lotes'] ?? [])->map(fn (array $fila): array => [
                     'lote_id' => (int) $fila['lote_id'],
                     'cantidad' => (string) $this->cantidad((string) $fila['cantidad']),

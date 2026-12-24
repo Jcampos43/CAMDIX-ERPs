@@ -11,6 +11,7 @@ use App\Services\ProvisionarAdministradorInicialService;
 use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -163,6 +164,166 @@ class DocumentosFinancierosVentaApiTest extends TestCase
         $this->assertTrue($cantidadFacturada->isEqualTo((string) $detalle->cantidad));
         $this->assertTrue($importeFacturado->isEqualTo((string) $pedido->total));
         $this->assertDatabaseCount('cuentas_por_cobrar', 2);
+    }
+
+    public function test_bonificacion_parcial_se_asigna_a_despachos_factura_solo_cobrable_y_nc_no_acredita_gratis(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'BONIF-MIXTA');
+        $this->registrarStock($token, $almacen, $producto, '5');
+
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [[
+            'producto_id' => $producto->getKey(),
+            'cantidad' => '5',
+            'cantidad_bonificada' => '2',
+        ]]);
+        $detalle = $pedido->detalles()->firstOrFail();
+        $this->assertSame('30.0000000000', $pedido->total);
+        $this->assertSame('2.000000', $detalle->cantidad_bonificada);
+
+        $this->despachar($token, $pedido, $producto, $almacen, '2', 'DESP-BONIF-COBRABLE');
+        $primero = $pedido->fresh()->despachos()->with('detalles')->latest('id')->firstOrFail()->detalles->firstOrFail();
+        $this->assertSame('2.000000', $primero->cantidad_cobrable);
+        $this->assertSame('0.000000', $primero->cantidad_bonificada);
+        $primeraFactura = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-factura-primera', (int) $detalle->getKey(), '2'))
+            ->assertCreated()
+            ->assertJsonPath('documento.total', '20.00')
+            ->json('documento');
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-factura-primera', (int) $detalle->getKey(), '2'))
+            ->assertOk()
+            ->assertJsonPath('documento.id', $primeraFactura['id']);
+
+        $this->despachar($token, $pedido, $producto, $almacen, '3', 'DESP-BONIF-MIXTA');
+        $segundo = $pedido->fresh()->despachos()->with('detalles')->latest('id')->firstOrFail()->detalles->firstOrFail();
+        $this->assertSame('1.000000', $segundo->cantidad_cobrable);
+        $this->assertSame('2.000000', $segundo->cantidad_bonificada);
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-factura-segunda', (int) $detalle->getKey(), '1'))
+            ->assertCreated()
+            ->assertJsonPath('documento.total', '10.00');
+
+        $this->assertDatabaseCount('documentos_financieros_venta', 2);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 2);
+        $importeCxc = DB::table('cuentas_por_cobrar')
+            ->where('empresa_id', $empresa->getKey())
+            ->sum('importe_total');
+        $this->assertSame('30.00', number_format((float) $importeCxc, 2, '.', ''));
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-factura-exceso', (int) $detalle->getKey(), '0.000001'))
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('documentos_financieros_venta', 2);
+
+        $urlDevolucion = '/api/ventas/'.$pedido->getKey().'/despachos/'.$segundo->despacho_venta_id.'/devoluciones';
+        $this->solicitudConToken($token)->postJson($urlDevolucion, [
+            'clave_idempotencia' => '5cc71274-c154-4feb-b7ad-3c9abf0e1e01',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $segundo->getKey(), 'cantidad' => '2']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['detalles']);
+
+        $this->solicitudConToken($token)->postJson($urlDevolucion, [
+            'clave_idempotencia' => '5cc71274-c154-4feb-b7ad-3c9abf0e1e02',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $segundo->getKey(), 'cantidad' => '2', 'cantidad_bonificada' => '0']],
+        ])->assertStatus(409);
+
+        $datosDevolucion = [
+            'clave_idempotencia' => '5cc71274-c154-4feb-b7ad-3c9abf0e1e03',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $segundo->getKey(), 'cantidad' => '2', 'cantidad_bonificada' => '1']],
+        ];
+        $devolucion = $this->solicitudConToken($token)->postJson($urlDevolucion, $datosDevolucion)->assertCreated()->json('devolucion');
+        $this->solicitudConToken($token)->postJson($urlDevolucion, $datosDevolucion)
+            ->assertOk()
+            ->assertJsonPath('devolucion.id', $devolucion['id']);
+        $this->assertDatabaseCount('devoluciones_venta', 1);
+
+        $this->assertDatabaseHas('devolucion_venta_detalles', [
+            'devolucion_venta_id' => $devolucion['id'],
+            'cantidad' => '2.000000',
+            'cantidad_bonificada' => '1.000000',
+            'cantidad_facturada_disponible' => '1.000000',
+        ]);
+        $nota = $this->solicitudConToken($token)->postJson('/api/devoluciones-venta/'.$devolucion['id'].'/nota-credito', [
+            'clave_idempotencia' => 'bonif-nota-credito-cobrable-01',
+            'fecha' => '2026-12-08',
+            'motivo' => 'Reversión interna de una unidad cobrable devuelta',
+        ])->assertCreated()
+            ->assertJsonPath('nota_credito.naturaleza', 'comercial_no_fiscal')
+            ->assertJsonPath('nota_credito.detalles.0.cantidad', '1.000000')
+            ->assertJsonPath('nota_credito.importe_total', '10.00');
+
+        $this->assertDatabaseCount('cuentas_por_cobrar', 2);
+        $this->assertDatabaseCount('notas_credito_venta', 1);
+    }
+
+    public function test_pedido_totalmente_bonificado_se_puede_despachar_pero_no_crea_documento_ni_cxc(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'BONIF-TOTAL');
+        $this->registrarStock($token, $almacen, $producto, '3');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [[
+            'producto_id' => $producto->getKey(),
+            'cantidad' => '3',
+            'cantidad_bonificada' => '3',
+        ]]);
+
+        $this->assertSame('0.0000000000', $pedido->fresh()->total);
+        $this->despachar($token, $pedido, $producto, $almacen, '3', 'DESP-BONIF-TOTAL');
+        $despacho = $pedido->fresh()->despachos()->with('detalles')->firstOrFail();
+        $this->assertSame('0.000000', $despacho->detalles->firstOrFail()->cantidad_cobrable);
+        $this->assertSame('3.000000', $despacho->detalles->firstOrFail()->cantidad_bonificada);
+
+        $detalle = $pedido->detalles()->firstOrFail();
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-total-no-facturable', (int) $detalle->getKey(), '1'))
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('documentos_financieros_venta', 0);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 0);
+    }
+
+    public function test_reversion_idempotente_conserva_clasificacion_bonificada_y_restaura_facturacion_cobrable(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, 'BONIF-REVERSION');
+        $this->registrarStock($token, $almacen, $producto, '3');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [[
+            'producto_id' => $producto->getKey(),
+            'cantidad' => '3',
+            'cantidad_bonificada' => '1',
+        ]]);
+        $this->despachar($token, $pedido, $producto, $almacen, '3', 'DESP-BONIF-REVERSION');
+        $despacho = $pedido->fresh()->despachos()->with('detalles')->firstOrFail();
+        $detalleDespacho = $despacho->detalles->firstOrFail();
+        $urlDevolucion = '/api/ventas/'.$pedido->getKey().'/despachos/'.$despacho->getKey().'/devoluciones';
+        $devolucion = $this->solicitudConToken($token)->postJson($urlDevolucion, [
+            'clave_idempotencia' => 'b1a71050-d22a-4e8e-aa40-1f403b146101',
+            'fecha' => '2026-12-08',
+            'detalles' => [['detalle_origen_id' => $detalleDespacho->getKey(), 'cantidad' => '2', 'cantidad_bonificada' => '1']],
+        ])->assertCreated()->json('devolucion');
+        $urlReversion = $urlDevolucion.'/'.$devolucion['id'].'/revertir';
+        $payloadReversion = ['clave_idempotencia' => 'b1a71050-d22a-4e8e-aa40-1f403b146102'];
+        $reversion = $this->solicitudConToken($token)->postJson($urlReversion, $payloadReversion)
+            ->assertCreated()->json('reversion');
+        $this->solicitudConToken($token)->postJson($urlReversion, $payloadReversion)
+            ->assertOk()
+            ->assertJsonPath('reversion.id', $reversion['id']);
+
+        $this->assertDatabaseHas('reversion_devolucion_venta_detalles', [
+            'reversion_devolucion_venta_id' => $reversion['id'],
+            'devolucion_venta_detalle_id' => $devolucion['detalles'][0]['id'],
+            'cantidad' => '2.000000',
+            'cantidad_bonificada' => '1.000000',
+        ]);
+        $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'bonif-reversion-factura-cobrable', (int) $pedido->detalles()->firstOrFail()->getKey(), '2'))
+            ->assertCreated()
+            ->assertJsonPath('documento.total', '20.00');
+        $this->assertDatabaseCount('devoluciones_venta', 1);
+        $this->assertDatabaseCount('reversiones_devolucion_venta', 1);
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+        $this->assertDatabaseCount('cuentas_por_cobrar', 1);
     }
 
     public function test_devolucion_vigente_reduce_facturacion_y_reversion_restaura_el_pendiente(): void

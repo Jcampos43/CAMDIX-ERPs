@@ -208,6 +208,9 @@ class VentaService
                 $cantidadPedido = $this->cantidad((string) $detalle->cantidad);
                 $cantidadDespachada = $this->cantidad((string) $detalle->cantidad_despachada);
                 $pendiente = $cantidadPedido->minus($cantidadDespachada);
+                $cantidadCobrablePendiente = $cantidadPedido
+                    ->minus($this->cantidad((string) $detalle->cantidad_bonificada))
+                    ->minus($this->cantidad((string) $detalle->cantidad_cobrable_despachada));
 
                 if (! $cantidad->isGreaterThan('0')) {
                     throw ValidationException::withMessages([
@@ -221,9 +224,14 @@ class VentaService
                     ]);
                 }
 
+                $cantidadCobrable = BigDecimal::min($cantidad, BigDecimal::max(BigDecimal::zero()->toScale(6), $cantidadCobrablePendiente));
+                $cantidadBonificada = $cantidad->minus($cantidadCobrable)->toScale(6, RoundingMode::HalfUp);
+
                 $lineas[] = [
                     'detalle' => $detalle,
                     'cantidad' => $cantidad,
+                    'cantidad_cobrable' => $cantidadCobrable,
+                    'cantidad_bonificada' => $cantidadBonificada,
                     'lotes' => $lineaSolicitada['lotes'] ?? [],
                     'motivo_seleccion_lote' => $lineaSolicitada['motivo_seleccion_lote'] ?? null,
                 ];
@@ -261,12 +269,16 @@ class VentaService
                     'pedido_venta_detalle_id' => $detalle->getKey(),
                     'operacion_inventario_id' => $operacion->getKey(),
                     'cantidad' => (string) $cantidad,
+                    'cantidad_cobrable' => (string) $linea['cantidad_cobrable'],
+                    'cantidad_bonificada' => (string) $linea['cantidad_bonificada'],
                 ]);
                 $detalleDespacho->forceFill(['empresa_id' => $empresaBloqueada->getKey()]);
                 $despacho->detalles()->save($detalleDespacho);
 
                 $detalle->forceFill([
                     'cantidad_despachada' => (string) $this->cantidad((string) $detalle->cantidad_despachada)->plus($cantidad),
+                    'cantidad_cobrable_despachada' => (string) $this->cantidad((string) $detalle->cantidad_cobrable_despachada)->plus($linea['cantidad_cobrable']),
+                    'cantidad_bonificada_despachada' => (string) $this->cantidad((string) $detalle->cantidad_bonificada_despachada)->plus($linea['cantidad_bonificada']),
                 ])->save();
 
                 $pendienteDetalle = $this->cantidad((string) $detalle->cantidad)
@@ -331,6 +343,9 @@ class VentaService
                 $cantidad = $this->cantidad($lineaSolicitada['cantidad']);
                 $pendiente = $this->cantidad((string) $detalle->cantidad)
                     ->minus($this->cantidad((string) $detalle->cantidad_atendida));
+                $cantidadCobrablePendiente = $this->cantidad((string) $detalle->cantidad)
+                    ->minus($this->cantidad((string) $detalle->cantidad_bonificada))
+                    ->minus($this->cantidad((string) $detalle->cantidad_cobrable_atendida));
 
                 if (! $cantidad->isGreaterThan('0')) {
                     throw ValidationException::withMessages([
@@ -344,7 +359,14 @@ class VentaService
                     ]);
                 }
 
-                $lineas[] = ['detalle' => $detalle, 'cantidad' => $cantidad];
+                $cantidadCobrable = BigDecimal::min($cantidad, BigDecimal::max(BigDecimal::zero()->toScale(6), $cantidadCobrablePendiente));
+                $cantidadBonificada = $cantidad->minus($cantidadCobrable)->toScale(6, RoundingMode::HalfUp);
+                $lineas[] = [
+                    'detalle' => $detalle,
+                    'cantidad' => $cantidad,
+                    'cantidad_cobrable' => $cantidadCobrable,
+                    'cantidad_bonificada' => $cantidadBonificada,
+                ];
             }
 
             $entrega = $bloqueada->entregasServicioVenta()->create([
@@ -364,12 +386,16 @@ class VentaService
                 $entregaDetalle = new EntregaServicioVentaDetalle([
                     'pedido_venta_detalle_id' => $detalle->getKey(),
                     'cantidad' => (string) $cantidad,
+                    'cantidad_cobrable' => (string) $linea['cantidad_cobrable'],
+                    'cantidad_bonificada' => (string) $linea['cantidad_bonificada'],
                 ]);
                 $entregaDetalle->forceFill(['empresa_id' => $bloqueada->getKey()]);
                 $entrega->detalles()->save($entregaDetalle);
 
                 $detalle->forceFill([
                     'cantidad_atendida' => (string) $this->cantidad((string) $detalle->cantidad_atendida)->plus($cantidad),
+                    'cantidad_cobrable_atendida' => (string) $this->cantidad((string) $detalle->cantidad_cobrable_atendida)->plus($linea['cantidad_cobrable']),
+                    'cantidad_bonificada_atendida' => (string) $this->cantidad((string) $detalle->cantidad_bonificada_atendida)->plus($linea['cantidad_bonificada']),
                 ])->save();
             }
 
@@ -442,9 +468,13 @@ class VentaService
             }
 
             $cantidad = $this->cantidad($linea['cantidad']);
+            $cantidadBonificada = $this->cantidad((string) ($linea['cantidad_bonificada'] ?? '0'));
 
             if (! $cantidad->isGreaterThan('0')) {
                 throw ValidationException::withMessages(['detalles' => 'Las cantidades de venta deben ser mayores que cero.']);
+            }
+            if ($cantidadBonificada->isNegative() || $cantidadBonificada->isGreaterThan($cantidad)) {
+                throw ValidationException::withMessages(["detalles.{$indice}.cantidad_bonificada" => 'La cantidad bonificada debe estar entre cero y la cantidad total de la línea.']);
             }
 
             $precio = $this->politicaPrecios->precioUnitario(
@@ -453,7 +483,8 @@ class VentaService
                 $lista,
                 "detalles.{$indice}.producto_id",
             );
-            $importe = $cantidad->multipliedBy($precio)->toScale(2, RoundingMode::HalfUp);
+            $cantidadCobrable = $cantidad->minus($cantidadBonificada)->toScale(6, RoundingMode::HalfUp);
+            $importe = $cantidadCobrable->multipliedBy($precio)->toScale(2, RoundingMode::HalfUp);
             $subtotal = $subtotal->plus($importe);
 
             if ($subtotal->isGreaterThan(self::MAX_SUBTOTAL)) {
@@ -471,8 +502,13 @@ class VentaService
                 'simbolo_unidad' => $producto->unidadMedida->simbolo,
                 'codigo_unidad_sunat' => $producto->unidadMedida->codigo_sunat,
                 'cantidad' => (string) $cantidad,
+                'cantidad_bonificada' => (string) $cantidadBonificada,
                 'cantidad_despachada' => '0.000000',
+                'cantidad_cobrable_despachada' => '0.000000',
+                'cantidad_bonificada_despachada' => '0.000000',
                 'cantidad_atendida' => '0.000000',
+                'cantidad_cobrable_atendida' => '0.000000',
+                'cantidad_bonificada_atendida' => '0.000000',
                 'precio_unitario' => (string) $precio,
                 'subtotal' => (string) $importe,
                 'porcentaje_descuento' => $linea['porcentaje_descuento'] ?? '0',

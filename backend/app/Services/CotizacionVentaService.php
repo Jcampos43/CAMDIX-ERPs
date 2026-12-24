@@ -287,7 +287,13 @@ class CotizacionVentaService
                     'simbolo_unidad' => $detalleCotizado->simbolo_unidad,
                     'codigo_unidad_sunat' => $detalleCotizado->codigo_unidad_sunat,
                     'cantidad' => $detalleCotizado->cantidad,
+                    'cantidad_bonificada' => $detalleCotizado->cantidad_bonificada,
                     'cantidad_despachada' => '0.000000',
+                    'cantidad_cobrable_despachada' => '0.000000',
+                    'cantidad_bonificada_despachada' => '0.000000',
+                    'cantidad_atendida' => '0.000000',
+                    'cantidad_cobrable_atendida' => '0.000000',
+                    'cantidad_bonificada_atendida' => '0.000000',
                     'precio_unitario' => $detalleCotizado->precio_unitario,
                     'subtotal' => $detalleCotizado->subtotal,
                     'porcentaje_descuento' => $detalleCotizado->porcentaje_descuento,
@@ -339,13 +345,18 @@ class CotizacionVentaService
             }
 
             $cantidad = BigDecimal::of((string) $linea['cantidad'])->toScale(6, RoundingMode::HalfUp);
+            $cantidadBonificada = BigDecimal::of((string) ($linea['cantidad_bonificada'] ?? '0'))->toScale(6, RoundingMode::HalfUp);
 
             if (! $cantidad->isGreaterThan('0')) {
                 throw ValidationException::withMessages(['detalles' => 'Las cantidades cotizadas deben ser mayores que cero.']);
             }
+            if ($cantidadBonificada->isNegative() || $cantidadBonificada->isGreaterThan($cantidad)) {
+                throw ValidationException::withMessages(["detalles.{$indice}.cantidad_bonificada" => 'La cantidad bonificada debe estar entre cero y la cantidad total de la línea.']);
+            }
 
             $precio = $this->politicaPrecios->precioUnitario($empresa, $producto, $lista, "detalles.{$indice}.producto_id");
-            $importe = $cantidad->multipliedBy($precio)->toScale(2, RoundingMode::HalfUp);
+            $cantidadCobrable = $cantidad->minus($cantidadBonificada)->toScale(6, RoundingMode::HalfUp);
+            $importe = $cantidadCobrable->multipliedBy($precio)->toScale(2, RoundingMode::HalfUp);
             $subtotal = $subtotal->plus($importe);
 
             if ($subtotal->isGreaterThan(self::MAX_SUBTOTAL)) {
@@ -361,6 +372,7 @@ class CotizacionVentaService
                 'simbolo_unidad' => $producto->unidadMedida->simbolo,
                 'codigo_unidad_sunat' => $producto->unidadMedida->codigo_sunat,
                 'cantidad' => (string) $cantidad,
+                'cantidad_bonificada' => (string) $cantidadBonificada,
                 'precio_unitario' => (string) $precio,
                 'subtotal' => (string) $importe,
                 'porcentaje_descuento' => $linea['porcentaje_descuento'] ?? '0',

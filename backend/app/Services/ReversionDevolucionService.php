@@ -214,6 +214,7 @@ class ReversionDevolucionService
                     'devolucion_venta_detalle_id' => $detalle->getKey(),
                     'operacion_inventario_id' => $operacion->getKey(),
                     'cantidad' => $detalle->cantidad,
+                    'cantidad_bonificada' => $detalle->cantidad_bonificada,
                     'costo_unitario' => $costoSalida,
                 ]);
                 $lineaReversion->forceFill(['empresa_id' => $bloqueada->getKey()]);

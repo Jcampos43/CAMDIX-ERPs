@@ -91,10 +91,12 @@ class DocumentoFinancieroVentaService
             foreach ($lineasSolicitadas as $lineaSolicitada) {
                 $detallePedido = $detallesPedido->get($lineaSolicitada['pedido_venta_detalle_id']);
                 $cantidad = BigDecimal::of($lineaSolicitada['cantidad'])->toScale(6, RoundingMode::Unnecessary);
-                $cantidadOrdenada = BigDecimal::of((string) $detallePedido->cantidad)->toScale(6, RoundingMode::Unnecessary);
+                $cantidadOrdenada = BigDecimal::of((string) $detallePedido->cantidad)
+                    ->minus((string) $detallePedido->cantidad_bonificada)
+                    ->toScale(6, RoundingMode::Unnecessary);
                 $cantidadEntregada = BigDecimal::of((string) ($detallePedido->tipo_producto === 'servicio'
-                    ? $detallePedido->cantidad_atendida
-                    : $detallePedido->cantidad_despachada))->toScale(6, RoundingMode::Unnecessary);
+                    ? $detallePedido->cantidad_cobrable_atendida
+                    : $detallePedido->cantidad_cobrable_despachada))->toScale(6, RoundingMode::Unnecessary);
                 if ($detallePedido->tipo_producto === 'producto') {
                     $cantidadEntregada = BigDecimal::max(
                         BigDecimal::zero()->toScale(6),
@@ -369,7 +371,7 @@ class DocumentoFinancieroVentaService
             ->where('empresa_id', $empresa->getKey())
             ->whereHas('detalleDespacho', fn ($consulta) => $consulta->where('pedido_venta_detalle_id', $pedidoDetalleId))
             ->whereHas('devolucion', fn ($consulta) => $consulta->whereDoesntHave('reversion'))
-            ->sum('cantidad');
+            ->sum(DB::raw('cantidad - cantidad_bonificada'));
 
         return BigDecimal::of((string) $cantidad)->toScale(6, RoundingMode::Unnecessary);
     }

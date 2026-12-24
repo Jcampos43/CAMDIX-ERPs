@@ -50,7 +50,9 @@ class NotaCreditoVentaService
                     throw ValidationException::withMessages(['devolucion' => 'No se pudo resolver una línea de venta de la empresa activa.']);
                 }
 
-                $cantidadDevuelta = BigDecimal::of((string) $detalleDevolucion->cantidad)->toScale(6, RoundingMode::Unnecessary);
+                $cantidadDevuelta = BigDecimal::of((string) $detalleDevolucion->cantidad)
+                    ->minus((string) $detalleDevolucion->cantidad_bonificada)
+                    ->toScale(6, RoundingMode::Unnecessary);
                 $cantidadSnapshot = BigDecimal::of((string) $detalleDevolucion->cantidad_facturada_disponible)->toScale(6, RoundingMode::Unnecessary);
                 $cantidadPendiente = $cantidadDevuelta->isLessThan($cantidadSnapshot) ? $cantidadDevuelta : $cantidadSnapshot;
                 $documentosDetalle = $bloqueada->documentosFinancierosVenta()

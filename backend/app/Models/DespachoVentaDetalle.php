@@ -16,6 +16,8 @@ class DespachoVentaDetalle extends Model
         'pedido_venta_detalle_id',
         'operacion_inventario_id',
         'cantidad',
+        'cantidad_cobrable',
+        'cantidad_bonificada',
     ];
 
     protected function casts(): array
@@ -26,6 +28,8 @@ class DespachoVentaDetalle extends Model
             'pedido_venta_detalle_id' => 'integer',
             'operacion_inventario_id' => 'integer',
             'cantidad' => 'decimal:6',
+            'cantidad_cobrable' => 'decimal:6',
+            'cantidad_bonificada' => 'decimal:6',
         ];
     }
 

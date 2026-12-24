@@ -7,7 +7,10 @@ import NavegacionERP, { GRUPOS_ERP, IconoNavegacion } from './NavegacionERP.jsx'
 import { obtenerRutaERP, obtenerRutaPorPagina, RUTAS_ERP } from './navegacion.js';
 import { useAccessibleDialogs } from './useAccessibleDialogs.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
+import BonificacionCantidadField from './BonificacionCantidadField.jsx';
+import './bonificaciones-comerciales.css';
 
+const DiferenciasCambioOperativasPanel = lazy(() => import('./DiferenciasCambioOperativasPanel.jsx'));
 const AntiguedadSaldosPage = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AntiguedadSaldosPage })));
 const AplicarSaldoNotaCredito = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AplicarSaldoNotaCredito })));
 const OperacionDetalle = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.OperacionDetalle })));
@@ -165,14 +168,14 @@ const MODULES = [
     { name: 'lista_precio_id', label: 'Lista de precios (opcional)', type: 'select', remoteSearch: true, optionsEndpoint: '/listas-precios?activo=1', optionsKey: 'listas_precios', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'lista_precio.nombre' },
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'vigente_hasta', label: 'Vigente hasta', type: 'date', required: true },
     { name: 'tipo_cambio', label: 'Tipo de cambio (texto decimal, si aplica)' }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
-  ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios cotizados' },
+  ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withBonus: true, withDiscount: true, label: 'Productos y servicios cotizados' },
   columns: [['numero', 'Cotización'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['vigente_hasta', 'Vigente hasta'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['total', 'Total']], },
   { id: 'ventas', label: 'Ventas', icon: '⇧', permission: 'ventas.ver', endpoint: '/ventas', key: 'pedidos', recordKey: 'pedido', createPermission: 'ventas.crear', editPermission: 'ventas.editar', fields: [
   { name: 'tercero_id', label: 'Cliente', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/terceros?tipo=cliente', optionsKey: 'terceros', optionLabel: 'razon_social', optionValue: 'id', selectedLabelPath: 'cliente.razon_social' },
     { name: 'lista_precio_id', label: 'Lista de precios', type: 'select', remoteSearch: true, optionsEndpoint: '/listas-precios?activo=1', optionsKey: 'listas_precios', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'lista_precio.nombre' },
     { name: 'tipo_cambio', label: 'Tipo de cambio (texto decimal, opcional)' },
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
-  ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
+  ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withBonus: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
   { id: 'politica_contable', label: 'Política contable', icon: '▤', permission: 'configuracion.ver' },
   { id: 'contabilidad', label: 'Contabilidad preliminar', icon: 'document', permission: 'contabilidad.cuentas.ver' },
@@ -1774,7 +1777,9 @@ function ReportsPage({ token, company, permissions, onNotice }) {
   const canExportAvailableBalances = Boolean(permissions?.includes('reportes.exportar') && (permissions?.includes('cuentas_por_cobrar.ver') || permissions?.includes('cuentas_por_pagar.ver')));
   const canExportPurchases = Boolean(permissions?.includes('reportes.exportar') && permissions?.includes('compras.ver'));
   const canExportInventory = Boolean(permissions?.includes('reportes.exportar') && permissions?.includes('inventario.ver'));
-  const hasReportableSection = canViewSales || canViewFinancialSales || canViewPayablesInvoices || canViewCreditNotes || canViewAvailableBalances || canViewPurchases || canViewInventory || canExportSales || canExportFinancialSales || canExportPayablesInvoices || canExportCreditNotes || canExportAvailableBalances || canExportPurchases || canExportInventory;
+  const canViewFxSource = ['cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'caja.ver', 'bancos.ver'].some((permission) => permissions?.includes(permission));
+  const canAccessFxReport = Boolean(canViewFxSource && (permissions?.includes('reportes.ver') || permissions?.includes('reportes.exportar')));
+  const hasReportableSection = canViewSales || canViewFinancialSales || canViewPayablesInvoices || canViewCreditNotes || canViewAvailableBalances || canViewPurchases || canViewInventory || canExportSales || canExportFinancialSales || canExportPayablesInvoices || canExportCreditNotes || canExportAvailableBalances || canExportPurchases || canExportInventory || canAccessFxReport;
   const canFilterPeriod = permissions?.includes('reportes.ver') || canExportSales || canExportFinancialSales || canExportPayablesInvoices || canExportCreditNotes || canExportPurchases;
   const exportOnly = !permissions?.includes('reportes.ver') && hasReportableSection;
   const rangoPeriodoValido = rangoFechasDentroDeLimite(desde, hasta);
@@ -1998,6 +2003,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
       {canViewSales && canViewInventory && <p className="report-caveat">La utilidad es estimada a partir del costo promedio de inventario. No representa un estado contable ni incorpora impuestos, devoluciones o gastos financieros.</p>}
     </>}
     {operacionSaldoSeleccionada && canViewAvailableBalances && (operacionSaldoSeleccionada.tipo === 'cobro' ? canApplyCustomerAdvances : canApplySupplierAdvances) && <Suspense fallback={<div className="table-loading" role="status" aria-live="polite">Cargando detalle del anticipo…</div>}><OperacionDetalle token={token} company={company} tipo={operacionSaldoSeleccionada.tipo} record={{ id: operacionSaldoSeleccionada.id }} permissions={permissions} onClose={() => setOperacionSaldoSeleccionada(null)} onUpdated={load} ocultarReversion /></Suspense>}
+    {canAccessFxReport && <Suspense fallback={<div className="fx-operational-loading" role="status" aria-live="polite">Cargando reporte cambiario…</div>}><DiferenciasCambioOperativasPanel token={token} company={company} permissions={permissions} /></Suspense>}
   </section>;
 }
 
@@ -2201,9 +2207,9 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
       const result = await apiRequest(`${module.endpoint}/${row.id}`, { token });
       const record = result?.[module.recordKey] ?? row;
       const hasDiscount = decimalHasNonZero(record.descuento_documento_porcentaje)
-        || (record.detalles ?? []).some((line) => decimalHasNonZero(line.porcentaje_descuento));
+        || (record.detalles ?? []).some((line) => decimalHasNonZero(line.porcentaje_descuento) || decimalHasNonZero(line.cantidad_bonificada));
       if (['ventas', 'cotizaciones'].includes(module.id) && hasDiscount && !may('ventas.descuentos.aplicar')) {
-        onNotice({ type: 'error', text: 'Este documento ya tiene descuentos. Para editarlo sin alterar sus importes se requiere ventas.descuentos.aplicar.' });
+        onNotice({ type: 'error', text: 'Este documento ya tiene descuentos o bonificaciones. Para editarlo sin alterar sus importes se requiere ventas.descuentos.aplicar.' });
         return;
       }
       setModal({ mode: 'edit', record });
@@ -2634,6 +2640,8 @@ function salesDispatchLines(dispatch, sale) {
     return [{
       id: shipped.id,
       cantidad: shipped.cantidad,
+      cantidad_cobrable: shipped.cantidad_cobrable ?? shipped.cantidad,
+      cantidad_bonificada: shipped.cantidad_bonificada ?? '0',
       nombre: orderLine.nombre_producto || orderLine.producto?.nombre || 'Producto',
       codigo: orderLine.codigo_producto || orderLine.producto?.codigo || '',
       producto_id: productoId,
@@ -2669,6 +2677,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
   const [date, setDate] = useState(() => fechaISOEnZona(new Date(), company.zona_horaria));
   const [observation, setObservation] = useState('');
   const [quantities, setQuantities] = useState({});
+  const [bonifiedQuantities, setBonifiedQuantities] = useState({});
   const [trazabilidadOrigen, setTrazabilidadOrigen] = useState({});
   const [cargandoTrazabilidadOrigen, setCargandoTrazabilidadOrigen] = useState(false);
   const [errorTrazabilidadOrigen, setErrorTrazabilidadOrigen] = useState('');
@@ -2709,6 +2718,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
 
   const sourceById = new Map(sourceLines.map((line) => [String(line.id), line]));
   const returnedById = new Map();
+  const returnedBonifiedById = new Map();
   for (const entry of returns) {
     if (entry.reversion) continue;
     for (const line of entry.detalles ?? []) {
@@ -2716,12 +2726,26 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
       if (sourceId === undefined || sourceId === null) continue;
       const key = String(sourceId);
       returnedById.set(key, (returnedById.get(key) ?? 0n) + quantityUnits(line.cantidad));
+      returnedBonifiedById.set(key, (returnedBonifiedById.get(key) ?? 0n) + quantityUnits(line.cantidad_bonificada ?? '0'));
     }
   }
   const balances = sourceLines.map((line) => {
     const received = quantityUnits(line.cantidad);
     const returned = returnedById.get(String(line.id)) ?? 0n;
-    return { ...line, received, returned, available: received > returned ? received - returned : 0n };
+    const bonifiedReceived = isPurchase ? 0n : quantityUnits(line.cantidad_bonificada ?? '0');
+    const chargeableReceived = isPurchase ? received : quantityUnits(line.cantidad_cobrable ?? String(line.cantidad));
+    const bonifiedReturned = returnedBonifiedById.get(String(line.id)) ?? 0n;
+    const chargeableReturned = returned > bonifiedReturned ? returned - bonifiedReturned : 0n;
+    return {
+      ...line,
+      received,
+      returned,
+      available: received > returned ? received - returned : 0n,
+      chargeableReceived,
+      bonifiedReceived,
+      chargeableAvailable: chargeableReceived > chargeableReturned ? chargeableReceived - chargeableReturned : 0n,
+      bonifiedAvailable: bonifiedReceived > bonifiedReturned ? bonifiedReceived - bonifiedReturned : 0n,
+    };
   });
   const hasAvailable = balances.some((line) => line.available > 0n);
 
@@ -2775,11 +2799,28 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
         setError(`La cantidad de ${line.nombre} supera el saldo disponible de ${formatQuantityUnits(line.available)}.`);
         return;
       }
+      if (!isPurchase) {
+        const rawBonificada = String(bonifiedQuantities[line.id] ?? '0').trim();
+        if (!quantityPattern.test(rawBonificada)) {
+          setError(`La cantidad bonificada devuelta de ${line.nombre} debe ser cero o una cantidad decimal válida.`);
+          return;
+        }
+        const bonificada = quantityUnits(rawBonificada);
+        const cobrable = quantityUnits(raw) - bonificada;
+        if (bonificada > line.bonifiedAvailable || cobrable < 0n || cobrable > line.chargeableAvailable) {
+          setError(`La devolución de ${line.nombre} supera el saldo cobrable o bonificado disponible.`);
+          return;
+        }
+      }
     }
 
     const detalles = [];
     for (const line of selected) {
-      const detalle = { detalle_origen_id: Number(line.id), cantidad: String(quantities[line.id]).trim() };
+      const detalle = {
+        detalle_origen_id: Number(line.id),
+        cantidad: String(quantities[line.id]).trim(),
+        ...(!isPurchase ? { cantidad_bonificada: String(bonifiedQuantities[line.id] ?? '0').trim() } : {}),
+      };
       const traza = trazabilidadOrigen[line.id];
       const sentidoOrigen = isPurchase ? 'entrada' : 'salida';
       const lotesOrigen = (traza?.lotes ?? []).filter((fila) => fila.sentido === sentidoOrigen);
@@ -2865,6 +2906,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
       onNotice({ type: 'success', text: response?.message || `Devolución ${response?.devolucion?.numero || ''} registrada.` });
       setFormOpen(false);
       setQuantities({});
+      setBonifiedQuantities({});
       setLotesDevolver({});
       setSeriesDevolver({});
       setMotivosLote({});
@@ -2990,6 +3032,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
         <div className="return-entry-list"><div className="return-entry-row return-entry-head"><span>Producto</span><span>Disponible</span><span>Cantidad a devolver</span></div>
           {balances.filter((line) => line.available > 0n).map((line) => <div className="return-entry-row" key={line.id}><span>{line.codigo ? `${line.codigo} — ` : ''}{line.nombre}</span><span>{formatQuantityUnits(line.available)}</span><input aria-label={`Cantidad a devolver de ${line.nombre}`} inputMode="decimal" value={quantities[line.id] ?? ''} onChange={(event) => { resetIdempotencyKeyAfterEdit(); setQuantities((current) => ({ ...current, [line.id]: event.target.value })); }} placeholder="0" disabled={busy} /></div>)}
         </div>
+        {!isPurchase && <div className="return-bonus-entry-list"><strong>Cantidad bonificada que se devuelve</strong><small>Solo las unidades cobrables previamente facturadas podrán acreditarse; la devolución de unidades gratuitas no genera crédito.</small>{balances.filter((line) => line.available > 0n).map((line) => <label className="return-bonus-entry-row" key={`bonus-${line.id}`}><span>{line.codigo ? `${line.codigo} — ` : ''}{line.nombre}<small>{formatQuantityUnits(line.chargeableAvailable)} cobrables · {formatQuantityUnits(line.bonifiedAvailable)} bonificadas disponibles</small></span><input aria-label={`Cantidad bonificada devuelta de ${line.nombre}`} inputMode="decimal" value={bonifiedQuantities[line.id] ?? '0'} onChange={(event) => { resetIdempotencyKeyAfterEdit(); setBonifiedQuantities((current) => ({ ...current, [line.id]: event.target.value })); }} placeholder="0" disabled={busy} /></label>)}</div>}
         {cargandoTrazabilidadOrigen && <p className="table-loading" role="status">Consultando lotes y series del movimiento original…</p>}
 {errorTrazabilidadOrigen && <div className="notice error" role="alert"><p>{errorTrazabilidadOrigen}</p><button type="button" className="text-button" onClick={cargarTrazabilidadDeOrigen} disabled={cargandoTrazabilidadOrigen}>Reintentar consulta de trazabilidad</button></div>}
 {balances.filter((line) => line.available > 0n && (line.controla_lotes || line.controla_series)).map((line) => {
@@ -3016,7 +3059,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
     }}>{seriesOrigen.map((fila) => <option key={fila.serie_id} value={fila.serie_id}>{fila.serie?.numero_serie || `Serie ${fila.serie_id}`} · {fila.serie?.lote?.codigo_lote || 'sin lote'}</option>)}</select></label>}
   </fieldset>;
 })}
-<small className="decimal-note">Puedes devolver una parte o todo el saldo disponible. Las cantidades se envían como texto y el servidor vuelve a validar el saldo al registrar.</small>
+<small className="decimal-note">Puedes devolver una parte o todo el saldo disponible. La API valida por separado el saldo cobrable y bonificado y conserva la trazabilidad de inventario.</small>
         <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setFormOpen(false)} disabled={busy}>Cancelar</button><button className="primary-button" disabled={busy || !hasAvailable || cargandoTrazabilidadOrigen || Boolean(errorTrazabilidadOrigen)}>{busy ? 'Registrando…' : 'Confirmar devolución'}</button></div>
       </form>}
       {!loading && !error && <section className="return-history"><div className="return-history-heading"><strong>Historial</strong><small>{returns.length} devoluciones</small></div>
@@ -3033,7 +3076,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
           <div className="return-history-lines">{(entry.detalles ?? []).map((line) => {
             const sourceId = line[originDetailField] ?? line.detalle_recepcion?.id ?? line.detalle_despacho?.id;
             const source = sourceById.get(String(sourceId));
-            return <span key={line.id}>{source?.nombre || `Línea ${sourceId ?? ''}`}: {line.cantidad}</span>;
+            return <span key={line.id}>{source?.nombre || `Línea ${sourceId ?? ''}`}: {line.cantidad}{!isPurchase && Number(line.cantidad_bonificada ?? 0) > 0 ? ` (${line.cantidad_bonificada} bonificadas)` : ''}</span>;
           })}</div>
           {entry.observacion && <p>{entry.observacion}</p>}
           {!isPurchase && entry.nota_credito_venta && <div className="credit-note-return-summary">
@@ -3383,12 +3426,14 @@ function ReservasPedidoVentaPanel({ pedido, token, companyId, permissions }) {
 }
 
 function DetalleVentaSnapshot({ detalles }) {
-  return <div className="quote-detail-lines sale-snapshot-lines"><strong>Importes fotografiados por línea</strong><div className="table-scroll"><table><caption className="sr-only">Importes comerciales fotografiados por producto o servicio</caption><thead><tr><th>Tipo</th><th>Código</th><th>Producto o servicio</th><th>Cantidad</th><th>Precio unitario</th><th>Subtotal</th><th>Desc. línea (%)</th><th>Descuento línea</th><th>Desc. documento</th><th>Base imponible</th><th>Afectación</th><th>Impuesto</th><th>Total</th></tr></thead><tbody>
+  return <div className="quote-detail-lines sale-snapshot-lines"><strong>Importes fotografiados por línea</strong><div className="table-scroll"><table><caption className="sr-only">Importes comerciales fotografiados por producto o servicio, separando cantidades cobrables y bonificadas</caption><thead><tr><th>Tipo</th><th>Código</th><th>Producto o servicio</th><th>Cantidad total</th><th>Bonificada</th><th>Cobrable</th><th>Precio unitario</th><th>Subtotal</th><th>Desc. línea (%)</th><th>Descuento línea</th><th>Desc. documento</th><th>Base imponible interna</th><th>Afectación</th><th>Impuesto interno</th><th>Total interno</th></tr></thead><tbody>
     {detalles.map((line) => <tr key={line.id}>
       <td>{line.tipo_producto === 'servicio' ? 'Servicio' : 'Inventario'}</td>
       <td>{line.codigo_producto}</td>
       <td>{line.nombre_producto}</td>
       <td>{line.cantidad}</td>
+      <td>{line.cantidad_bonificada || '0.000000'}</td>
+      <td>{formatQuantityUnits(quantityUnits(line.cantidad ?? 0) - quantityUnits(line.cantidad_bonificada ?? 0))}</td>
       <td>{line.precio_unitario}</td>
       <td>{line.subtotal}</td>
       <td>{line.porcentaje_descuento || '0.0000'}%</td>
@@ -3399,7 +3444,7 @@ function DetalleVentaSnapshot({ detalles }) {
       <td>{line.impuesto}</td>
       <td><strong>{line.total}</strong></td>
     </tr>)}
-    {detalles.length === 0 && <tr><td colSpan="13">Sin detalles registrados.</td></tr>}
+    {detalles.length === 0 && <tr><td colSpan="15">Sin detalles registrados.</td></tr>}
   </tbody></table></div></div>;
 }
 
@@ -3874,8 +3919,8 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
   });
   const [choices, setChoices] = useState({});
   const [lineItems, setLineItems] = useState(() => record?.detalles?.length
-    ? record.detalles.map((item) => ({ producto_id: String(item.producto_id), producto: item.producto ?? null, cantidad: String(item.cantidad ?? '1'), precio_unitario: String(item.precio_unitario ?? ''), porcentaje_descuento: String(item.porcentaje_descuento ?? '0') }))
-    : module.nestedItems ? [{ producto_id: '', cantidad: '1', precio_unitario: '', porcentaje_descuento: '0' }] : []);
+    ? record.detalles.map((item) => ({ producto_id: String(item.producto_id), producto: item.producto ?? null, cantidad: String(item.cantidad ?? '1'), cantidad_bonificada: String(item.cantidad_bonificada ?? '0'), precio_unitario: String(item.precio_unitario ?? ''), porcentaje_descuento: String(item.porcentaje_descuento ?? '0') }))
+    : module.nestedItems ? [{ producto_id: '', cantidad: '1', cantidad_bonificada: '0', precio_unitario: '', porcentaje_descuento: '0' }] : []);
   const [installments, setInstallments] = useState(() => (record?.cuotas ?? []).map((item) => ({
     fecha_vencimiento: String(item.fecha_vencimiento ?? ''),
     porcentaje: String(item.porcentaje ?? ''),
@@ -3968,9 +4013,15 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
           const invalidQuantity = lineItems.find((item) => !validPositiveQuantity(item.cantidad));
           if (invalidQuantity) throw new Error('Las cantidades deben ser positivas y tener como máximo seis decimales.');
         }
+        if (module.nestedItems.withBonus && canApplyDiscounts) {
+          const invalidBonus = lineItems.find((item) => !quantityPattern.test(String(item.cantidad_bonificada ?? '0'))
+            || quantityUnits(String(item.cantidad_bonificada ?? '0')) > quantityUnits(String(item.cantidad)));
+          if (invalidBonus) throw new Error('La cantidad bonificada debe ser cero o mayor y no puede superar la cantidad total de la línea.');
+        }
         body.detalles = lineItems.map((item) => ({
           producto_id: Number(item.producto_id),
           ...(module.nestedItems.withQuantity ? { cantidad: String(item.cantidad) } : {}),
+          ...(module.nestedItems.withBonus && canApplyDiscounts ? { cantidad_bonificada: String(item.cantidad_bonificada ?? '0') } : {}),
           ...(module.nestedItems.withPrice ? { precio_unitario: String(item.precio_unitario) } : {}),
           ...(module.nestedItems.withDiscount && canApplyDiscounts ? { porcentaje_descuento: String(item.porcentaje_descuento ?? '0') } : {}),
         }));
@@ -4040,8 +4091,9 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
         const cantidadValidation = validationFor(cantidadPath);
         const precioValidation = validationFor(precioPath);
         const descuentoValidation = validationFor(descuentoPath);
+        const bonusValidation = validationFor(`detalles.${index}.cantidad_bonificada`);
 
-        return <div className="line-item-row" key={`${module.id}-line-${index}`}>
+        return <div className={`line-item-row${module.nestedItems.withBonus ? ' bonus-line-item-row' : ''}`} key={`${module.id}-line-${index}`}>
           <div className="line-item-control"><SelectorRemoto
             id={productoValidation.id}
             token={token}
@@ -4063,11 +4115,12 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
             }}
           />{productoValidation.message && <span className="field-validation-error" id={productoValidation.errorId}>{productoValidation.message}</span>}</div>
           {module.nestedItems.withQuantity && <div className="line-item-control"><input id={cantidadValidation.id} {...cantidadValidation.attributes} aria-label={`Cantidad de la línea ${index + 1}`} inputMode="decimal" value={item.cantidad} onChange={(event) => { clearValidation(cantidadPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, cantidad: event.target.value } : entry)); }} placeholder="Cantidad" />{cantidadValidation.message && <span className="field-validation-error" id={cantidadValidation.errorId}>{cantidadValidation.message}</span>}</div>}
+          {module.nestedItems.withBonus && canApplyDiscounts && <BonificacionCantidadField id={`bonus-cantidad-${module.id}-${index}`} value={item.cantidad_bonificada ?? '0'} disabled={busy} error={bonusValidation.message} errorId={bonusValidation.errorId} onChange={(event) => { clearValidation(`detalles.${index}.cantidad_bonificada`); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, cantidad_bonificada: event.target.value } : entry)); }} />}
           {module.nestedItems.withPrice && <div className="line-item-control"><input id={precioValidation.id} {...precioValidation.attributes} aria-label={`Precio unitario de la línea ${index + 1}`} inputMode="decimal" value={item.precio_unitario} onChange={(event) => { clearValidation(precioPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, precio_unitario: event.target.value } : entry)); }} placeholder="Precio (p. ej. 12.50)" />{precioValidation.message && <span className="field-validation-error" id={precioValidation.errorId}>{precioValidation.message}</span>}</div>}
           {module.nestedItems.withDiscount && canApplyDiscounts && <div className="line-item-control"><input id={descuentoValidation.id} {...descuentoValidation.attributes} aria-label={`Descuento de línea ${index + 1} en porcentaje`} inputMode="decimal" value={item.porcentaje_descuento} onChange={(event) => { clearValidation(descuentoPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, porcentaje_descuento: event.target.value } : entry)); }} placeholder="Desc. %" required />{descuentoValidation.message && <span className="field-validation-error" id={descuentoValidation.errorId}>{descuentoValidation.message}</span>}</div>}
           <button type="button" className="remove-line" aria-label={`Quitar línea ${index + 1}`} onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => previous.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
         </div>;
-      })}<button type="button" className="action-link add-line" onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => [...previous, { producto_id: '', cantidad: '1', precio_unitario: '', porcentaje_descuento: '0' }]); }}>+ Agregar línea</button><small className="decimal-note">Cantidades, porcentajes y precios se envían como cadenas decimales. Los importes de descuento e impuesto se calculan en el servidor.</small></fieldset>}
+      })}<button type="button" className="action-link add-line" onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => [...previous, { producto_id: '', cantidad: '1', cantidad_bonificada: '0', precio_unitario: '', porcentaje_descuento: '0' }]); }}>+ Agregar línea</button><small className="decimal-note">La cantidad es física total. Las unidades bonificadas se despachan, pero no se cobran ni generan cuenta por cobrar. El documento confirmado se identifica expresamente como comercial no fiscal.</small></fieldset>}
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Guardar registro'}</button></div></form>
   </section></div>;
 }

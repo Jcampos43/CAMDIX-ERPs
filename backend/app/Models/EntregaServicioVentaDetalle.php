@@ -10,7 +10,7 @@ class EntregaServicioVentaDetalle extends Model
 {
     protected $table = 'entrega_servicio_venta_detalles';
 
-    protected $fillable = ['entrega_servicio_venta_id', 'pedido_venta_detalle_id', 'cantidad'];
+    protected $fillable = ['entrega_servicio_venta_id', 'pedido_venta_detalle_id', 'cantidad', 'cantidad_cobrable', 'cantidad_bonificada'];
 
     protected function casts(): array
     {
@@ -19,6 +19,8 @@ class EntregaServicioVentaDetalle extends Model
             'entrega_servicio_venta_id' => 'integer',
             'pedido_venta_detalle_id' => 'integer',
             'cantidad' => 'decimal:6',
+            'cantidad_cobrable' => 'decimal:6',
+            'cantidad_bonificada' => 'decimal:6',
         ];
     }
 

@@ -1257,3 +1257,10 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - `SimulacionCostoProduccionService` persiste snapshots versionados, con clave idempotente y hashes. Las entradas y resultados son escenarios preliminares, no costos reconocidos: no crear asientos, modificar existencias ni recibir producto terminado.
 - Migraciones de este bloque pendientes en MariaDB: centros de costo y permisos, simulaciones preliminares de costo/WIP. Revisar `migrate:status` por esquema; `migrate --pretend` no aplica cambios. No afirmar validación InnoDB ni E2E real de estas tablas hasta ejecutar ambas con un esquema aislado, preflight de datos y respaldo restaurable de acuerdo con las reglas de seguridad de esta guía.
 - Cierre automatizado del 2026-12-24: PHP 8.3.37 **605/605**, 7,612 aserciones; frontend **26/26**; Playwright **234/252**, con 18 integraciones opt-in omitidas; ESLint, build, Pint y `git diff --check` aprobados.
+
+## Bonificaciones comerciales y reporte cambiario operativo — 2026-12-24
+
+- Una línea de venta puede separar cantidad física, cobrable y bonificada. El inventario y el despacho consideran todo lo físico; los documentos comerciales, impuestos internos y CxC consideran únicamente la parte cobrable entregada. La bonificación requiere `ventas.descuentos.aplicar`; la API no acepta `empresa_id` como ámbito.
+- Devoluciones deben declarar qué cantidades eran bonificadas. Una nota de crédito comercial no fiscal solo reconoce cantidades cobrables ya facturadas; las gratuitas no crean crédito monetario. Conservar la clasificación en devoluciones y reversiones.
+- El reporte de diferencias cambiarias es operativo y no contable. Filtra fuentes por permisos efectivos de CxC, CxP, caja y bancos; exporta CSV completo con `reportes.exportar`; los eventos de reversión se muestran por separado. No sumar estos valores como utilidad/pérdida ni generar asientos automáticamente.
+- La migración `2026_12_24_230000_add_cantidades_bonificadas_a_ventas.php` es aditiva y no debe ejecutarse en una base real sin el preflight de datos ficticios/sensibles, respaldo restaurable y destino aislado exigido arriba.

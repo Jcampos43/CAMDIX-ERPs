@@ -87,7 +87,12 @@ class CotizacionVentaController extends Controller
         $empresa = $this->empresaDelContexto($request);
         $actual = $empresa->cotizacionesVenta()->whereKey($cotizacion)->firstOrFail();
         $datos = $request->validate($this->reglasCotizacion($empresa, $actual));
-        $this->autorizacionDescuentos->verificar($request->user(), $datos);
+        $this->autorizacionDescuentos->verificar(
+            $request->user(),
+            $datos,
+            $actual->detalles,
+            (string) $actual->descuento_documento_porcentaje,
+        );
 
         try {
             $resultado = $this->cotizaciones->actualizar($empresa, $request->user(), (int) $cotizacion, $datos);
@@ -207,6 +212,7 @@ class CotizacionVentaController extends Controller
             'detalles' => [$actual === null ? 'required' : 'sometimes', 'array', 'min:1', 'max:100'],
             'detalles.*.producto_id' => ['required_with:detalles', 'integer', 'min:1', 'distinct', $this->productoComercialEn($empresa)],
             'detalles.*.cantidad' => ['required_with:detalles', 'string', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'],
+            'detalles.*.cantidad_bonificada' => ['sometimes', 'string', 'regex:/^\d{1,16}(?:\.\d{1,6})?$/'],
             'detalles.*.porcentaje_descuento' => ['sometimes', 'string', 'regex:/^(?:\d{1,2}(?:\.\d{1,4})?|100(?:\.0{1,4})?)$/'],
             'detalles.*.codigo_producto' => ['prohibited'],
             'detalles.*.nombre_producto' => ['prohibited'],
@@ -214,6 +220,11 @@ class CotizacionVentaController extends Controller
             'detalles.*.tipo_afectacion_tributaria' => ['prohibited'],
             'detalles.*.precio_unitario' => ['prohibited'],
             'detalles.*.cantidad_atendida' => ['prohibited'],
+            'detalles.*.cantidad_despachada' => ['prohibited'],
+            'detalles.*.cantidad_cobrable_despachada' => ['prohibited'],
+            'detalles.*.cantidad_bonificada_despachada' => ['prohibited'],
+            'detalles.*.cantidad_cobrable_atendida' => ['prohibited'],
+            'detalles.*.cantidad_bonificada_atendida' => ['prohibited'],
             'detalles.*.subtotal' => ['prohibited'],
             'detalles.*.descuento' => ['prohibited'],
             'detalles.*.descuento_documento' => ['prohibited'],

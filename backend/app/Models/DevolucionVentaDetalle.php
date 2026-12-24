@@ -16,6 +16,7 @@ class DevolucionVentaDetalle extends Model
         'despacho_venta_detalle_id',
         'operacion_inventario_id',
         'cantidad',
+        'cantidad_bonificada',
         'cantidad_facturada_disponible',
         'costo_unitario',
     ];
@@ -29,6 +30,7 @@ class DevolucionVentaDetalle extends Model
             'despacho_venta_detalle_id' => 'integer',
             'operacion_inventario_id' => 'integer',
             'cantidad' => 'decimal:6',
+            'cantidad_bonificada' => 'decimal:6',
             'cantidad_facturada_disponible' => 'decimal:6',
             'costo_unitario' => 'decimal:10',
         ];

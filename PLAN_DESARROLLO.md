@@ -2636,3 +2636,11 @@ La matriz distingue avance programable estimado, integración, aprobaciones, ace
 - Próximo bloque programable: reporte/exportación de diferencias de cambio operativo por período y moneda; no crear asientos. Luego implementar bonificación comercial como operación independiente solo en el alcance no fiscal ya soportado, y revisar anticipos/relaciones pendientes en la matriz.
 - Después: extender simulación de fabricación/importaciones, ledger preliminar y estados financieros simulados; dejar ejecución definitiva bloqueada por aprobación contable. Continuar piezas técnicas fiscales únicamente con artefactos verificables, sin emisión real.
 - No declarar el 100% ni la aceptación del usuario. Mantener la matriz como estado de programación por módulo, separar integración, aprobaciones profesionales, pruebas manuales y preparación productiva.
+
+## Siguiente bloque funcional — distribución de importaciones por peso y volumen
+
+- La distribución preliminar existente cubre cantidad y valor. Completar peso/volumen solo con atributos configurables y explícitos de producto; no inferirlos desde la unidad de compra ni usar valores ficticios.
+- Persistir unidades físicas canónicas y snapshots usados para cada distribución. Si alguna línea carece del dato, la suma seleccionada es cero o hay artículos incompatibles, rechazar el cálculo con errores por línea; nunca repartir residuales silenciosamente.
+- Mantener cálculo preliminar versionado/idempotente en empresa activa. No capitalizar stock, originar CxP ni crear asientos hasta aprobación profesional.
+- Implementación completa: migración aditiva, modelo/producto API y formulario, servicio de asignación, pantalla de expediente, permisos ya existentes, Feature/E2E, y documentación. Validar primero que `productos` no contenga ya atributos físicos equivalentes.
+- Continúan bloqueadas las políticas profesionales de contabilización final, normas/documentos fiscales no verificados y las operaciones externas de producción.

@@ -68,6 +68,40 @@ class CotizacionesApiTest extends TestCase
             ->assertJsonPath('cotizacion.detalles.0.precio_unitario', '8.2500000000');
     }
 
+    public function test_cotizacion_bonificada_se_convierte_a_pedido_con_cantidades_y_precio_cobrable(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'COT-BONIF');
+        $cotizacion = $this->solicitudConToken($token)->postJson('/api/cotizaciones', [
+            'tercero_id' => $cliente->getKey(),
+            'fecha' => now()->toDateString(),
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [[
+                'producto_id' => $producto->getKey(),
+                'cantidad' => '4',
+                'cantidad_bonificada' => '1',
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('cotizacion.detalles.0.cantidad', '4.000000')
+            ->assertJsonPath('cotizacion.detalles.0.cantidad_bonificada', '1.000000')
+            ->assertJsonPath('cotizacion.subtotal', '30.0000000000')
+            ->json('cotizacion');
+
+        $this->solicitudConToken($token)->postJson('/api/cotizaciones/'.$cotizacion['id'].'/aceptar')->assertOk();
+        $pedido = $this->solicitudConToken($token)->postJson('/api/cotizaciones/'.$cotizacion['id'].'/convertir')
+            ->assertOk()
+            ->assertJsonPath('pedido.detalles.0.cantidad', '4.000000')
+            ->assertJsonPath('pedido.detalles.0.cantidad_bonificada', '1.000000')
+            ->assertJsonPath('pedido.subtotal', '30.0000000000')
+            ->json('pedido');
+
+        $this->assertDatabaseHas('pedido_venta_detalles', [
+            'id' => $pedido['detalles'][0]['id'],
+            'cantidad' => '4.000000',
+            'cantidad_bonificada' => '1.000000',
+        ]);
+    }
+
     public function test_cantidades_de_cotizacion_admiten_seis_decimales_y_rechazan_siete(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador();
