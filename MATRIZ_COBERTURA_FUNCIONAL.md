@@ -60,10 +60,10 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Comercial | 84% |
 | Compras | 82% |
 | Almacenes e inventario | 94% |
-| Fabricación | 70% |
+| Fabricación | 72% |
 | Importaciones | 91% |
 | Tesorería, CxC y CxP | 88% |
-| Contabilidad | 69% |
+| Contabilidad | 70% |
 | Activos fijos | 82% |
 | Facturación electrónica | 35% |
 | Reportes y exportaciones | 74% |
@@ -126,3 +126,19 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - Tres migraciones aditivas nuevas siguen pendientes de ejecucion en MariaDB. No se aplicaron. La conexion aislada de integracion conserva 97 Ran / 14 Pending; entre ellas estan estas tres migraciones.
 - Cobertura aproximada actualizada: Importaciones 91%, Contabilidad 69%, Activos fijos 82%. No implica 100% funcional, validacion profesional, aceptacion manual ni preparacion productiva.
 - La correccion del coordinador de concurrencia ya tiene evidencia real MariaDB/InnoDB; la corrida general aun omite los E2E opt-in que requieren conexion configurada.
+
+## Politicas preliminares de costo de produccion - 2026-12-24
+
+- La politica empresarial ahora guarda versiones borrador de los escenarios de absorcion, capacidad normal para costos fijos, clasificacion de mermas, declaracion WIP y revision de variaciones.
+- La sensibilidad de costeo variable, asignacion por actividad real, exclusion de merma normal y comparacion contra estandar se etiqueta solo para analisis. Ninguna opcion constituye politica contable aprobada.
+- La previsualizacion usa la configuracion versionada, guarda su snapshot y corrige el pool: acumula costos fijos/anormales antes de separar lo no asignable o excluido. WIP cero rechaza importes WIP declarados; comparaciones de estandar no aplican ajustes.
+- Siempre devuelve `apta_para_inventario=false`, `contabilizacion_definitiva_habilitada=false`, `asiento_generado=false` e `inventario_actualizado=false`.
+- Evidencia dirigida del bloque: 50 pruebas y 590 aserciones; Playwright especifica 1/1; pruebas frontend 26/26, ESLint, Vite build y Pint aprobados. Suite backend completa y Playwright de dashboard estan en cierre integrado.
+- No se requiere migracion. Cobertura aproximada actualizada: Fabricacion 72%, Contabilidad 70%; son estimaciones, no aceptacion ni aprobacion profesional.
+
+### Cierre de verificacion de politica de produccion - 2026-12-24
+
+- Cierre backend posterior a la integracion: **632/632 pruebas y 7,983 aserciones**.
+- En `auth-company-dashboard.spec.js`, 197 casos pasaron en la corrida amplia; tres casos con selector ambiguo fallaron y, tras volver el selector exacto, esos mismos tres pasaron. La cobertura del archivo quedo en 200/200 casos verificados, aunque no se repitio el archivo entero.
+- Frontend unitario 26/26, ESLint, build Vite, Pint y `git diff --check` pasaron.
+- Ninguna migracion nueva para la politica; posting definitivo y recepcion valorizada siguen bloqueados.

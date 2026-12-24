@@ -1187,8 +1187,10 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('previsualizacion.costos.indirectos_fijos_asignados_por_capacidad_normal', '25.0000000000')
             ->assertJsonPath('previsualizacion.costos.indirectos_fijos_no_asignados', '25.0000000000')
-            ->assertJsonPath('previsualizacion.costos.costo_produccion_terminada_preliminar', '100.0000000000')
-            ->assertJsonPath('previsualizacion.costos.costo_unitario_terminado_preliminar', '12.5000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_acumulado_preliminar', '170.0000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_elegible_preliminar', '145.0000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_produccion_terminada_preliminar', '125.0000000000')
+            ->assertJsonPath('previsualizacion.costos.costo_unitario_terminado_preliminar', '15.6250000000')
             ->assertJsonPath('previsualizacion.estado', 'preliminar_no_contabilizado')
             ->assertJsonPath('previsualizacion.asiento_generado', false)
             ->assertJsonPath('previsualizacion.inventario_actualizado', false);

@@ -8118,6 +8118,13 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   expect(await escanearNombresAccesibles(page), 'Controles de política contable').toEqual([]);
   await page.getByLabel('Base de distribución predeterminada').selectOption('peso');
   await page.getByLabel(/Permitir incluir almacenamiento/).check();
+  const politicaProduccion = page.locator('fieldset.accounting-production-policy-grid');
+  await politicaProduccion.getByLabel(/Método de escenario/).selectOption('variable_solo_analisis');
+  await politicaProduccion.getByLabel('Indirectos fijos').selectOption('actividad_real_solo_analisis');
+  await politicaProduccion.getByLabel('Merma normal').selectOption('excluir_solo_analisis');
+  await politicaProduccion.getByLabel('Merma anormal').selectOption('separar_para_revision');
+  await politicaProduccion.getByLabel('WIP').selectOption('sin_wip_declarado');
+  await politicaProduccion.getByLabel('Variaciones').selectOption('comparacion_estandar_solo_analisis');
   await page.getByRole('button', { name: 'Guardar nueva versión en borrador' }).click();
   await expect(page.getByRole('heading', { name: 'Borrador v1' })).toBeVisible();
 
@@ -8130,12 +8137,23 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   await page.getByLabel('Orden de producción', { exact: true }).selectOption('51');
   await page.getByLabel('Unidades procesadas').fill('10');
   await page.getByLabel('Unidades conformes').fill('8');
-  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByLabel('Capacidad normal', { exact: true }).fill('20');
+  await page.getByLabel(/estándar unitario declarado/).fill('10');
   await page.getByRole('button', { name: 'Calcular vista previa' }).nth(1).click();
   await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-51' })).toBeVisible();
 
   expect(api.politicaContable.escrituras).toEqual([{
-    configuracion: { importaciones: { base_distribucion_por_defecto: 'peso', almacenamiento_necesario_proceso: true } },
+    configuracion: {
+      importaciones: { base_distribucion_por_defecto: 'peso', almacenamiento_necesario_proceso: true },
+      produccion: {
+        metodo_costeo: 'variable_solo_analisis',
+        indirectos_fijos: 'actividad_real_solo_analisis',
+        merma_normal: 'excluir_solo_analisis',
+        merma_anormal: 'separar_para_revision',
+        wip: 'sin_wip_declarado',
+        variaciones: 'comparacion_estandar_solo_analisis',
+      },
+    },
   }]);
   expect(api.politicaContable.importaciones[0]).not.toHaveProperty('empresa_id');
   expect(api.politicaContable.producciones[0].body).not.toHaveProperty('empresa_id');
@@ -8161,7 +8179,7 @@ test('busca y pagina ordenes de produccion para la vista previa sin enviar empre
 
   await page.getByLabel('Unidades procesadas').fill('10');
   await page.getByLabel('Unidades conformes').fill('8');
-  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByLabel('Capacidad normal', { exact: true }).fill('20');
   await page.getByRole('button', { name: 'Calcular vista previa' }).last().click();
   await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toBeVisible();
 
@@ -8190,7 +8208,7 @@ test('al cambiar empresa oculta la orden seleccionada y el resultado preliminar 
   await orden.selectOption('251');
   await page.getByLabel('Unidades procesadas').fill('10');
   await page.getByLabel('Unidades conformes').fill('8');
-  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByLabel('Capacidad normal', { exact: true }).fill('20');
   await page.getByRole('button', { name: 'Calcular vista previa' }).click();
   await expect(page.getByRole('heading', { name: 'Resultado preliminar · OP-E2E-26' })).toBeVisible();
 
@@ -8219,7 +8237,7 @@ test('descarta una vista preliminar que responde después de cambiar de empresa'
   await orden.selectOption('251');
   await page.getByLabel('Unidades procesadas').fill('10');
   await page.getByLabel('Unidades conformes').fill('8');
-  await page.getByLabel('Capacidad normal').fill('20');
+  await page.getByLabel('Capacidad normal', { exact: true }).fill('20');
 
   const respuestaPrevia = page.waitForResponse((respuesta) => respuesta.url().endsWith('/fabricacion/ordenes/251/costos-preliminares'));
   await page.getByRole('button', { name: 'Calcular vista previa' }).click();

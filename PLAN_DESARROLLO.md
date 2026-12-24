@@ -2661,3 +2661,13 @@ Bloque verificado: simulacion de depreciacion de saldo decreciente configurable,
 Criterios: PHPUnit 628/628 (7,958 aserciones), frontend unitario 26/26, Playwright 238 aprobadas / 18 omitidas, E2E real de concurrencia 1/1, Pint/ESLint/build Vite aprobados. Quedan tres migraciones aditivas Pending en MariaDB. No se ejecutaron.
 
 Continuar con brechas de programacion que no dependen de aprobacion contable o tributaria. Mantener deshabilitadas la contabilizacion definitiva, la recepcion valorizada en inventario y la emision fiscal. Los pendientes externos, pruebas opt-in, aceptacion manual y preparacion de produccion permanecen separados de programacion.
+
+## Proximo bloque verificado en preparacion - 2026-12-24
+
+- Fabricacion/contabilidad preliminar ahora cuenta con configuracion de escenarios por version y salidas trazables, manteniendo efectos definitivos bloqueados.
+- La cobertura aproximada queda en Fabricacion 72% y Contabilidad 70%. No se incrementa el porcentaje global ni se declara 100%.
+- Pruebas dirigidas pasaron 50/50 (590 aserciones); falta registrar la suite completa y la regresion E2E amplia que se ejecutan ahora. Continuar con la siguiente brecha de la matriz al cerrar estas verificaciones.
+
+### Cierre de pruebas del escenario configurable
+
+La suite PHP completa paso 632/632 (7,983 aserciones). En Playwright, 197 pasaron en la corrida amplia y se corrigieron/revalidaron 3/3 casos de selector ambiguo. npm test 26/26, ESLint, Vite build, Pint y git diff --check pasaron. La siguiente brecha sigue siendo una fila programable pendiente de la matriz; no elevar el global a 100%.

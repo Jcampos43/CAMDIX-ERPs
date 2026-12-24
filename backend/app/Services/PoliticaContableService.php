@@ -68,7 +68,7 @@ class PoliticaContableService
         return [
             'version' => $politica?->version,
             'estado' => $politica?->estado ?? PoliticaContable::ESTADO_BORRADOR,
-            'configuracion' => $politica?->configuracion ?? self::predeterminada(),
+            'configuracion' => array_replace_recursive(self::predeterminada(), $politica?->configuracion ?? []),
             'contabilizacion_definitiva_habilitada' => false,
             'aprobada' => $politica?->estado === PoliticaContable::ESTADO_APROBADA,
         ];
@@ -119,7 +119,8 @@ class PoliticaContableService
     /** @param array<string, mixed> $cambios */
     private function combinar(array $actual, array $cambios): array
     {
-        $permitidos = ['importaciones'];
+        $actual = array_replace_recursive(self::predeterminada(), $actual);
+        $permitidos = ['importaciones', 'produccion'];
         if (array_diff(array_keys($cambios), $permitidos) !== []) {
             throw ValidationException::withMessages(['configuracion' => 'La politica solo admite los campos configurables habilitados.']);
         }
@@ -142,6 +143,31 @@ class PoliticaContableService
             }
 
             $actual['importaciones'] = array_replace($actual['importaciones'], $importaciones);
+        }
+
+        if (isset($cambios['produccion'])) {
+            $produccion = $cambios['produccion'];
+            $permitidosProduccion = ['metodo_costeo', 'indirectos_fijos', 'merma_normal', 'merma_anormal', 'wip', 'variaciones'];
+            if (! is_array($produccion) || array_diff(array_keys($produccion), $permitidosProduccion) !== []) {
+                throw ValidationException::withMessages(['configuracion.produccion' => 'La configuracion de produccion contiene campos no permitidos.']);
+            }
+
+            $opciones = [
+                'metodo_costeo' => ['absorcion', 'variable_solo_analisis'],
+                'indirectos_fijos' => ['capacidad_normal', 'actividad_real_solo_analisis'],
+                'merma_normal' => ['distribuir_en_produccion_conforme', 'excluir_solo_analisis'],
+                'merma_anormal' => ['excluir_del_costo_de_inventario', 'separar_para_revision'],
+                'wip' => ['costos_reales_por_etapa_documentada', 'sin_wip_declarado'],
+                'variaciones' => ['revision_manual_sin_ajuste_automatico', 'comparacion_estandar_solo_analisis'],
+            ];
+
+            foreach ($produccion as $campo => $valor) {
+                if (! is_string($valor) || ! in_array($valor, $opciones[$campo], true)) {
+                    throw ValidationException::withMessages(["configuracion.produccion.$campo" => 'La opcion de politica de produccion no esta permitida.']);
+                }
+            }
+
+            $actual['produccion'] = array_replace($actual['produccion'], $produccion);
         }
 
         return $actual;

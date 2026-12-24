@@ -32,15 +32,22 @@ class PoliticaContableController extends Controller
             'contabilizacion_definitiva_habilitada' => ['prohibited'],
             'aprobada' => ['prohibited'],
             'estado' => ['prohibited'],
-            'configuracion' => ['required', 'array:importaciones'],
-            'configuracion.importaciones' => ['required', 'array:base_distribucion_por_defecto,almacenamiento_necesario_proceso'],
+            'configuracion' => ['required', 'array:importaciones,produccion'],
+            'configuracion.importaciones' => ['sometimes', 'array:base_distribucion_por_defecto,almacenamiento_necesario_proceso'],
             'configuracion.importaciones.base_distribucion_por_defecto' => ['sometimes', 'string', 'in:valor,cantidad,peso,volumen'],
             'configuracion.importaciones.almacenamiento_necesario_proceso' => ['sometimes', 'boolean'],
+            'configuracion.produccion' => ['sometimes', 'array:metodo_costeo,indirectos_fijos,merma_normal,merma_anormal,wip,variaciones'],
+            'configuracion.produccion.metodo_costeo' => ['sometimes', 'string', 'in:absorcion,variable_solo_analisis'],
+            'configuracion.produccion.indirectos_fijos' => ['sometimes', 'string', 'in:capacidad_normal,actividad_real_solo_analisis'],
+            'configuracion.produccion.merma_normal' => ['sometimes', 'string', 'in:distribuir_en_produccion_conforme,excluir_solo_analisis'],
+            'configuracion.produccion.merma_anormal' => ['sometimes', 'string', 'in:excluir_del_costo_de_inventario,separar_para_revision'],
+            'configuracion.produccion.wip' => ['sometimes', 'string', 'in:costos_reales_por_etapa_documentada,sin_wip_declarado'],
+            'configuracion.produccion.variaciones' => ['sometimes', 'string', 'in:revision_manual_sin_ajuste_automatico,comparacion_estandar_solo_analisis'],
         ]);
-        if (($datos['configuracion']['importaciones'] ?? []) === []) {
-            throw ValidationException::withMessages(['configuracion.importaciones' => 'Indica al menos una configuracion de importaciones.']);
+        if (($datos['configuracion']['importaciones'] ?? []) === [] && ($datos['configuracion']['produccion'] ?? []) === []) {
+            throw ValidationException::withMessages(['configuracion' => 'Indica al menos una configuracion empresarial para guardar.']);
         }
-        if (array_key_exists('almacenamiento_necesario_proceso', $datos['configuracion']['importaciones'])) {
+        if (array_key_exists('almacenamiento_necesario_proceso', $datos['configuracion']['importaciones'] ?? [])) {
             $datos['configuracion']['importaciones']['almacenamiento_necesario_proceso'] = filter_var(
                 $datos['configuracion']['importaciones']['almacenamiento_necesario_proceso'],
                 FILTER_VALIDATE_BOOLEAN

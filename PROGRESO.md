@@ -3639,3 +3639,18 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - El seeder de demo ahora verifica la configuracion reservada de producto fisico y escenarios preliminares; no crea usuarios ni movimientos financieros para estos casos.
 - Programacion funcional sigue **por debajo del 100%**. Continuan pendientes: otras capacidades de los modulos parciales en la matriz, aprobacion profesional contable/tributaria, aceptacion manual y preparacion productiva. La etiqueta historica `v0.1.0-rc.1` permanece intacta.
 - Proxima tarea: tomar la siguiente brecha programable de `MATRIZ_COBERTURA_FUNCIONAL.md`; no aplicar DDL a `camdix_erp` ni a otros esquemas sin el preflight, clasificacion de datos y respaldo restaurable exigidos.
+
+## Politica versionada para escenarios preliminares de produccion - 2026-12-24
+
+- Se habilito guardar la politica de produccion de la empresa en versiones borrador. La simulacion ahora consume la version y registra su configuracion exacta.
+- Se pueden comparar absorcion, capacidad normal, WIP por etapa, clasificacion de mermas y variaciones. Las opciones alternativas de sensibilidad aparecen como solo analisis; no se declararon aprobadas.
+- El pool de costos de la vista previa se corrigio para sumar costos fijos y anormales antes de excluir la porcion no asignada/anormal. La salida muestra escenarios y snapshots, nunca asientos ni recepcion valorizada.
+- Verificacion dirigida: **50 pruebas / 590 aserciones**; Playwright dirigida de politica **1/1** reportada por el agente; frontend unitario **26/26**, ESLint, Vite build y Pint aprobados. La suite backend completa y la corrida amplia de Playwright se estan cerrando.
+- No se modifico esquema ni se creo migracion. Se mantienen los bloqueos de aprobacion contable profesional, posting definitivo y stock valorizado.
+
+### Verificacion final de politica preliminar de produccion
+
+- PHPUnit completo despues del cambio: **632 aprobadas, 7,983 aserciones**.
+- `auth-company-dashboard.spec.js`: 197 casos pasaron en la corrida amplia; tres fallaron por selector ambiguo agregado al menu de politicas. Se hizo exacto el selector y los tres casos se repitieron: **3/3 aprobados** (200 casos cubiertos en total; el archivo completo no se repitio despues del ajuste).
+- npm test 26/26, ESLint, Vite build, Pint y `git diff --check` pasaron.
+- Sin migracion ni posting; quedan pendientes aprobaciones contables profesionales, aceptacion manual y brechas restantes de la matriz.

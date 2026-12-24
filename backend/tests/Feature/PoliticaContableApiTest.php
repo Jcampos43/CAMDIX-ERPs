@@ -102,15 +102,61 @@ class PoliticaContableApiTest extends TestCase
         [$empresaB, $tokenB] = $this->prepararAdministrador('20990000105');
 
         $this->solicitudConToken($tokenA)->putJson('/api/configuracion/politica-contable', [
-            'configuracion' => ['importaciones' => ['base_distribucion_por_defecto' => 'cantidad']],
+            'configuracion' => [
+                'importaciones' => ['base_distribucion_por_defecto' => 'cantidad'],
+                'produccion' => ['metodo_costeo' => 'variable_solo_analisis'],
+            ],
         ])->assertCreated();
 
         $this->solicitudConToken($tokenB)->getJson('/api/configuracion/politica-contable')
             ->assertOk()
             ->assertJsonPath('politica_contable.version', null)
-            ->assertJsonPath('politica_contable.configuracion.importaciones.base_distribucion_por_defecto', 'valor');
+            ->assertJsonPath('politica_contable.configuracion.importaciones.base_distribucion_por_defecto', 'valor')
+            ->assertJsonPath('politica_contable.configuracion.produccion.metodo_costeo', 'absorcion');
 
         $this->assertDatabaseMissing('politicas_contables', ['empresa_id' => $empresaB->id]);
+    }
+
+    public function test_guarda_politica_versionada_de_produccion_solo_para_escenarios_preliminares(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador('20990000107');
+
+        $this->solicitudConToken($token)->putJson('/api/configuracion/politica-contable', [
+            'configuracion' => ['produccion' => [
+                'metodo_costeo' => 'variable_solo_analisis',
+                'indirectos_fijos' => 'actividad_real_solo_analisis',
+                'merma_normal' => 'excluir_solo_analisis',
+                'merma_anormal' => 'separar_para_revision',
+                'wip' => 'sin_wip_declarado',
+                'variaciones' => 'comparacion_estandar_solo_analisis',
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('politica_contable.version', 1)
+            ->assertJsonPath('politica_contable.configuracion.produccion.metodo_costeo', 'variable_solo_analisis')
+            ->assertJsonPath('politica_contable.configuracion.produccion.variaciones', 'comparacion_estandar_solo_analisis')
+            ->assertJsonPath('politica_contable.contabilizacion_definitiva_habilitada', false)
+            ->assertJsonPath('politica_contable.aprobada', false);
+
+        $this->assertDatabaseHas('politicas_contables', [
+            'empresa_id' => $empresa->id,
+            'version' => 1,
+            'estado' => 'borrador',
+            'contabilizacion_definitiva_habilitada' => false,
+        ]);
+    }
+
+    public function test_rechaza_opciones_productivas_que_intenten_habilitar_una_regla_no_admitida(): void
+    {
+        [, $token] = $this->prepararAdministrador('20990000108');
+
+        $this->solicitudConToken($token)->putJson('/api/configuracion/politica-contable', [
+            'configuracion' => ['produccion' => [
+                'metodo_costeo' => 'asiento_automatico',
+            ]],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['configuracion.produccion.metodo_costeo']);
+
+        $this->assertDatabaseCount('politicas_contables', 0);
     }
 
     public function test_usuario_no_autenticado_no_consulta_ni_modifica_la_politica(): void

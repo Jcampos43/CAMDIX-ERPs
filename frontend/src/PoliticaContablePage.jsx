@@ -34,6 +34,16 @@ const initialProduction = () => ({
   unidades_procesadas: '', unidades_buenas: '', capacidad_normal_unidades: '', mano_obra_directa_importe: '0',
   indirectos_variables_importe: '0', indirectos_fijos_incurridos_importe: '0', merma_normal_importe: '0',
   merma_anormal_importe: '0', otros_costos_anormales_importe: '0', wip_inicial_importe: '0', wip_final_importe: '0',
+  costo_estandar_unitario_importe: '',
+});
+
+const initialProductionPolicy = () => ({
+  metodo_costeo: 'absorcion',
+  indirectos_fijos: 'capacidad_normal',
+  merma_normal: 'distribuir_en_produccion_conforme',
+  merma_anormal: 'excluir_del_costo_de_inventario',
+  wip: 'costos_reales_por_etapa_documentada',
+  variaciones: 'revision_manual_sin_ajuste_automatico',
 });
 
 function cambiarFila(filas, setFilas, indice, campo, valor) {
@@ -53,6 +63,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const [policyError, setPolicyError] = useState('');
   const [baseDistribucion, setBaseDistribucion] = useState('valor');
   const [almacenamientoNecesario, setAlmacenamientoNecesario] = useState(false);
+  const [productionPolicy, setProductionPolicy] = useState(initialProductionPolicy);
   const [lineas, setLineas] = useState(initialLines);
   const [costos, setCostos] = useState(() => initialCosts(company.codigo_moneda));
   const [importBusy, setImportBusy] = useState(false);
@@ -98,6 +109,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
         setPolitica(value);
         setBaseDistribucion(value?.configuracion?.importaciones?.base_distribucion_por_defecto ?? 'valor');
         setAlmacenamientoNecesario(value?.configuracion?.importaciones?.almacenamiento_necesario_proceso === true);
+        setProductionPolicy({ ...initialProductionPolicy(), ...value?.configuracion?.produccion });
       })
       .catch((requestError) => {
         if (!controller.signal.aborted) setPolicyError(requestError.message);
@@ -123,10 +135,13 @@ export default function PoliticaContablePage({ token, company, permissions, read
       const payload = await apiRequest('/configuracion/politica-contable', {
         token,
         method: 'PUT',
-        body: { configuracion: { importaciones: {
-          base_distribucion_por_defecto: baseDistribucion,
-          almacenamiento_necesario_proceso: almacenamientoNecesario,
-        } } },
+        body: { configuracion: {
+          importaciones: {
+            base_distribucion_por_defecto: baseDistribucion,
+            almacenamiento_necesario_proceso: almacenamientoNecesario,
+          },
+          produccion: productionPolicy,
+        } },
       });
       setPolitica(payload?.politica_contable ?? null);
       onNotice?.({ type: 'success', text: payload?.message ?? 'Nueva versión de borrador guardada.' });
@@ -186,7 +201,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
       const payload = await apiRequest(`/fabricacion/ordenes/${selectedOrderForCompany}/costos-preliminares`, {
         token,
         method: 'POST',
-        body: production,
+        body: Object.fromEntries(Object.entries(production).filter(([, value]) => value !== '')),
       });
       if (solicitud !== vistaProduccionRequestRef.current) return;
       setProductionResult(payload?.previsualizacion ?? null);
@@ -228,11 +243,24 @@ export default function PoliticaContablePage({ token, company, permissions, read
       </section>
 
       <section className="accounting-policy-card" aria-labelledby="accounting-policy-edit-title">
-        <header><div><span className="eyebrow">CONFIGURACIÓN EMPRESARIAL</span><h2 id="accounting-policy-edit-title">Costos de importación</h2></div></header>
+        <header><div><span className="eyebrow">CONFIGURACIÓN EMPRESARIAL</span><h2 id="accounting-policy-edit-title">Costos de importación y producción</h2></div></header>
         <form className="accounting-policy-form" onSubmit={guardarPolitica}>
           <label><span>Base de distribución predeterminada</span><select value={baseDistribucion} onChange={(event) => setBaseDistribucion(event.target.value)} disabled={!canManage || saving}><option value="valor">Valor</option><option value="cantidad">Cantidad</option><option value="peso">Peso</option><option value="volumen">Volumen</option></select></label>
           <label className="accounting-policy-checkbox"><input type="checkbox" checked={almacenamientoNecesario} onChange={(event) => setAlmacenamientoNecesario(event.target.checked)} disabled={!canManage || saving} /><span>Permitir incluir almacenamiento cuando sea necesario antes de una etapa productiva posterior y esté documentado</span></label>
           <p>Tributos recuperables se excluyen siempre. Los otros costos deben estar directamente atribuibles. Cada cálculo conserva el tipo de cambio y la fecha ingresados.</p>
+          <fieldset className="accounting-repeatable-fieldset accounting-production-policy-grid"><legend>Escenario preliminar de producción</legend>
+            <label><span>Método de escenario</span><select value={productionPolicy.metodo_costeo} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, metodo_costeo: event.target.value }))} disabled={!canManage || saving}><option value="absorcion">Absorción propuesta</option><option value="variable_solo_analisis">Variable, solo análisis</option></select></label>
+            <label><span>Indirectos fijos</span><select value={productionPolicy.indirectos_fijos} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, indirectos_fijos: event.target.value }))} disabled={!canManage || saving}><option value="capacidad_normal">Capacidad normal</option><option value="actividad_real_solo_analisis">Actividad real, solo análisis</option></select></label>
+            <label><span>Merma normal</span><select value={productionPolicy.merma_normal} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, merma_normal: event.target.value }))} disabled={!canManage || saving}><option value="distribuir_en_produccion_conforme">Distribuir en producción conforme</option><option value="excluir_solo_analisis">Excluir, solo análisis</option></select></label>
+            <label><span>Merma anormal</span><select value={productionPolicy.merma_anormal} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, merma_anormal: event.target.value }))} disabled={!canManage || saving}><option value="excluir_del_costo_de_inventario">Excluir del costo inventariable</option><option value="separar_para_revision">Separar para revisión</option></select></label>
+            <label><span>WIP</span><select value={productionPolicy.wip} onChange={(event) => {
+              const wip = event.target.value;
+              setProductionPolicy((actual) => ({ ...actual, wip }));
+              if (wip === 'sin_wip_declarado') setProduction((actual) => ({ ...actual, wip_inicial_importe: '0', wip_final_importe: '0' }));
+            }} disabled={!canManage || saving}><option value="costos_reales_por_etapa_documentada">Importes por etapa documentada</option><option value="sin_wip_declarado">Sin WIP declarado</option></select></label>
+            <label><span>Variaciones</span><select value={productionPolicy.variaciones} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, variaciones: event.target.value }))} disabled={!canManage || saving}><option value="revision_manual_sin_ajuste_automatico">Revisión manual, sin ajuste</option><option value="comparacion_estandar_solo_analisis">Comparar estándar, solo análisis</option></select></label>
+          </fieldset>
+          <p>Las alternativas marcadas “solo análisis” no son una política aprobada ni pueden cambiar inventario o contabilizarse.</p>
           {canManage ? <button className="primary-button" type="submit" disabled={saving}>{saving ? 'Guardando…' : 'Guardar nueva versión en borrador'}</button> : <p className="accounting-policy-readonly">Tu rol no puede editar la configuración contable de esta empresa.</p>}
         </form>
       </section>
@@ -328,7 +356,8 @@ export default function PoliticaContablePage({ token, company, permissions, read
               ['mano_obra_directa_importe', 'Mano de obra directa'], ['indirectos_variables_importe', 'Indirectos variables'], ['indirectos_fijos_incurridos_importe', 'Indirectos fijos incurridos'],
               ['merma_normal_importe', 'Merma normal (importe)'], ['merma_anormal_importe', 'Merma anormal (importe)'], ['otros_costos_anormales_importe', 'Otros costos anormales'],
               ['wip_inicial_importe', 'WIP inicial declarado'], ['wip_final_importe', 'WIP final declarado'],
-            ].map(([key, label]) => <label key={key}><span>{label}</span><input inputMode="decimal" value={production[key]} onChange={(event) => setProduction((current) => ({ ...current, [key]: event.target.value }))} required={!key.endsWith('_importe')} /></label>)}
+            ].map(([key, label]) => <label key={key}><span>{label}</span><input inputMode="decimal" value={production[key]} onChange={(event) => setProduction((current) => ({ ...current, [key]: event.target.value }))} disabled={productionPolicy.wip === 'sin_wip_declarado' && key.startsWith('wip_')} required={!key.endsWith('_importe')} /></label>)}
+            {productionPolicy.variaciones === 'comparacion_estandar_solo_analisis' && <label><span>Costo estándar unitario declarado</span><input inputMode="decimal" value={production.costo_estandar_unitario_importe} onChange={(event) => setProduction((current) => ({ ...current, costo_estandar_unitario_importe: event.target.value }))} required /></label>}
           </div>
           {productionErrorForCompany && <div className="form-error" role="alert">{productionErrorForCompany}<button className="text-button" type="button" onClick={() => { setProductionError(''); setProductionErrorCompanyId(null); }}>Cerrar</button></div>}
           <button className="primary-button" type="submit" disabled={productionBusyForCompany || !selectedOrderForCompany}>{productionBusyForCompany ? 'Calculando…' : 'Calcular vista previa'}</button>
@@ -361,6 +390,8 @@ function ResultadoProduccion({ resultado }) {
       <div><span>Fijo asignado</span><strong>{datos.indirectos_fijos_asignados_por_capacidad_normal} {resultado.moneda}</strong></div>
       <div><span>Fijo no asignado</span><strong>{datos.indirectos_fijos_no_asignados} {resultado.moneda}</strong></div>
     </div>
+    {datos.variacion_sin_ajuste && <p className="accounting-policy-note">Comparación declarada: diferencia {datos.variacion_sin_ajuste.diferencia_vs_costo_terminado_preliminar} {resultado.moneda}. No se registra ajuste.</p>}
+    {resultado.politica?.revision_manual_merma_anormal_requerida && <p className="accounting-policy-note">La merma anormal queda separada para revisión manual.</p>}
     <p className="accounting-policy-note">{resultado.advertencia}</p>
   </div>;
 }

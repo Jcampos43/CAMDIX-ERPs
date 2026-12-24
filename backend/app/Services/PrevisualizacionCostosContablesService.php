@@ -42,7 +42,8 @@ class PrevisualizacionCostosContablesService
             ->where('empresa_id', $empresa->getKey())
             ->whereKey($ordenId)
             ->firstOrFail();
-        $configuracion = $this->politicas->vigente($empresa);
+        $politicaVigente = $this->politicas->vigente($empresa);
+        $configuracion = $politicaVigente['configuracion']['produccion'];
 
         $materiales = $this->importe($reporte['costo_snapshot_consumido']);
         $mermaRegistrada = $this->importe($reporte['costo_snapshot_merma']);
@@ -71,13 +72,24 @@ class PrevisualizacionCostosContablesService
         $wipInicial = $this->importe($datos['wip_inicial_importe'] ?? '0');
         $wipFinal = $this->importe($datos['wip_final_importe'] ?? '0');
 
-        $actividadAplicable = $procesadas->isLessThan($capacidadNormal) ? $procesadas : $capacidadNormal;
-        $indirectosFijosAsignados = $this->dividir(
-            $indirectosFijos->multipliedBy($actividadAplicable),
-            $capacidadNormal
-        );
-        if ($indirectosFijosAsignados->isGreaterThan($indirectosFijos)) {
-            $indirectosFijosAsignados = $indirectosFijos;
+        if ($configuracion['wip'] === 'sin_wip_declarado' && (! $wipInicial->isZero() || ! $wipFinal->isZero())) {
+            throw ValidationException::withMessages(['wip_final_importe' => 'La politica seleccionada requiere WIP inicial y final en cero.']);
+        }
+
+        $indirectosFijosAsignados = BigDecimal::zero()->toScale(self::ESCALA_IMPORTE);
+        if ($configuracion['metodo_costeo'] === 'absorcion') {
+            if ($configuracion['indirectos_fijos'] === 'actividad_real_solo_analisis') {
+                $indirectosFijosAsignados = $indirectosFijos->toScale(self::ESCALA_IMPORTE, RoundingMode::Unnecessary);
+            } else {
+                $actividadAplicable = $procesadas->isLessThan($capacidadNormal) ? $procesadas : $capacidadNormal;
+                $indirectosFijosAsignados = $this->dividir(
+                    $indirectosFijos->multipliedBy($actividadAplicable),
+                    $capacidadNormal
+                );
+                if ($indirectosFijosAsignados->isGreaterThan($indirectosFijos)) {
+                    $indirectosFijosAsignados = $indirectosFijos;
+                }
+            }
         }
         $indirectosFijosNoAsignados = $indirectosFijos->minus($indirectosFijosAsignados)
             ->toScale(self::ESCALA_IMPORTE, RoundingMode::Unnecessary);
@@ -87,16 +99,21 @@ class PrevisualizacionCostosContablesService
             throw ValidationException::withMessages(['otros_costos_anormales_importe' => 'Los costos anormales adicionales superan los costos de conversión informados.']);
         }
 
+        $mermaNormalExcluida = $configuracion['merma_normal'] === 'excluir_solo_analisis'
+            ? $mermaNormal
+            : BigDecimal::zero()->toScale(self::ESCALA_IMPORTE);
         $costoAcumulado = $wipInicial
             ->plus($materiales)
             ->plus($mermaNormal)
             ->plus($mermaAnormal)
             ->plus($manoObra)
             ->plus($indirectosVariables)
-            ->plus($indirectosFijosAsignados)
+            ->plus($indirectosFijos)
+            ->plus($costosAnormales)
             ->toScale(self::ESCALA_IMPORTE, RoundingMode::Unnecessary);
         $costosExcluidos = $mermaAnormal
             ->plus($costosAnormales)
+            ->plus($mermaNormalExcluida)
             ->plus($indirectosFijosNoAsignados)
             ->toScale(self::ESCALA_IMPORTE, RoundingMode::Unnecessary);
         $costoElegible = $costoAcumulado->minus($costosExcluidos)
@@ -112,18 +129,45 @@ class PrevisualizacionCostosContablesService
             throw ValidationException::withMessages(['unidades_buenas' => 'Sin unidades conformes, el costo remanente debe permanecer como WIP final.']);
         }
         $costoUnitario = $buenas->isZero() ? null : $this->dividir($costoTerminado, $buenas)->__toString();
+        $variacion = null;
+        if ($configuracion['variaciones'] === 'comparacion_estandar_solo_analisis') {
+            if (! isset($datos['costo_estandar_unitario_importe'])) {
+                throw ValidationException::withMessages(['costo_estandar_unitario_importe' => 'Indica un costo estandar unitario declarado para comparar el escenario.']);
+            }
+            if ($buenas->isZero()) {
+                throw ValidationException::withMessages(['unidades_buenas' => 'La comparacion requiere unidades conformes mayores que cero.']);
+            }
+            $costoEstandarUnitario = $this->importe($datos['costo_estandar_unitario_importe']);
+            $costoEstandarTotal = $costoEstandarUnitario->multipliedBy($buenas)
+                ->toScale(self::ESCALA_IMPORTE, RoundingMode::HalfUp);
+            $variacion = [
+                'costo_estandar_unitario_declarado' => $this->formatearImporte($costoEstandarUnitario),
+                'costo_estandar_total_declarado' => $this->formatearImporte($costoEstandarTotal),
+                'diferencia_vs_costo_terminado_preliminar' => $this->formatearImporte($costoTerminado->minus($costoEstandarTotal)),
+                'ajuste_automatico' => false,
+            ];
+        }
 
         return [
             'orden' => ['id' => $orden->getKey(), 'codigo' => $orden->codigo, 'estado' => $orden->estado],
-            'politica' => ['version' => $configuracion['version'], 'estado' => $configuracion['estado']],
+            'politica' => [
+                'version' => $politicaVigente['version'],
+                'estado' => $politicaVigente['estado'],
+                'configuracion_produccion_snapshot' => $configuracion,
+                'apta_para_inventario' => false,
+                'revision_manual_merma_anormal_requerida' => $configuracion['merma_anormal'] === 'separar_para_revision',
+            ],
             'moneda' => $empresa->codigo_moneda,
             'costos' => [
                 'materiales_consumidos_snapshot' => $this->formatearImporte($materiales),
-                'merma_normal_absorbida' => $this->formatearImporte($mermaNormal),
+                'merma_normal_informada' => $this->formatearImporte($mermaNormal),
+                'merma_normal_incluida_en_escenario' => $this->formatearImporte($mermaNormal->minus($mermaNormalExcluida)),
+                'merma_normal_excluida_solo_analisis' => $this->formatearImporte($mermaNormalExcluida),
                 'merma_anormal_excluida' => $this->formatearImporte($mermaAnormal),
                 'mano_obra_directa' => $this->formatearImporte($manoObra),
                 'indirectos_variables' => $this->formatearImporte($indirectosVariables),
                 'indirectos_fijos_incurridos' => $this->formatearImporte($indirectosFijos),
+                'indirectos_fijos_asignados_preliminar' => $this->formatearImporte($indirectosFijosAsignados),
                 'indirectos_fijos_asignados_por_capacidad_normal' => $this->formatearImporte($indirectosFijosAsignados),
                 'indirectos_fijos_no_asignados' => $this->formatearImporte($indirectosFijosNoAsignados),
                 'otros_costos_anormales_excluidos' => $this->formatearImporte($costosAnormales),
@@ -133,6 +177,7 @@ class PrevisualizacionCostosContablesService
                 'wip_final_declarado' => $this->formatearImporte($wipFinal),
                 'costo_produccion_terminada_preliminar' => $this->formatearImporte($costoTerminado),
                 'costo_unitario_terminado_preliminar' => $costoUnitario,
+                'variacion_sin_ajuste' => $variacion,
             ],
             'cantidades' => [
                 'unidades_procesadas' => $this->formatearCantidad($procesadas),
@@ -143,7 +188,13 @@ class PrevisualizacionCostosContablesService
             'contabilizacion_definitiva_habilitada' => false,
             'asiento_generado' => false,
             'inventario_actualizado' => false,
-            'advertencia' => 'Los costos de mano de obra, indirectos, clasificacion de mermas y WIP son datos declarados para simulacion; requieren evidencia y aprobacion contable. No representan recepcion ni liquidacion real.',
+            'escenario_solo_analisis' => $configuracion['metodo_costeo'] !== 'absorcion'
+                || $configuracion['indirectos_fijos'] !== 'capacidad_normal'
+                || $configuracion['merma_normal'] !== 'distribuir_en_produccion_conforme'
+                || $configuracion['merma_anormal'] !== 'excluir_del_costo_de_inventario'
+                || $configuracion['wip'] !== 'costos_reales_por_etapa_documentada'
+                || $configuracion['variaciones'] !== 'revision_manual_sin_ajuste_automatico',
+            'advertencia' => 'Los importes, clasificaciones y opciones son datos declarados para escenarios preliminares. Toda variante solo analitica requiere revision profesional; no representa recepcion, liquidacion ni valor inventariable.',
         ];
     }
 

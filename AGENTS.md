@@ -1271,3 +1271,8 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Devoluciones deben declarar qué cantidades eran bonificadas. Una nota de crédito comercial no fiscal solo reconoce cantidades cobrables ya facturadas; las gratuitas no crean crédito monetario. Conservar la clasificación en devoluciones y reversiones.
 - El reporte de diferencias cambiarias es operativo y no contable. Filtra fuentes por permisos efectivos de CxC, CxP, caja y bancos; exporta CSV completo con `reportes.exportar`; los eventos de reversión se muestran por separado. No sumar estos valores como utilidad/pérdida ni generar asientos automáticamente.
 - La migración `2026_12_24_230000_add_cantidades_bonificadas_a_ventas.php` es aditiva y no debe ejecutarse en una base real sin el preflight de datos ficticios/sensibles, respaldo restaurable y destino aislado exigido arriba.
+
+## Politicas contables de simulacion
+
+- Las opciones de politica de produccion se almacenan como versiones empresariales en borrador. Toda variante no aprobada es solo analitica; no habilita asientos, liquidaciones ni inventario valorizado.
+- Los servicios de previsualizacion deben incluir el snapshot de la version y mantener expresamente deshabilitados los efectos definitivos.

@@ -58,6 +58,7 @@ class SimulacionCostoProduccionController extends Controller
             'otros_costos_anormales_importe' => ['sometimes', 'string', 'regex:/^\d{1,20}(?:\.\d{1,10})?$/'],
             'wip_inicial_importe' => ['sometimes', 'string', 'regex:/^\d{1,20}(?:\.\d{1,10})?$/'],
             'wip_final_importe' => ['sometimes', 'string', 'regex:/^\d{1,20}(?:\.\d{1,10})?$/'],
+            'costo_estandar_unitario_importe' => ['sometimes', 'string', 'regex:/^\d{1,20}(?:\.\d{1,10})?$/'],
         ]);
         $claveIdempotencia = $datos['clave_idempotencia'];
         unset($datos['clave_idempotencia']);
