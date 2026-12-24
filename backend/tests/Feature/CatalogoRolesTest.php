@@ -119,6 +119,11 @@ class CatalogoRolesTest extends TestCase
             ]);
         }
 
+        $this->assertNotContains(
+            'activos_fijos.gestionar_depreciacion',
+            CatalogoPermisos::rolesIniciales()['gerente']['permisos'],
+        );
+
         $this->assertNotSame(
             Role::query()->where('empresa_id', $empresaA->id)->where('codigo_sistema', 'vendedor')->value('id'),
             Role::query()->where('empresa_id', $empresaB->id)->where('codigo_sistema', 'vendedor')->value('id'),

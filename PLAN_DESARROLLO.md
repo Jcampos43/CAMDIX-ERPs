@@ -2558,3 +2558,31 @@ No recalcular ERP **79%** / MVP navegable **98%** hasta cerrar un bloque comerci
 | Preparacion productiva | No hay despliegue. Dominio/certificados, secretos, observabilidad, respaldo/recuperacion y aceptacion operativa requieren preparacion externa. No realizar push ni despliegue desde esta etapa. |
 
 Estimaciones sin cambio: ERP **79%** y MVP navegable **98%**. Los porcentajes no representan aceptacion manual ni preparacion para produccion.
+
+## Estado autoritativo de cierre técnico - 2026-12-24
+
+Este bloque prevalece sobre secciones históricas anteriores de este plan. La etiqueta v0.1.0-rc.1 se conserva sin modificar. El trabajo está en la rama feature/umbrales-inventario; el cierre en main requiere que regresiones y revisión de cambios queden verdes.
+
+### Evidencia técnica local
+
+- camdix_erp tiene 97 migraciones Ran, 0 Pending y 145 tablas. Antes de aplicar el lote no destructivo autorizado, se comparó un respaldo con su restauración aislada, se verificaron los conteos por tabla y migrate --pretend no mostró DDL destructivo.
+- camdix_erp_release_test_20261224_191500 y camdix_erp_concurrency_test_20261224_193000 tienen 97 migraciones Ran y 145 tablas; solo contienen datos ficticios/sintéticos conocidos. No borrar ni reutilizar esos datos fuera de pruebas.
+- Se incorporaron solicitudes de compra, invitaciones de membresía y activos fijos preliminares con migraciones aditivas, API, permisos, UI y pruebas. Los flujos no crean efectos contables/fiscales definitivos.
+- La evidencia Playwright real de MariaDB se informa por sus corridas exactas: 14 pruebas de módulos/integración pasaron serialmente y el portal SaaS pasó 1 prueba en otra corrida; no denominarlo una sola corrida consolidada si no se ejecutó así.
+- Verificación completa cerrada luego de la corrección de ApiRouteMiddlewareTest: PHPUnit 565/565 (7,203 aserciones), pruebas frontend 26/26, Playwright 228 pasaron/15 E2E reales opt-in omitidas, Pint, ESLint, Vite build y git diff --check aprobados.
+- No afirmar 100% de programación: fabricación valorizada/WIP, cierre de inventario, parte de comercial/fiscal, integraciones contables definitivas, letras y reportes/administración aún tienen brechas o validaciones externas, detalladas en MATRIZ_COBERTURA_FUNCIONAL.md.
+
+### Clasificación del trabajo que resta
+
+| Clase | Estado y siguiente acción |
+|---|---|
+| Programación | Completar brechas concretas por módulo según la matriz; priorizar operaciones con valor comercial y completar API, permisos, UI, pruebas y migración aditiva cuando corresponda. |
+| Integración técnica | Completar la regresión completa y pruebas reales específicas de los tres módulos nuevos; ejecutar InnoDB solo en el esquema aislado identificado, preservando fixtures. |
+| Validación profesional | Mantener sin posting definitivo WIP, valorización de producción, reglas contables, importaciones capitalizables y depreciación contabilizada hasta que un profesional apruebe políticas/versiones. |
+| Validación tributaria | Mantener emisión fiscal deshabilitada hasta comprobar fuentes y artefactos oficiales vigentes; ninguna E2E debe enviar documentos reales. |
+| Aceptación del usuario | Pendiente: recorrer CHECKLIST_ACEPTACION_FUNCIONAL.md manualmente con cuentas ficticias. |
+| Preparación productiva | Pendiente: proveedor de correo, dominio/TLS, secretos de ambiente, monitoreo, RPO/RTO, respaldo cifrado/restauración y autorización de despliegue. |
+
+### Próximo bloque
+
+Cerrar primero las suites de backend/frontend y revisar la E2E real para los tres módulos recién incorporados. Después, elegir la siguiente brecha funcional programable de la matriz (no repetir funcionalidades terminadas ni auditorías sin una regresión reproducible), actualizar la matriz y el checklist con evidencia de ese bloque, y crear commits locales solo tras verificación.

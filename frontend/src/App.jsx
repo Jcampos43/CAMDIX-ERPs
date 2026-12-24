@@ -28,6 +28,10 @@ const FabricacionOrdenesPage = lazy(() => import('./FabricacionOrdenesPage.jsx')
 const ReporteFabricacionOperativaPage = lazy(() => import('./ReporteFabricacionOperativaPage.jsx'));
 const ContabilidadPreliminarPage = lazy(() => import('./ContabilidadPreliminarPage.jsx'));
 const PoliticaContablePage = lazy(() => import('./PoliticaContablePage.jsx'));
+const SolicitudesCompraPanel = lazy(() => import('./SolicitudesCompraPanel.jsx'));
+const ActivosFijosPage = lazy(() => import('./ActivosFijosPage.jsx'));
+const InvitacionesEmpresaPanel = lazy(() => import('./InvitacionesEmpresaPanel.jsx'));
+const InvitacionEmpresaPage = lazy(() => import('./InvitacionEmpresaPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -56,6 +60,8 @@ const RESOURCE_STATUS_FILTERS = {
 };
 
 const MODULES = [
+  { id: 'solicitudes_compra', label: 'Solicitudes de compra', icon: 'document', permission: 'compras.ver', endpoint: '/solicitudes-compra', key: 'solicitudes' },
+  { id: 'activos_fijos', label: 'Activos fijos', icon: 'building', permission: 'activos_fijos.ver', endpoint: '/activos-fijos', key: 'activos_fijos' },
   { id: 'usuarios', label: 'Usuarios', icon: '◉', permission: 'usuarios.roles.ver', endpoint: '/usuarios', key: 'usuarios', createPermission: 'usuarios.roles.gestionar', fields: [
     { name: 'email', label: 'Correo de la cuenta', required: true, type: 'email' },
     { name: 'rol_id', label: 'Rol inicial', required: true, type: 'select', optionsEndpoint: '/roles', optionsKey: 'roles', optionLabel: 'name', optionValue: 'id' },
@@ -212,9 +218,10 @@ function planPermiteModulo(id, modulosHabilitados) {
     reportes: 'reportes', antiguedad_saldos: 'reportes', terceros: 'terceros',
     reporte_fabricacion: ['reportes', 'inventario'],
     contabilidad: 'contabilidad',
+    activos_fijos: 'contabilidad',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
     almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
-    compras: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
+    compras: 'compras', solicitudes_compra: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
     cuentas_bancarias: 'bancos', conciliaciones_bancarias: 'bancos', movimientos_tesoreria: 'bancos',
@@ -237,6 +244,7 @@ function planPermitePermiso(permiso, modulosHabilitados) {
     bancos: 'bancos', cuentas_por_cobrar: 'cuentas_por_cobrar',
     cuentas_por_pagar: 'cuentas_por_pagar', reportes: 'reportes',
     contabilidad: 'contabilidad',
+    activos_fijos: 'contabilidad',
   };
   const clave = clavePorPrefijo[prefijo];
   return clave ? modulosHabilitados.includes(clave) : true;
@@ -357,6 +365,10 @@ function App() {
   const [notice, setNotice] = useState(null);
   const [booted, setBooted] = useState(false);
   const [switchingCompany, setSwitchingCompany] = useState(false);
+  const [invitacionLogin, setInvitacionLogin] = useState(false);
+  const parametrosUrl = new URLSearchParams(window.location.search);
+  const tokenInvitacion = parametrosUrl.get('invitacion') === 'empresa' ? parametrosUrl.get('token') : null;
+  const enlaceInvitacionValido = /^[a-f0-9]{64}$/i.test(tokenInvitacion ?? '');
   const setPage = useCallback((nextPage) => {
     const item = obtenerRutaPorPagina(nextPage);
     setPageState(item.page);
@@ -613,6 +625,7 @@ function App() {
       });
       sessionStorage.setItem('camdix_token', result.token);
       setToken(result.token);
+      setInvitacionLogin(false);
     } catch (error) {
       setNotice({ type: 'error', text: error.message });
     } finally {
@@ -761,6 +774,11 @@ function App() {
   }, []);
 
   if (!booted) return <main className="loading-screen" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Cargando CAMDIX ERP…</main>;
+  if (enlaceInvitacionValido && !invitacionLogin) {
+    return <Suspense fallback={<main className="loading-screen" role="status" aria-live="polite">Cargando invitación…</main>}>
+      <InvitacionEmpresaPage tokenInicial={tokenInvitacion} tokenSesion={token ?? ''} onLogin={() => setInvitacionLogin(true)} />
+    </Suspense>;
+  }
   if (!token || !user) return <AuthScreen onSubmit={handleAuth} busy={busy} notice={notice} />;
   if (switchingCompany) return <main className="loading-screen" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Cambiando el contexto de empresa…</main>;
   if (!company || !companies.length) {
@@ -836,6 +854,10 @@ function App() {
           ? <UserSessionsPage key={`${token}-sesiones-usuario`} token={token} onBack={() => setPage('dashboard')} />
           : paginaVisible === 'dashboard'
           ? <Dashboard key={`${company.id}-dashboard`} token={token} company={company} user={user} permissions={permisosVisibles} modulosHabilitados={modulosHabilitados} onNavigate={setPage} />
+          : activeModule?.id === 'solicitudes_compra'
+            ? <SolicitudesCompraPanel key={`${company.id}-solicitudes-compra`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+          : activeModule?.id === 'activos_fijos'
+            ? <ActivosFijosPage key={`${company.id}-activos-fijos`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
           : activeModule?.id === 'politica_contable'
             ? <PoliticaContablePage key={`${company.id}-politica-contable`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
           : activeModule?.id === 'empresa'
@@ -2201,6 +2223,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
       {pageInfo?.last_page > 1 && <div className={`table-pagination ${module.id === 'cotizaciones' ? 'quote-pagination' : ''}`} role="group" aria-label="Paginación de resultados"><button className="secondary-button" disabled={loading || pageInfo.current_page <= 1} onClick={() => setPageNumber((current) => Math.max(1, current - 1))}>Anterior</button><span aria-live="polite">Página {pageInfo.current_page} de {pageInfo.last_page} · {pageInfo.total} {module.id === 'cotizaciones' ? 'cotizaciones' : 'resultados'}</span><button className="secondary-button" disabled={loading || pageInfo.current_page >= pageInfo.last_page} onClick={() => setPageNumber((current) => Math.min(pageInfo.last_page, current + 1))}>Siguiente</button></div>}
     </div>}
      {module.id === 'configuracion' && <AfectacionesTributariasPanel token={token} canManage={may('configuracion.gestionar')} onNotice={onNotice} />}
+    {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <InvitacionesEmpresaPanel token={token} onNotice={onNotice} />}
     {['ventas', 'cotizaciones'].includes(module.id) && may('ventas.series.ver') && <SeriesDocumentosPanel token={token} canManage={may('ventas.series.gestionar')} onNotice={onNotice} />}
     {permissions === null && <p className="permission-footnote">No se pudo consultar la lista de permisos efectivos. Las operaciones de escritura se mantienen ocultas y el servidor autoriza cada solicitud.</p>}
      {modal && <RecordModal key={`${module.id}-${modal.mode}-${modal.record?.id ?? 'nuevo'}`} module={module} token={token} company={company} record={modal.record ?? null} canApplyDiscounts={may('ventas.descuentos.aplicar')} canViewTax={may('configuracion.ver')} onSubmit={submit} onClose={() => setModal(null)} />}

@@ -403,4 +403,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 
 (require __DIR__.'/importaciones_gastos.php')();
 (require __DIR__.'/contabilidad_borradores.php')();
+(require __DIR__.'/invitaciones_empresa.php')();
+(require __DIR__.'/solicitudes_compra.php')();
+(require __DIR__.'/activos_fijos.php')();
 require __DIR__.'/reportes_fabricacion.php';

@@ -172,6 +172,7 @@ class VerificadorLimitesSuscripcionService
             // incluida en el modulo inventario existente mientras SaaS no tenga
             // un limite de modulo independiente para fabricacion.
             'fabricacion' => 'inventario',
+            'activos-fijos' => 'contabilidad',
             'terceros' => 'terceros',
             'categorias-productos' => 'productos',
             'unidades-medida' => 'productos',

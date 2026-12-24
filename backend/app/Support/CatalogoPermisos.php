@@ -40,6 +40,14 @@ final class CatalogoPermisos
             'contabilidad.reglas_integracion.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_reglas_preliminares', 'descripcion' => 'Consultar reglas de integración guardadas para revisión profesional, sin automatizar ni contabilizar eventos.'],
             'contabilidad.reglas_integracion.gestionar' => ['modulo' => 'contabilidad', 'accion' => 'gestionar_reglas_preliminares', 'descripcion' => 'Crear y modificar borradores de reglas con cuentas de la empresa activa; no permite activarlas ni generar comprobantes.'],
 
+            'activos_fijos.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_activos', 'descripcion' => 'Consultar el registro patrimonial y movimientos de activos fijos de la empresa.'],
+            'activos_fijos.crear' => ['modulo' => 'contabilidad', 'accion' => 'crear_activos', 'descripcion' => 'Registrar altas patrimoniales sin generar asientos ni movimientos de inventario.'],
+            'activos_fijos.editar' => ['modulo' => 'contabilidad', 'accion' => 'editar_activos', 'descripcion' => 'Actualizar la identificación descriptiva de activos vigentes.'],
+            'activos_fijos.transferir' => ['modulo' => 'contabilidad', 'accion' => 'transferir_activos', 'descripcion' => 'Registrar transferencias de ubicación de activos con historial idempotente.'],
+            'activos_fijos.dar_baja' => ['modulo' => 'contabilidad', 'accion' => 'dar_baja_activos', 'descripcion' => 'Registrar o revertir bajas patrimoniales auditadas, sin contabilización definitiva.'],
+            'activos_fijos.gestionar_depreciacion' => ['modulo' => 'contabilidad', 'accion' => 'gestionar_depreciacion', 'descripcion' => 'Versionar supuestos de depreciación usados solo para simulación preliminar.'],
+            'activos_fijos.simular_depreciacion' => ['modulo' => 'contabilidad', 'accion' => 'simular_depreciacion', 'descripcion' => 'Calcular escenarios matemáticos preliminares de depreciación sin asientos ni efecto tributario.'],
+
             'terceros.ver' => ['modulo' => 'terceros', 'accion' => 'ver', 'descripcion' => 'Consultar clientes y proveedores.'],
             'terceros.crear' => ['modulo' => 'terceros', 'accion' => 'crear', 'descripcion' => 'Registrar clientes y proveedores.'],
             'terceros.editar' => ['modulo' => 'terceros', 'accion' => 'editar', 'descripcion' => 'Modificar datos de clientes y proveedores.'],
@@ -194,6 +202,7 @@ final class CatalogoPermisos
                     'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver', 'contabilidad.periodos.gestionar',
                     'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
                     'contabilidad.reglas_integracion.ver', 'contabilidad.reglas_integracion.gestionar',
+                    'activos_fijos.ver', 'activos_fijos.crear', 'activos_fijos.editar', 'activos_fijos.transferir', 'activos_fijos.dar_baja', 'activos_fijos.simular_depreciacion',
                     'reportes.ver', 'reportes.exportar',
                 ],
             ],
@@ -215,6 +224,7 @@ final class CatalogoPermisos
                     'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
                     'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
                     'contabilidad.reglas_integracion.ver',
+                    'activos_fijos.ver',
                 ],
             ],
             'vendedor' => [
@@ -264,6 +274,7 @@ final class CatalogoPermisos
                     'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver',
                     'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
                     'contabilidad.reglas_integracion.ver', 'contabilidad.reglas_integracion.gestionar',
+                    'activos_fijos.ver', 'activos_fijos.gestionar_depreciacion', 'activos_fijos.simular_depreciacion',
                 ],
             ],
             'consulta' => [
@@ -273,7 +284,7 @@ final class CatalogoPermisos
                     'terceros.ver', 'productos.ver', 'sucursales.ver', 'inventario.ver', 'inventario.almacenes.ver', 'compras.ver', 'compras.importaciones.ver', 'ventas.ver', 'ventas.cotizaciones.ver',
                     'compras.devoluciones.ver', 'ventas.devoluciones.ver',
                     'compras.facturas.ver',
-                    'caja.ver', 'bancos.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
+                    'caja.ver', 'bancos.ver', 'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver', 'activos_fijos.ver',
                 ],
             ],
         ];

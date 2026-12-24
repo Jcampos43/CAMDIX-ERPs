@@ -1236,3 +1236,16 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Guardar en almacenamiento privado local; no generar URLs publicas ni exponer rutas internas. Toda descarga vuelve a validar empresa activa, expediente, gasto y permisos en el backend.
 - Los adjuntos no crean obligaciones, facturas, inventario, costo capitalizado ni asientos. La distribucion actual es preliminar y no implica reconocimiento contable.
 - En pruebas de integracion, usar solo esquemas aislados y fixtures ficticios. Verificar el destino antes de migrar y no usar la base principal como sustituto.
+
+## Solicitudes, invitaciones y activos fijos (2026-12-24)
+
+- Las solicitudes de compra pasan por borrador, envío, aprobación/rechazo y conversión idempotente a una orden de compra en borrador. Convertir no registra recepción, existencias ni CxP. La cantidad conserva seis decimales y toda relación se valida contra empresa_actual.
+- Las invitaciones empresariales tienen vigencia limitada, token aleatorio de un solo uso almacenado solo como hash, revocación y verificación del correo de la cuenta aceptante. El gestor delegado no puede invitar con rol administrador. La entrega por correo requiere configurar un proveedor fuera de Git; el mailer de log es solo para desarrollo y no debe usarse como transporte productivo ni para compartir tokens.
+- Activos fijos mantiene registro, cambios descriptivos, transferencias, bajas/reversiones auditadas y políticas de depreciación versionadas. La simulación es matemática preliminar; no crea asientos ni movimientos de inventario. La API y la UI respetan permisos por empresa, plan y suscripción de solo lectura.
+- El permiso activos_fijos.gestionar_depreciacion queda para administrador y contabilidad; gerente puede consultar, registrar/editar activos, transferir, dar de baja y simular, pero no cambiar supuestos de depreciación.
+
+## Migraciones y pruebas MariaDB locales autorizadas
+
+- Para verificar una cadena completa, usar un esquema nuevo e inequívocamente aislado con prefijo camdix_erp_release_test_ o camdix_erp_concurrency_test_. Confirmar primero que el nombre exacto no exista, revisar migrate --pretend y no eliminar el esquema después; conserva los fixtures ficticios.
+- Para migrar camdix_erp, verificar el esquema conectado, conteos agregados de tablas de identidad y negocio, ausencia de secretos/datos personales sensibles, SHA-256 y restauración cotejada del respaldo previo. No leer ni imprimir .env ni valores de usuarios/tokens. Cero migraciones Pending solo se registra tras el comando y la consulta real al destino.
+- Las E2E que ejercitan throttling deben correr de forma que no compartan un bucket artificial por IP con workers paralelos. CACHE_STORE=array se permite únicamente en el servidor local de pruebas para evitar estado de rate-limit entre casos; no cambiar el throttle de producción.

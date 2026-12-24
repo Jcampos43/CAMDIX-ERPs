@@ -15,6 +15,8 @@ class ApiRouteMiddlewareTest extends TestCase
             'api/auth/register',
             'api/auth/login',
             'api/plataforma/auth/login',
+            'api/invitaciones-empresa/aceptar',
+            'api/invitaciones-empresa/consultar',
         ];
 
         $previasAlContexto = [
@@ -26,6 +28,7 @@ class ApiRouteMiddlewareTest extends TestCase
             'api/user',
             'api/empresas',
             'api/empresa-activa',
+            'api/invitaciones-empresa/aceptar-cuenta',
         ];
 
         $rutas = collect(app('router')->getRoutes())
