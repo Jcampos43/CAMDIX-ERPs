@@ -2568,7 +2568,7 @@ Este bloque prevalece sobre secciones históricas anteriores de este plan. La et
 - camdix_erp tiene 97 migraciones Ran, 0 Pending y 145 tablas. Antes de aplicar el lote no destructivo autorizado, se comparó un respaldo con su restauración aislada, se verificaron los conteos por tabla y migrate --pretend no mostró DDL destructivo.
 - camdix_erp_release_test_20261224_191500 y camdix_erp_concurrency_test_20261224_193000 tienen 97 migraciones Ran y 145 tablas; solo contienen datos ficticios/sintéticos conocidos. No borrar ni reutilizar esos datos fuera de pruebas.
 - Se incorporaron solicitudes de compra, invitaciones de membresía y activos fijos preliminares con migraciones aditivas, API, permisos, UI y pruebas. Los flujos no crean efectos contables/fiscales definitivos.
-- La evidencia Playwright real de MariaDB se informa por sus corridas exactas: 14 pruebas de módulos/integración pasaron serialmente y el portal SaaS pasó 1 prueba en otra corrida; no denominarlo una sola corrida consolidada si no se ejecutó así.
+- Evidencia E2E real MariaDB: 14 pruebas previas + 2 nuevas de solicitudes/activos pasaron serialmente, y 1 prueba del portal SaaS pasó aparte: 17 aprobadas en tres corridas. El E2E real de invitación por correo espera proveedor/buzón de prueba.
 - Verificación completa cerrada luego de la corrección de ApiRouteMiddlewareTest: PHPUnit 565/565 (7,203 aserciones), pruebas frontend 26/26, Playwright 228 pasaron/15 E2E reales opt-in omitidas, Pint, ESLint, Vite build y git diff --check aprobados.
 - No afirmar 100% de programación: fabricación valorizada/WIP, cierre de inventario, parte de comercial/fiscal, integraciones contables definitivas, letras y reportes/administración aún tienen brechas o validaciones externas, detalladas en MATRIZ_COBERTURA_FUNCIONAL.md.
 
@@ -2577,7 +2577,7 @@ Este bloque prevalece sobre secciones históricas anteriores de este plan. La et
 | Clase | Estado y siguiente acción |
 |---|---|
 | Programación | Completar brechas concretas por módulo según la matriz; priorizar operaciones con valor comercial y completar API, permisos, UI, pruebas y migración aditiva cuando corresponda. |
-| Integración técnica | Completar la regresión completa y pruebas reales específicas de los tres módulos nuevos; ejecutar InnoDB solo en el esquema aislado identificado, preservando fixtures. |
+| Integración técnica | Las E2E reales de solicitudes y activos pasaron 2/2. Invitación por correo requiere proveedor/buzón de prueba. Mantener pruebas InnoDB únicamente en esquemas aislados identificados y conservar fixtures. |
 | Validación profesional | Mantener sin posting definitivo WIP, valorización de producción, reglas contables, importaciones capitalizables y depreciación contabilizada hasta que un profesional apruebe políticas/versiones. |
 | Validación tributaria | Mantener emisión fiscal deshabilitada hasta comprobar fuentes y artefactos oficiales vigentes; ninguna E2E debe enviar documentos reales. |
 | Aceptación del usuario | Pendiente: recorrer CHECKLIST_ACEPTACION_FUNCIONAL.md manualmente con cuentas ficticias. |
@@ -2585,4 +2585,4 @@ Este bloque prevalece sobre secciones históricas anteriores de este plan. La et
 
 ### Próximo bloque
 
-Cerrar primero las suites de backend/frontend y revisar la E2E real para los tres módulos recién incorporados. Después, elegir la siguiente brecha funcional programable de la matriz (no repetir funcionalidades terminadas ni auditorías sin una regresión reproducible), actualizar la matriz y el checklist con evidencia de ese bloque, y crear commits locales solo tras verificación.
+El bloque E2E real de solicitudes y activos está cerrado. Próximo: escoger una brecha programable del inventario/cierre o comercial de la matriz; mantener el correo de invitaciones como pendiente de entorno y no repetir la suite completa sin cambios de código pertinentes.
