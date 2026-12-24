@@ -35,7 +35,7 @@ class PrevisualizacionCostosContablesTest extends TestCase
         $this->assertSame('76.0000000000', $resultado['lineas_destino'][1]['importe_costos_asignado_preliminar']);
         $this->assertSame('168.0000000000', $resultado['total_capitalizable_preliminar']);
         $this->assertCount(4, $resultado['costos_incluidos']);
-        $this->assertSame('tributo_recuperable_no_incluido_en_costo', $resultado['costos_excluidos'][0]['motivo']);
+        $this->assertSame('tributo_recuperable_siempre_excluido', $resultado['costos_excluidos'][0]['motivo']);
         $this->assertFalse($resultado['inventario_actualizado']);
         $this->assertFalse($resultado['contabilizacion_definitiva_habilitada']);
     }
@@ -90,7 +90,7 @@ class PrevisualizacionCostosContablesTest extends TestCase
         $servicio = app(PrevisualizacionCostosContablesService::class);
 
         $sinConfiguracion = $servicio->importacion($empresa, $datos);
-        $this->assertSame('almacenamiento_no_justificado_como_necesario_para_proceso', $sinConfiguracion['costos_excluidos'][0]['motivo']);
+        $this->assertSame('almacenamiento_no_justificado_como_necesario_y_atribuible', $sinConfiguracion['costos_excluidos'][0]['motivo']);
 
         app(PoliticaContableService::class)->crearVersionBorrador($empresa, $usuario, [
             'importaciones' => ['almacenamiento_necesario_proceso' => true],
@@ -98,6 +98,64 @@ class PrevisualizacionCostosContablesTest extends TestCase
         $conConfiguracion = $servicio->importacion($empresa, $datos);
         $this->assertSame('12.0000000000', $conConfiguracion['total_capitalizable_preliminar']);
         $this->assertCount(1, $conConfiguracion['costos_incluidos']);
+    }
+
+    public function test_opciones_versionadas_de_importacion_cambian_el_escenario_sin_generar_efectos_definitivos(): void
+    {
+        $empresa = $this->crearEmpresa('20990000206');
+        $usuario = User::factory()->create();
+        $usuario->empresas()->attach($empresa->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        $datos = [
+            'lineas_destino' => [['referencia' => 'ITEM-IMPORTADO', 'base_valor' => '1']],
+            'conceptos_costos' => [
+                $this->costo('flete', '100', 'PEN', 'valor'),
+                $this->costo('tributo_no_recuperable', '10', 'PEN', 'valor'),
+                $this->costo('otro', '5', 'PEN', 'valor'),
+                $this->costo('tributo_recuperable', '25', 'PEN', 'valor'),
+            ],
+        ];
+        $servicio = app(PrevisualizacionCostosContablesService::class);
+
+        $predeterminado = $servicio->importacion($empresa, $datos);
+        $this->assertSame('115.0000000000', $predeterminado['total_capitalizable_preliminar']);
+        $this->assertSame('tributo_recuperable_siempre_excluido', $predeterminado['costos_excluidos'][0]['motivo']);
+
+        app(PoliticaContableService::class)->crearVersionBorrador($empresa, $usuario, [
+            'importaciones' => [
+                'tributo_no_recuperable' => 'excluir_solo_analisis',
+                'costos_directamente_atribuibles' => [],
+                'otros_costos' => 'excluir_solo_analisis',
+            ],
+        ]);
+
+        $escenario = $servicio->importacion($empresa, $datos);
+        $this->assertSame($escenario, $servicio->importacion($empresa, $datos));
+        $this->assertSame('0.0000000000', $escenario['total_capitalizable_preliminar']);
+        $this->assertSame(1, $escenario['politica']['version']);
+        $this->assertSame('excluir_solo_analisis', $escenario['politica']['configuracion_importaciones_snapshot']['tributo_no_recuperable']);
+        $this->assertSame([], $escenario['politica']['configuracion_importaciones_snapshot']['costos_directamente_atribuibles']);
+        $this->assertSame('excluir_solo_analisis', $escenario['politica']['configuracion_importaciones_snapshot']['otros_costos']);
+        $this->assertSame('excluir', $escenario['politica']['configuracion_importaciones_snapshot']['tributo_recuperable']);
+        $this->assertSame('snapshot_historico_en_fecha_de_reconocimiento', $escenario['politica']['configuracion_importaciones_snapshot']['tipo_cambio']);
+        $this->assertFalse($escenario['contabilizacion_definitiva_habilitada']);
+        $this->assertFalse($escenario['factura_cxp_creada']);
+        $this->assertFalse($escenario['inventario_actualizado']);
+        $this->assertFalse($escenario['asiento_generado']);
+        $motivosExclusion = array_column($escenario['costos_excluidos'], 'motivo', 'tipo');
+        $this->assertSame('tributo_no_recuperable_excluido_por_escenario', $motivosExclusion['tributo_no_recuperable']);
+        $this->assertSame('concepto_no_habilitado_como_directamente_atribuible', $motivosExclusion['flete']);
+        $this->assertSame('otro_costo_excluido_por_escenario', $motivosExclusion['otro']);
+        $this->assertSame('tributo_recuperable_siempre_excluido', $motivosExclusion['tributo_recuperable']);
+
+        $otraEmpresa = $this->crearEmpresa('20990000207');
+        $otroUsuario = User::factory()->create();
+        $otroUsuario->empresas()->attach($otraEmpresa->getKey(), ['rol' => 'administrador', 'activo' => true]);
+        app(PoliticaContableService::class)->crearVersionBorrador($otraEmpresa, $otroUsuario, [
+            'importaciones' => ['tributo_no_recuperable' => 'incluir_si_directamente_atribuible'],
+        ]);
+        $escenarioOtraEmpresa = $servicio->importacion($otraEmpresa, $datos);
+        $this->assertSame('115.0000000000', $escenarioOtraEmpresa['total_capitalizable_preliminar']);
+        $this->assertSame('incluir_si_directamente_atribuible', $escenarioOtraEmpresa['politica']['configuracion_importaciones_snapshot']['tributo_no_recuperable']);
     }
 
     public function test_rechaza_tipo_de_cambio_ausente_para_moneda_distinta(): void

@@ -8117,7 +8117,7 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
   expect(await escanearContrasteVisible(page), 'Política contable').toEqual([]);
   expect(await escanearNombresAccesibles(page), 'Controles de política contable').toEqual([]);
   await page.getByLabel('Base de distribución predeterminada').selectOption('peso');
-  await page.getByLabel(/Permitir incluir almacenamiento/).check();
+  await page.getByLabel(/Permitir almacenamiento necesario para la siguiente etapa/).check();
   const politicaProduccion = page.locator('fieldset.accounting-production-policy-grid');
   await politicaProduccion.getByLabel(/Método de escenario/).selectOption('variable_solo_analisis');
   await politicaProduccion.getByLabel('Indirectos fijos').selectOption('actividad_real_solo_analisis');
@@ -8144,7 +8144,14 @@ test('configura borradores contables y previsualiza costos sin enviarlos como em
 
   expect(api.politicaContable.escrituras).toEqual([{
     configuracion: {
-      importaciones: { base_distribucion_por_defecto: 'peso', almacenamiento_necesario_proceso: true },
+      importaciones: {
+        base_distribucion_por_defecto: 'peso',
+        bases_distribucion_disponibles: ['valor', 'cantidad', 'peso', 'volumen'],
+        tributo_no_recuperable: 'incluir_si_directamente_atribuible',
+        costos_directamente_atribuibles: ['flete', 'seguro', 'derechos_arancelarios', 'manipulacion'],
+        otros_costos: 'requiere_evidencia_de_atribucion_directa',
+        almacenamiento_necesario_proceso: true,
+      },
       produccion: {
         metodo_costeo: 'variable_solo_analisis',
         indirectos_fijos: 'actividad_real_solo_analisis',

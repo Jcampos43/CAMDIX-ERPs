@@ -64,11 +64,14 @@ class PoliticaContableService
             ->where('empresa_id', $empresa->getKey())
             ->orderByDesc('version')
             ->first();
+        $configuracion = $this->mezclarConfiguracion(self::predeterminada(), $politica?->configuracion ?? []);
+        $configuracion['importaciones']['tributo_recuperable'] = 'excluir';
+        $configuracion['importaciones']['tipo_cambio'] = 'snapshot_historico_en_fecha_de_reconocimiento';
 
         return [
             'version' => $politica?->version,
             'estado' => $politica?->estado ?? PoliticaContable::ESTADO_BORRADOR,
-            'configuracion' => array_replace_recursive(self::predeterminada(), $politica?->configuracion ?? []),
+            'configuracion' => $configuracion,
             'contabilizacion_definitiva_habilitada' => false,
             'aprobada' => $politica?->estado === PoliticaContable::ESTADO_APROBADA,
         ];
@@ -119,7 +122,7 @@ class PoliticaContableService
     /** @param array<string, mixed> $cambios */
     private function combinar(array $actual, array $cambios): array
     {
-        $actual = array_replace_recursive(self::predeterminada(), $actual);
+        $actual = $this->mezclarConfiguracion(self::predeterminada(), $actual);
         $permitidos = ['importaciones', 'produccion'];
         if (array_diff(array_keys($cambios), $permitidos) !== []) {
             throw ValidationException::withMessages(['configuracion' => 'La politica solo admite los campos configurables habilitados.']);
@@ -127,7 +130,14 @@ class PoliticaContableService
 
         if (isset($cambios['importaciones'])) {
             $importaciones = $cambios['importaciones'];
-            $permitidosImportacion = ['base_distribucion_por_defecto', 'almacenamiento_necesario_proceso'];
+            $permitidosImportacion = [
+                'base_distribucion_por_defecto',
+                'bases_distribucion_disponibles',
+                'tributo_no_recuperable',
+                'costos_directamente_atribuibles',
+                'almacenamiento_necesario_proceso',
+                'otros_costos',
+            ];
             if (! is_array($importaciones) || array_diff(array_keys($importaciones), $permitidosImportacion) !== []) {
                 throw ValidationException::withMessages(['configuracion.importaciones' => 'La configuracion de importaciones contiene campos no permitidos.']);
             }
@@ -142,7 +152,37 @@ class PoliticaContableService
                 throw ValidationException::withMessages(['configuracion.importaciones.almacenamiento_necesario_proceso' => 'El valor debe ser booleano.']);
             }
 
+            $bases = $importaciones['bases_distribucion_disponibles'] ?? null;
+            if ($bases !== null && (! is_array($bases) || $bases === []
+                || array_filter($bases, fn ($base): bool => ! is_string($base) || ! in_array($base, ['valor', 'cantidad', 'peso', 'volumen'], true)) !== []
+                || count($bases) !== count(array_unique($bases)))) {
+                throw ValidationException::withMessages(['configuracion.importaciones.bases_distribucion_disponibles' => 'Selecciona una lista no vacia y sin duplicados de bases permitidas.']);
+            }
+            $basesEfectivas = $bases ?? $actual['importaciones']['bases_distribucion_disponibles'];
+            if (($base !== null || $bases !== null) && ! in_array($importaciones['base_distribucion_por_defecto'] ?? $actual['importaciones']['base_distribucion_por_defecto'], $basesEfectivas, true)) {
+                throw ValidationException::withMessages(['configuracion.importaciones.base_distribucion_por_defecto' => 'La base predeterminada debe estar entre las bases habilitadas.']);
+            }
+
+            $tributoNoRecuperable = $importaciones['tributo_no_recuperable'] ?? null;
+            if ($tributoNoRecuperable !== null && ! in_array($tributoNoRecuperable, ['incluir_si_directamente_atribuible', 'excluir_solo_analisis'], true)) {
+                throw ValidationException::withMessages(['configuracion.importaciones.tributo_no_recuperable' => 'La opcion para tributo no recuperable no esta permitida.']);
+            }
+
+            $costosDirectos = $importaciones['costos_directamente_atribuibles'] ?? null;
+            if ($costosDirectos !== null && (! is_array($costosDirectos)
+                || array_filter($costosDirectos, fn ($costo): bool => ! is_string($costo) || ! in_array($costo, ['flete', 'seguro', 'derechos_arancelarios', 'manipulacion'], true)) !== []
+                || count($costosDirectos) !== count(array_unique($costosDirectos)))) {
+                throw ValidationException::withMessages(['configuracion.importaciones.costos_directamente_atribuibles' => 'La lista de costos directos contiene conceptos no permitidos o duplicados.']);
+            }
+
+            $otrosCostos = $importaciones['otros_costos'] ?? null;
+            if ($otrosCostos !== null && ! in_array($otrosCostos, ['requiere_evidencia_de_atribucion_directa', 'excluir_solo_analisis'], true)) {
+                throw ValidationException::withMessages(['configuracion.importaciones.otros_costos' => 'La opcion para otros costos no esta permitida.']);
+            }
+
             $actual['importaciones'] = array_replace($actual['importaciones'], $importaciones);
+            $actual['importaciones']['tributo_recuperable'] = 'excluir';
+            $actual['importaciones']['tipo_cambio'] = 'snapshot_historico_en_fecha_de_reconocimiento';
         }
 
         if (isset($cambios['produccion'])) {
@@ -171,5 +211,27 @@ class PoliticaContableService
         }
 
         return $actual;
+    }
+
+    /**
+     * Combina mapas de configuración recursivamente y reemplaza las listas completas.
+     * Esto permite persistir listas vacías intencionales, como deshabilitar todos los
+     * conceptos directos, sin que los valores predeterminados reaparezcan al leer.
+     *
+     * @param  array<string, mixed>  $base
+     * @param  array<string, mixed>  $cambios
+     * @return array<string, mixed>
+     */
+    private function mezclarConfiguracion(array $base, array $cambios): array
+    {
+        foreach ($cambios as $clave => $valor) {
+            if (is_array($valor) && ! array_is_list($valor) && is_array($base[$clave] ?? null) && ! array_is_list($base[$clave])) {
+                $base[$clave] = $this->mezclarConfiguracion($base[$clave], $valor);
+            } else {
+                $base[$clave] = $valor;
+            }
+        }
+
+        return $base;
     }
 }

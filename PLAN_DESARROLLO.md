@@ -2671,3 +2671,10 @@ Continuar con brechas de programacion que no dependen de aprobacion contable o t
 ### Cierre de pruebas del escenario configurable
 
 La suite PHP completa paso 632/632 (7,983 aserciones). En Playwright, 197 pasaron en la corrida amplia y se corrigieron/revalidaron 3/3 casos de selector ambiguo. npm test 26/26, ESLint, Vite build, Pint y git diff --check pasaron. La siguiente brecha sigue siendo una fila programable pendiente de la matriz; no elevar el global a 100%.
+
+## Bloque cerrado: política preliminar de importación configurable — 2026-12-24
+
+- Versionar opciones empresariales para bases de distribución, conceptos permitidos, escenarios de tributos no recuperables, almacenamiento necesario y otros costos.
+- El preview refleja exactamente la política de esa versión. Tributos recuperables permanecen excluidos; tasas históricas se registran por operación. No publicar efectos financieros ni de existencias.
+- Evidencia de cierre: `PoliticaContableApiTest` + `PrevisualizacionCostosContablesTest` **14/14 (108 aserciones)**; Playwright dirigida **1/1**; PHP completo **634/634 (8,021 aserciones)**; frontend unitario **26/26**, ESLint, Vite build, Pint y diff-check aprobados.
+- Siguiente: tomar de `MATRIZ_COBERTURA_FUNCIONAL.md` una brecha operativa aún programable (no factura fiscal ni posting definitivo), completar el flujo en backend/API/UI y probarlo. Mantener aparte aprobaciones contables/tributarias, aceptación humana e infraestructura productiva.

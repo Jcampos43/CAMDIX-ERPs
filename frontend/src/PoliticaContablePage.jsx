@@ -46,6 +46,15 @@ const initialProductionPolicy = () => ({
   variaciones: 'revision_manual_sin_ajuste_automatico',
 });
 
+const initialImportPolicy = () => ({
+  base_distribucion_por_defecto: 'valor',
+  bases_distribucion_disponibles: ['valor', 'cantidad', 'peso', 'volumen'],
+  tributo_no_recuperable: 'incluir_si_directamente_atribuible',
+  costos_directamente_atribuibles: ['flete', 'seguro', 'derechos_arancelarios', 'manipulacion'],
+  almacenamiento_necesario_proceso: false,
+  otros_costos: 'requiere_evidencia_de_atribucion_directa',
+});
+
 function cambiarFila(filas, setFilas, indice, campo, valor) {
   setFilas((actuales) => actuales.map((fila, i) => (i === indice ? { ...fila, [campo]: valor } : fila)));
 }
@@ -61,8 +70,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [policyError, setPolicyError] = useState('');
-  const [baseDistribucion, setBaseDistribucion] = useState('valor');
-  const [almacenamientoNecesario, setAlmacenamientoNecesario] = useState(false);
+  const [importPolicy, setImportPolicy] = useState(initialImportPolicy);
   const [productionPolicy, setProductionPolicy] = useState(initialProductionPolicy);
   const [lineas, setLineas] = useState(initialLines);
   const [costos, setCostos] = useState(() => initialCosts(company.codigo_moneda));
@@ -107,8 +115,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
       .then((payload) => {
         const value = payload?.politica_contable ?? null;
         setPolitica(value);
-        setBaseDistribucion(value?.configuracion?.importaciones?.base_distribucion_por_defecto ?? 'valor');
-        setAlmacenamientoNecesario(value?.configuracion?.importaciones?.almacenamiento_necesario_proceso === true);
+        setImportPolicy({ ...initialImportPolicy(), ...value?.configuracion?.importaciones });
         setProductionPolicy({ ...initialProductionPolicy(), ...value?.configuracion?.produccion });
       })
       .catch((requestError) => {
@@ -137,8 +144,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
         method: 'PUT',
         body: { configuracion: {
           importaciones: {
-            base_distribucion_por_defecto: baseDistribucion,
-            almacenamiento_necesario_proceso: almacenamientoNecesario,
+            ...importPolicy,
           },
           produccion: productionPolicy,
         } },
@@ -245,9 +251,18 @@ export default function PoliticaContablePage({ token, company, permissions, read
       <section className="accounting-policy-card" aria-labelledby="accounting-policy-edit-title">
         <header><div><span className="eyebrow">CONFIGURACIÓN EMPRESARIAL</span><h2 id="accounting-policy-edit-title">Costos de importación y producción</h2></div></header>
         <form className="accounting-policy-form" onSubmit={guardarPolitica}>
-          <label><span>Base de distribución predeterminada</span><select value={baseDistribucion} onChange={(event) => setBaseDistribucion(event.target.value)} disabled={!canManage || saving}><option value="valor">Valor</option><option value="cantidad">Cantidad</option><option value="peso">Peso</option><option value="volumen">Volumen</option></select></label>
-          <label className="accounting-policy-checkbox"><input type="checkbox" checked={almacenamientoNecesario} onChange={(event) => setAlmacenamientoNecesario(event.target.checked)} disabled={!canManage || saving} /><span>Permitir incluir almacenamiento cuando sea necesario antes de una etapa productiva posterior y esté documentado</span></label>
-          <p>Tributos recuperables se excluyen siempre. Los otros costos deben estar directamente atribuibles. Cada cálculo conserva el tipo de cambio y la fecha ingresados.</p>
+          <fieldset className="accounting-repeatable-fieldset accounting-import-policy-grid"><legend>Escenario preliminar de costos de importación</legend>
+            <label><span>Base de distribución predeterminada</span><select value={importPolicy.base_distribucion_por_defecto} onChange={(event) => setImportPolicy((actual) => ({ ...actual, base_distribucion_por_defecto: event.target.value }))} disabled={!canManage || saving}>{BASES.filter(([key]) => importPolicy.bases_distribucion_disponibles.includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            <fieldset className="accounting-policy-choice-list"><legend>Bases habilitadas</legend>{BASES.map(([key, label]) => <label className="accounting-policy-checkbox" key={key}><input type="checkbox" checked={importPolicy.bases_distribucion_disponibles.includes(key)} disabled={!canManage || saving || (importPolicy.bases_distribucion_disponibles.length === 1 && importPolicy.bases_distribucion_disponibles.includes(key))} onChange={(event) => setImportPolicy((actual) => {
+              const bases = event.target.checked ? [...actual.bases_distribucion_disponibles, key] : actual.bases_distribucion_disponibles.filter((base) => base !== key);
+              return { ...actual, bases_distribucion_disponibles: bases, base_distribucion_por_defecto: bases.includes(actual.base_distribucion_por_defecto) ? actual.base_distribucion_por_defecto : bases[0] };
+            })} /><span>{label}</span></label>)}</fieldset>
+            <label><span>Tributo no recuperable (escenario)</span><select value={importPolicy.tributo_no_recuperable} onChange={(event) => setImportPolicy((actual) => ({ ...actual, tributo_no_recuperable: event.target.value }))} disabled={!canManage || saving}><option value="incluir_si_directamente_atribuible">Incluir si es directamente atribuible</option><option value="excluir_solo_analisis">Excluir, solo análisis</option></select></label>
+            <fieldset className="accounting-policy-choice-list"><legend>Conceptos directos permitidos</legend>{CONCEPTOS.filter(([key]) => ['flete', 'seguro', 'derechos_arancelarios', 'manipulacion'].includes(key)).map(([key, label]) => <label className="accounting-policy-checkbox" key={key}><input type="checkbox" checked={importPolicy.costos_directamente_atribuibles.includes(key)} disabled={!canManage || saving} onChange={(event) => setImportPolicy((actual) => ({ ...actual, costos_directamente_atribuibles: event.target.checked ? [...actual.costos_directamente_atribuibles, key] : actual.costos_directamente_atribuibles.filter((concepto) => concepto !== key) }))} /><span>{label}</span></label>)}</fieldset>
+            <label><span>Otros costos (escenario)</span><select value={importPolicy.otros_costos} onChange={(event) => setImportPolicy((actual) => ({ ...actual, otros_costos: event.target.value }))} disabled={!canManage || saving}><option value="requiere_evidencia_de_atribucion_directa">Exigir evidencia directa</option><option value="excluir_solo_analisis">Excluir, solo análisis</option></select></label>
+            <label className="accounting-policy-checkbox"><input type="checkbox" checked={importPolicy.almacenamiento_necesario_proceso} onChange={(event) => setImportPolicy((actual) => ({ ...actual, almacenamiento_necesario_proceso: event.target.checked }))} disabled={!canManage || saving} /><span>Permitir almacenamiento necesario para la siguiente etapa, con evidencia</span></label>
+          </fieldset>
+          <p>El tributo recuperable siempre se excluye. Se conserva el tipo de cambio histórico de cada operación. Las variantes de tributo no recuperable, costos directos y otros cargos son escenarios de análisis, no reglas contables adoptadas.</p>
           <fieldset className="accounting-repeatable-fieldset accounting-production-policy-grid"><legend>Escenario preliminar de producción</legend>
             <label><span>Método de escenario</span><select value={productionPolicy.metodo_costeo} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, metodo_costeo: event.target.value }))} disabled={!canManage || saving}><option value="absorcion">Absorción propuesta</option><option value="variable_solo_analisis">Variable, solo análisis</option></select></label>
             <label><span>Indirectos fijos</span><select value={productionPolicy.indirectos_fijos} onChange={(event) => setProductionPolicy((actual) => ({ ...actual, indirectos_fijos: event.target.value }))} disabled={!canManage || saving}><option value="capacidad_normal">Capacidad normal</option><option value="actividad_real_solo_analisis">Actividad real, solo análisis</option></select></label>
@@ -310,7 +325,7 @@ export default function PoliticaContablePage({ token, company, permissions, read
               <label><span>Moneda</span><input value={costo.moneda} onChange={(event) => cambiarFila(costos, setCostos, index, 'moneda', event.target.value.toUpperCase())} maxLength={3} required /></label>
               <label><span>Tipo de cambio histórico</span><input inputMode="decimal" value={costo.tipo_cambio} onChange={(event) => cambiarFila(costos, setCostos, index, 'tipo_cambio', event.target.value)} placeholder={company.codigo_moneda} /></label>
               <label><span>Fecha de reconocimiento</span><input type="date" value={costo.fecha_reconocimiento} onChange={(event) => cambiarFila(costos, setCostos, index, 'fecha_reconocimiento', event.target.value)} required /></label>
-              <label><span>Base</span><select value={costo.base_distribucion} onChange={(event) => cambiarFila(costos, setCostos, index, 'base_distribucion', event.target.value)} disabled={Boolean(selectedImportShipmentForCompany)}>{selectedImportShipmentForCompany ? <option value="cantidad">Cantidad · recepción verificada</option> : <><option value="">Predeterminada ({baseDistribucion})</option>{BASES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</>}</select></label>
+              <label><span>Base</span><select value={costo.base_distribucion} onChange={(event) => cambiarFila(costos, setCostos, index, 'base_distribucion', event.target.value)} disabled={Boolean(selectedImportShipmentForCompany)}>{selectedImportShipmentForCompany ? <option value="cantidad">Cantidad · recepción verificada</option> : <><option value="">Predeterminada ({importPolicy.base_distribucion_por_defecto})</option>{BASES.filter(([key]) => importPolicy.bases_distribucion_disponibles.includes(key)).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</>}</select></label>
               <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.directamente_atribuible} onChange={(event) => cambiarFila(costos, setCostos, index, 'directamente_atribuible', event.target.checked)} /><span>Directamente atribuible</span></label>
               {costo.tipo === 'almacenamiento' && <label className="accounting-policy-checkbox"><input type="checkbox" checked={costo.necesario_para_proceso_siguiente} onChange={(event) => cambiarFila(costos, setCostos, index, 'necesario_para_proceso_siguiente', event.target.checked)} /><span>Necesario antes de siguiente etapa</span></label>}
               {costos.length > 1 && <button className="secondary-button accounting-remove-button" type="button" onClick={() => setCostos((actuales) => actuales.filter((_, i) => i !== index))} aria-label={`Retirar costo ${index + 1}`}>Retirar</button>}

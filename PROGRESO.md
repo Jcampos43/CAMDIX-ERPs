@@ -3654,3 +3654,12 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - `auth-company-dashboard.spec.js`: 197 casos pasaron en la corrida amplia; tres fallaron por selector ambiguo agregado al menu de politicas. Se hizo exacto el selector y los tres casos se repitieron: **3/3 aprobados** (200 casos cubiertos en total; el archivo completo no se repitio despues del ajuste).
 - npm test 26/26, ESLint, Vite build, Pint y `git diff --check` pasaron.
 - Sin migracion ni posting; quedan pendientes aprobaciones contables profesionales, aceptacion manual y brechas restantes de la matriz.
+
+## Escenarios preliminares configurables de importación — 2026-12-24
+
+- La política empresarial versionada ahora permite definir bases de distribución habilitadas y predeterminadas, conceptos de costo directamente atribuibles, análisis de tributos no recuperables, almacenamiento necesario previo a una etapa posterior y tratamiento de otros costos.
+- El cálculo respeta la lista de bases de distribución permitidas y devuelve un snapshot exacto de configuración/version. Las listas reemplazan defaults completos, incluidos arrays vacíos deliberados.
+- Tributo recuperable queda siempre fuera del costo preliminar. El tipo de cambio mantiene la tasa histórica por concepto/fecha ingresados. Ninguna opción activa capitalización, crea CxP/asiento o modifica inventario.
+- Pruebas dirigidas: **14 pruebas / 108 aserciones**. Playwright dirigida: **1/1**. Suite completa: **634/634 pruebas / 8,021 aserciones**. Frontend: **26/26**; ESLint, Vite build, Pint y `git diff --check` pasaron.
+- No se añadieron migraciones. Continúan pendientes la decisión contable profesional sobre importaciones, la capitalización y su conexión definitiva con factura/CxP e inventario, además de las otras brechas de la matriz.
+- Próxima tarea: escoger una brecha programable restante de la matriz y completarla con API, permisos, frontend y pruebas, sin duplicar flujos existentes.

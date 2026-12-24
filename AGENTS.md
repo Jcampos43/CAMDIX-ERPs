@@ -1276,3 +1276,4 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 
 - Las opciones de politica de produccion se almacenan como versiones empresariales en borrador. Toda variante no aprobada es solo analitica; no habilita asientos, liquidaciones ni inventario valorizado.
 - Los servicios de previsualizacion deben incluir el snapshot de la version y mantener expresamente deshabilitados los efectos definitivos.
+- Las políticas de importación versionadas pueden cambiar escenarios de análisis para bases de distribución y costos directamente atribuibles. Mantener excluidos los tributos recuperables, fotografiar el tipo de cambio histórico y devolver la configuración exacta usada; no convertir un escenario editable en regla profesional aprobada. La simulación nunca crea CxP, asientos ni cambia inventario.

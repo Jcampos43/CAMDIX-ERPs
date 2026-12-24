@@ -103,7 +103,10 @@ class PoliticaContableApiTest extends TestCase
 
         $this->solicitudConToken($tokenA)->putJson('/api/configuracion/politica-contable', [
             'configuracion' => [
-                'importaciones' => ['base_distribucion_por_defecto' => 'cantidad'],
+                'importaciones' => [
+                    'base_distribucion_por_defecto' => 'cantidad',
+                    'tributo_no_recuperable' => 'excluir_solo_analisis',
+                ],
                 'produccion' => ['metodo_costeo' => 'variable_solo_analisis'],
             ],
         ])->assertCreated();
@@ -112,9 +115,54 @@ class PoliticaContableApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('politica_contable.version', null)
             ->assertJsonPath('politica_contable.configuracion.importaciones.base_distribucion_por_defecto', 'valor')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.tributo_no_recuperable', 'incluir_si_directamente_atribuible')
             ->assertJsonPath('politica_contable.configuracion.produccion.metodo_costeo', 'absorcion');
 
         $this->assertDatabaseMissing('politicas_contables', ['empresa_id' => $empresaB->id]);
+    }
+
+    public function test_guarda_opciones_preliminares_de_importacion_y_rechaza_reglas_protegidas(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador('20990000109');
+
+        $this->solicitudConToken($token)->putJson('/api/configuracion/politica-contable', [
+            'configuracion' => ['importaciones' => [
+                'base_distribucion_por_defecto' => 'peso',
+                'bases_distribucion_disponibles' => ['peso', 'cantidad'],
+                'tributo_no_recuperable' => 'excluir_solo_analisis',
+                'costos_directamente_atribuibles' => ['seguro'],
+                'otros_costos' => 'excluir_solo_analisis',
+                'almacenamiento_necesario_proceso' => true,
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('politica_contable.version', 1)
+            ->assertJsonPath('politica_contable.configuracion.importaciones.bases_distribucion_disponibles.0', 'peso')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.tributo_no_recuperable', 'excluir_solo_analisis')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.costos_directamente_atribuibles.0', 'seguro')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.otros_costos', 'excluir_solo_analisis')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.tributo_recuperable', 'excluir')
+            ->assertJsonPath('politica_contable.configuracion.importaciones.tipo_cambio', 'snapshot_historico_en_fecha_de_reconocimiento')
+            ->assertJsonPath('politica_contable.contabilizacion_definitiva_habilitada', false);
+
+        $this->solicitudConToken($token)->putJson('/api/configuracion/politica-contable', [
+            'configuracion' => ['importaciones' => [
+                'base_distribucion_por_defecto' => 'valor',
+                'bases_distribucion_disponibles' => ['peso'],
+            ]],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['configuracion.importaciones.base_distribucion_por_defecto']);
+
+        $this->solicitudConToken($token)->putJson('/api/configuracion/politica-contable', [
+            'configuracion' => ['importaciones' => ['tributo_recuperable' => 'incluir']],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['configuracion.importaciones']);
+
+        $this->assertDatabaseCount('politicas_contables', 1);
+        $this->assertDatabaseHas('politicas_contables', [
+            'empresa_id' => $empresa->id,
+            'version' => 1,
+            'contabilizacion_definitiva_habilitada' => false,
+        ]);
     }
 
     public function test_guarda_politica_versionada_de_produccion_solo_para_escenarios_preliminares(): void

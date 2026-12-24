@@ -206,6 +206,8 @@ class PrevisualizacionCostosContablesService
     {
         $politica = $this->politicas->vigente($empresa);
         $configuracion = $politica['configuracion']['importaciones'];
+        $configuracion['tributo_recuperable'] = 'excluir';
+        $configuracion['tipo_cambio'] = 'snapshot_historico_en_fecha_de_reconocimiento';
         $lineas = [];
         foreach ($datos['lineas_destino'] as $linea) {
             $lineas[] = [
@@ -286,7 +288,11 @@ class PrevisualizacionCostosContablesService
 
         return [
             'moneda_base' => $empresa->codigo_moneda,
-            'politica' => ['version' => $politica['version'], 'estado' => $politica['estado']],
+            'politica' => [
+                'version' => $politica['version'],
+                'estado' => $politica['estado'],
+                'configuracion_importaciones_snapshot' => $configuracion,
+            ],
             'lineas_destino' => array_map(fn (array $linea): array => [
                 'referencia' => $linea['referencia'],
                 'importe_costos_asignado_preliminar' => $this->formatearImporte($linea['costos_asignados']),
@@ -302,7 +308,8 @@ class PrevisualizacionCostosContablesService
             'contabilizacion_definitiva_habilitada' => false,
             'factura_cxp_creada' => false,
             'inventario_actualizado' => false,
-            'advertencia' => 'La vista previa no se vincula a una recepcion real ni capitaliza costos. Verifica reconocimiento, recuperabilidad tributaria, tipo de cambio y atribucion con el responsable contable.',
+            'asiento_generado' => false,
+            'advertencia' => 'La vista previa no capitaliza costos ni crea CxP, inventario o asientos. Las opciones de costos no recuperables/otros solo definen un escenario preliminar; valida atribucion, recuperabilidad y tipo de cambio historico con el responsable contable.',
         ];
     }
 
@@ -405,18 +412,52 @@ class PrevisualizacionCostosContablesService
 
     private function razonExclusion(array $costo, array $configuracion): ?string
     {
-        return match ($costo['tipo']) {
-            'tributo_recuperable' => 'tributo_recuperable_no_incluido_en_costo',
-            'almacenamiento' => (($costo['necesario_para_proceso_siguiente'] ?? false) === true && $configuracion['almacenamiento_necesario_proceso'] === true)
+        $tipo = $costo['tipo'];
+        $directamenteAtribuible = ($costo['directamente_atribuible'] ?? false) === true;
+
+        if ($tipo === 'tributo_recuperable') {
+            return 'tributo_recuperable_siempre_excluido';
+        }
+
+        if ($tipo === 'tributo_no_recuperable') {
+            if ($configuracion['tributo_no_recuperable'] === 'excluir_solo_analisis') {
+                return 'tributo_no_recuperable_excluido_por_escenario';
+            }
+
+            return $directamenteAtribuible ? null : 'tributo_no_recuperable_sin_atribucion_directa';
+        }
+
+        if ($tipo === 'almacenamiento') {
+            return (($costo['necesario_para_proceso_siguiente'] ?? false) === true
+                && $directamenteAtribuible
+                && $configuracion['almacenamiento_necesario_proceso'] === true)
                 ? null
-                : 'almacenamiento_no_justificado_como_necesario_para_proceso',
-            'administrativo' => 'costo_administrativo_excluido_por_defecto',
-            'financiero' => 'costo_financiero_no_capitalizado_por_esta_politica_preliminar',
+                : 'almacenamiento_no_justificado_como_necesario_y_atribuible';
+        }
+
+        if ($tipo === 'otro') {
+            if ($configuracion['otros_costos'] === 'excluir_solo_analisis') {
+                return 'otro_costo_excluido_por_escenario';
+            }
+
+            return $directamenteAtribuible ? null : 'otro_costo_sin_evidencia_de_atribucion_directa';
+        }
+
+        $siempreExcluidos = [
+            'administrativo' => 'costo_administrativo_excluido',
+            'financiero' => 'costo_financiero_no_incluido_en_escenario',
             'venta' => 'costo_de_venta_excluido',
-            'diferencia_cambio' => 'diferencia_cambiaria_no_incluida_en_costo_de_importacion',
-            'otro' => (($costo['directamente_atribuible'] ?? false) === true) ? null : 'no_se_acredito_atribucion_directa',
-            default => (($costo['directamente_atribuible'] ?? false) === true) ? null : 'no_se_acredito_atribucion_directa',
-        };
+            'diferencia_cambio' => 'diferencia_cambiaria_operativa_no_asignada_al_costo',
+        ];
+        if (isset($siempreExcluidos[$tipo])) {
+            return $siempreExcluidos[$tipo];
+        }
+
+        if (! in_array($tipo, $configuracion['costos_directamente_atribuibles'], true)) {
+            return 'concepto_no_habilitado_como_directamente_atribuible';
+        }
+
+        return $directamenteAtribuible ? null : 'costo_sin_evidencia_de_atribucion_directa';
     }
 
     private function tipoCambio(string $moneda, string $monedaBase, ?string $tipoCambio, int $indice): BigDecimal
