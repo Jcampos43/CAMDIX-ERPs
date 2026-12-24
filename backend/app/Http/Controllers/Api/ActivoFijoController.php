@@ -39,8 +39,9 @@ class ActivoFijoController extends Controller
             'valor_adquisicion' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
             'sucursal_id' => ['sometimes', 'nullable', 'integer', 'min:1', Rule::exists('sucursales', 'id')->where(fn ($query) => $query->where('empresa_id', $this->empresaActual($request)->getKey())->where('activo', true))],
             'almacen_id' => ['sometimes', 'nullable', 'integer', 'min:1', Rule::exists('almacenes', 'id')->where(fn ($query) => $query->where('empresa_id', $this->empresaActual($request)->getKey())->where('activo', true))],
-            'metodo_depreciacion' => ['required', 'string', Rule::in(['lineal', 'sin_depreciacion'])],
+            'metodo_depreciacion' => ['required', 'string', Rule::in(['lineal', 'saldo_decreciente', 'sin_depreciacion'])],
             'vida_util_meses' => ['required', 'integer', 'between:0,600'],
+            'tasa_periodica_porcentaje' => ['exclude_unless:metodo_depreciacion,saldo_decreciente', 'required', 'numeric', 'gt:0', 'lte:100', 'decimal:0,2'],
             'valor_residual' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'inicio_periodo' => ['required', 'string', Rule::in(['mes_adquisicion', 'mes_siguiente'])],
         ]);
@@ -136,8 +137,9 @@ class ActivoFijoController extends Controller
         $this->authorize('activos_fijos.gestionar_depreciacion');
         $datos = $request->validate([
             'empresa_id' => ['prohibited'],
-            'metodo_depreciacion' => ['required', 'string', Rule::in(['lineal', 'sin_depreciacion'])],
+            'metodo_depreciacion' => ['required', 'string', Rule::in(['lineal', 'saldo_decreciente', 'sin_depreciacion'])],
             'vida_util_meses' => ['required', 'integer', 'between:0,600'],
+            'tasa_periodica_porcentaje' => ['exclude_unless:metodo_depreciacion,saldo_decreciente', 'required', 'numeric', 'gt:0', 'lte:100', 'decimal:0,2'],
             'valor_residual' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
             'inicio_periodo' => ['required', 'string', Rule::in(['mes_adquisicion', 'mes_siguiente'])],
             'vigente_desde' => ['required', 'date_format:Y-m-d'],

@@ -8,13 +8,14 @@ use App\Models\Empresa;
 use App\Models\Producto;
 use App\Models\Tercero;
 use App\Models\UnidadMedida;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
 class CatalogoDemostrativoService
 {
-    private const CODIGOS_PRODUCTO = ['DEMO-PROD-001', 'DEMO-SERV-001'];
+    private const CODIGOS_PRODUCTO = ['DEMO-PROD-001', 'DEMO-SERV-001', 'DEMO-PROD-FISICO-001'];
 
     public function validarEntornoAislado(): void
     {
@@ -110,6 +111,33 @@ class CatalogoDemostrativoService
                     'activo' => true,
                 ],
             ), $creados, $existentes);
+            $productoFisico = $this->registrar('producto con mediciones físicas demostrativas', fn (): Producto => $empresaBloqueada->productos()->firstOrCreate(
+                ['codigo' => self::CODIGOS_PRODUCTO[2]],
+                [
+                    'categoria_id' => $categoriaProductos->getKey(),
+                    'unidad_medida_id' => $unidad->getKey(),
+                    'nombre' => 'Repuesto demostrativo con dimensiones',
+                    'descripcion' => 'Producto ficticio para ensayar distribuciones preliminares por peso y volumen.',
+                    'tipo' => 'producto',
+                    'precio_venta' => '40.00',
+                    'precio_compra_referencial' => '24.00',
+                    'peso_unitario_kg' => '2.500000',
+                    'volumen_unitario_m3' => '0.012000',
+                    'controla_existencias' => true,
+                    'activo' => true,
+                ],
+            ), $creados, $existentes);
+            if ($productoFisico->tipo !== 'producto'
+                || ! $productoFisico->activo
+                || ! $productoFisico->controla_existencias
+                || (int) $productoFisico->categoria_id !== (int) $categoriaProductos->getKey()
+                || (int) $productoFisico->unidad_medida_id !== (int) $unidad->getKey()
+                || $productoFisico->peso_unitario_kg === null
+                || ! BigDecimal::of((string) $productoFisico->peso_unitario_kg)->isEqualTo('2.500000')
+                || $productoFisico->volumen_unitario_m3 === null
+                || ! BigDecimal::of((string) $productoFisico->volumen_unitario_m3)->isEqualTo('0.012000')) {
+                throw new LogicException('El producto físico demostrativo reservado no coincide con sus medidas; no se modificó automáticamente.');
+            }
             $this->registrar('almacén demostrativo', fn (): Almacen => $empresaBloqueada->almacenes()->firstOrCreate(
                 ['codigo' => 'DEMO-ALM-001'],
                 ['nombre' => 'Almacén demostrativo', 'direccion' => null, 'activo' => true],

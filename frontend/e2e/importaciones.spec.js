@@ -83,7 +83,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'GET') return respond(route, 200, { gastos_importacion_preliminares: { data: state.expenses, current_page: 1, last_page: 1, total: state.expenses.length } });
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares' && method === 'POST') {
       state.expensePayload = request.postDataJSON();
-      state.expenses = [{ id: 901, ...state.expensePayload, advertencia: 'Distribución preliminar por cantidad; no capitalizable.', distribuciones: [] }];
+      state.expenses = [{ id: 901, ...state.expensePayload, unidad_base_distribucion: 'kg', advertencia: 'Distribución preliminar por medición física; no capitalizable.', distribuciones: [{ id: 903, recepcion_compra_id: 711, compra_detalle_id: 1, codigo_producto: 'PR-01', producto: 'Producto demo', base_cantidad: '1.0000', base_peso_kg: '2.500000000000', base_volumen_m3: null, unidad_base_distribucion: 'kg', importe_referencial_distribuido: '125.50' }] }];
       return respond(route, 201, { message: 'Gasto de referencia registrado.', gasto_importacion_preliminar: state.expenses[0] });
     }
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/901/documentos' && method === 'GET') {
@@ -152,11 +152,12 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   await detailDialog.getByLabel('Referencia de soporte').fill('COT-FLETE-01');
   await detailDialog.getByLabel('Fecha de referencia').fill('2026-12-21');
   await detailDialog.locator('.importacion-preliminar-form select').first().selectOption('USD');
-  await detailDialog.getByLabel('Distribuir el importe por').selectOption('valor');
+  await detailDialog.getByLabel('Distribuir el importe por').selectOption('peso');
   await detailDialog.getByLabel('Importe referencial').fill('125.50');
   await detailDialog.getByRole('button', { name: 'Registrar referencia' }).click();
   await expect(detailDialog.getByText('Flete internacional de referencia')).toBeVisible();
-  expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50', base_distribucion: 'valor' });
+  expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50', base_distribucion: 'peso' });
+  await expect(detailDialog.getByText(/2\.500000000000 kg/)).toBeVisible();
   expect(state.expensePayload).not.toHaveProperty('empresa_id');
   expect(state.expensePayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   await detailDialog.getByRole('button', { name: 'Guardar nueva simulación' }).click();

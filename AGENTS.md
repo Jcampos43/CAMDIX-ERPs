@@ -1258,6 +1258,13 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Migraciones de este bloque pendientes en MariaDB: centros de costo y permisos, simulaciones preliminares de costo/WIP. Revisar `migrate:status` por esquema; `migrate --pretend` no aplica cambios. No afirmar validación InnoDB ni E2E real de estas tablas hasta ejecutar ambas con un esquema aislado, preflight de datos y respaldo restaurable de acuerdo con las reglas de seguridad de esta guía.
 - Cierre automatizado del 2026-12-24: PHP 8.3.37 **605/605**, 7,612 aserciones; frontend **26/26**; Playwright **234/252**, con 18 integraciones opt-in omitidas; ESLint, build, Pint y `git diff --check` aprobados.
 
+## Simulaciones preliminares y métricas físicas — 2026-12-24
+
+- El catálogo admite `peso_unitario_kg` y `volumen_unitario_m3` explícitos para productos, no servicios. Las distribuciones de importación guardan base física por línea en kg/m³ y no infieren valores ni convierten unidades. La distribución sigue siendo referencial y no capitaliza inventario, CxP o asientos.
+- La política de activos puede guardar `tasa_periodica_porcentaje` para escenarios de saldo decreciente. La simulación conserva valor residual y horizonte configurado; no contabiliza depreciación ni se presenta como criterio tributario aprobado.
+- Una simulación de regla de integración contable es hipotética, inmutable, versionada e idempotente. Usa la empresa validada y cuentas activas de esa empresa. Nunca activa la regla ni crea vouchers, postings o cambios de saldos.
+- Nuevas migraciones de este bloque son aditivas y están pendientes de aplicación MariaDB hasta confirmar esquema, sensibilidad, respaldo restaurable y destino aislado cuando corresponda.
+
 ## Bonificaciones comerciales y reporte cambiario operativo — 2026-12-24
 
 - Una línea de venta puede separar cantidad física, cobrable y bonificada. El inventario y el despacho consideran todo lo físico; los documentos comerciales, impuestos internos y CxC consideran únicamente la parte cobrable entregada. La bonificación requiere `ventas.descuentos.aplicar`; la API no acepta `empresa_id` como ámbito.

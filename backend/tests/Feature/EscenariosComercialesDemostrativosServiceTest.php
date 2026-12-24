@@ -41,7 +41,7 @@ class EscenariosComercialesDemostrativosServiceTest extends TestCase
         $this->assertSame($primera['cobro_id'], $segunda['cobro_id']);
         $this->assertSame($primera['pago_id'], $segunda['pago_id']);
         $this->assertSame(0, count($segunda['catalogo']['creados']));
-        $this->assertSame(8, count($segunda['catalogo']['existentes']));
+        $this->assertSame(9, count($segunda['catalogo']['existentes']));
         $this->assertDatabaseCount('ordenes_compra', 1);
         $this->assertDatabaseCount('recepciones_compra', 1);
         $this->assertDatabaseCount('facturas_proveedor', 1);

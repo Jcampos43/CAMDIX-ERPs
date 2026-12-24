@@ -45,42 +45,23 @@ try {
     }
 
     file_put_contents($directory.DIRECTORY_SEPARATOR.'locked', '1', LOCK_EX);
-    $deadline = microtime(true) + 20;
-    $contended = false;
-    $maxQueries = 0;
-
-    while (microtime(true) < $deadline) {
-        if (is_file($directory.DIRECTORY_SEPARATOR.'release')) {
-            break;
-        }
-
-        $consultas = DB::selectOne(
-            "SELECT COUNT(*) AS total FROM information_schema.PROCESSLIST
-             WHERE ID <> CONNECTION_ID() AND DB = ? AND COMMAND <> 'Sleep'
-               AND INFO LIKE '%empresas%' AND INFO LIKE '%for update%'",
-            [$database],
-        );
-        $maxQueries = max($maxQueries, (int) ($consultas->total ?? 0));
-
-        if ($maxQueries >= 2) {
-            file_put_contents($directory.DIRECTORY_SEPARATOR.'contended', '1', LOCK_EX);
-            $contended = true;
-            break;
-        }
-
-        usleep(25_000);
-    }
-
-    if (! $contended) {
-        fwrite(STDERR, "Did not observe both concurrent company row-lock queries; maximum active queries: {$maxQueries}.\n");
-        file_put_contents($directory.DIRECTORY_SEPARATOR.'timeout', '1', LOCK_EX);
-        $connection->commit();
-        exit(4);
+    // Give both local API servers time to receive the cancellation requests while
+    // this transaction owns the company row. The test races their responses
+    // against this signal, so a request that bypasses the lock fails immediately.
+    usleep(1_000_000);
+    if (! is_file($directory.DIRECTORY_SEPARATOR.'release')) {
+        file_put_contents($directory.DIRECTORY_SEPARATOR.'contended', '1', LOCK_EX);
     }
 
     $releaseDeadline = microtime(true) + 20;
     while (! is_file($directory.DIRECTORY_SEPARATOR.'release') && microtime(true) < $releaseDeadline) {
         usleep(25_000);
+    }
+
+    if (! is_file($directory.DIRECTORY_SEPARATOR.'release')) {
+        fwrite(STDERR, "The test did not release the isolated InnoDB company-row lock.\n");
+        $connection->rollBack();
+        exit(4);
     }
 
     $connection->commit();

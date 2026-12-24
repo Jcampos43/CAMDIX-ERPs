@@ -3600,3 +3600,42 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - La primera corrida Playwright encontró ambigüedad de campos de fecha y contraste del estado de carga; ambos se corrigieron, se agregaron pruebas del límite de 366 días y la corrida completa posterior pasó.
 - Cobertura estimada actualizada en la matriz: Comercial 84%, Tesorería/CxC/CxP 88%, Reportes 74%. Aprobación contable/tributaria, aceptación manual y preparación de producción siguen separados.
 - **Siguiente tarea concreta:** ampliar la distribución preliminar de costos de importación por peso y volumen usando datos de producto explícitos, con snapshots por línea; rechazar la simulación cuando falte una base fiable. No capitalizar inventario, crear deuda ni contabilizar.
+
+## Bloque de simulación contable, activos e importaciones — 2026-12-24
+
+### Implementado
+
+- Activos fijos: política versionada con porcentaje por período para escenario de saldo decreciente; conserva residual y horizonte, y sigue siendo simulación.
+- Importaciones: peso unitario (kg) y volumen unitario (m³) explícitos en productos; reparto preliminar guarda snapshots por recepción/línea y rechaza datos faltantes, referencias de otra empresa o base total cero.
+- Contabilidad: simulaciones hipotéticas de reglas pendientes de aprobación con cuentas activas del mismo tenant, bloqueo por empresa, versión/hash/idempotencia y líneas balanceadas guardadas como snapshot. No activa regla, crea voucher ni publica asientos.
+- Prueba concurrente de cancelación de fabricación: el coordinador ahora inspecciona `INNODB_LOCK_WAITS` en vez de requerir dos sentencias `FOR UPDATE` visibles simultáneamente en `PROCESSLIST`.
+
+### Archivos y migraciones
+
+- API/controladores, servicios, modelos, rutas, formularios React y pruebas Feature/E2E para los tres bloques. La prueba de soporte de concurrencia fue ajustada.
+- Migraciones nuevas: `2026_12_24_231500_add_tasa_periodica_porcentaje_to_politicas_depreciacion_activos.php`, `2026_12_24_232000_add_bases_fisicas_a_productos_y_distribuciones_importacion.php`, `2026_12_24_232000_create_simulaciones_integracion_contable_preliminares_table.php`.
+- Ninguna migración de esta etapa se ejecutó en MariaDB.
+
+### Verificación
+
+- Pruebas dirigidas consolidadas de backend: **67 pruebas / 879 aserciones**; frontend unitario **26/26**; Pint y ESLint pasaron; build Vite pasó.
+- Playwright dirigido de activos/importaciones/contabilidad: los agentes reportaron las pruebas mock aprobadas. Corrida Playwright integral actual todavía pendiente de cierre.
+- La suite PHP 8.3 completa y los checks finales están ejecutándose; anotar su salida exacta al terminar. La carrera InnoDB sigue pendiente hasta usar el esquema aislado existente y verificar su identidad.
+
+### Estado del proyecto
+
+- Programación del ERP continúa por debajo de 100%; matriz por módulo actualizada en `MATRIZ_COBERTURA_FUNCIONAL.md`.
+- Bloqueados por aprobación profesional: posting contable, WIP/recepción valorizada y liquidación definitiva. Emisión fiscal permanece deshabilitada por validación oficial pendiente.
+- Aceptación manual, correo de prueba integrado y preparación productiva siguen separados de programación.
+- Próxima acción: cerrar la corrida actual sin tocar MariaDB y completar el fixture de demo si el seeder existente admite estos datos; luego continuar con la brecha programable más alta pendiente en la matriz.
+
+## Cierre de simulaciones de importacion, activos y contabilidad - 2026-12-24
+
+- Suite backend con PHP 8.3.37: **628 pruebas aprobadas, 7,958 aserciones**. La corrida inicial detecto expectativas del seeder demo desactualizadas por el nuevo producto de peso/volumen; se actualizaron las pruebas y la suite completa paso.
+- Suite frontend Playwright: **238 aprobadas, 18 omitidas** (E2E opt-in con dependencias MariaDB/servicios). Las pruebas unitarias frontend pasaron **26/26**; ESLint, build Vite y Pint pasaron.
+- La E2E de concurrencia de cancelacion de fabricacion paso **1/1** en MariaDB 10.4.32 aislada, con InnoDB y dos solicitudes/procesos que contienden por el bloqueo de la empresa. Esto no convierte SQLite en una prueba de concurrencia.
+- La conexion MariaDB aislada de integracion tiene **97 Ran / 14 Pending**. Las tres migraciones nuevas de depreciacion, medidas fisicas y simulaciones contables permanecen pendientes y no fueron aplicadas.
+- Un escaneo de patrones de secretos sobre archivos cambiados, excluyendo `.env`, no encontro claves privadas ni patrones conocidos de tokens. `gitleaks` no esta instalado; el escaneo alternativo no imprime valores.
+- El seeder de demo ahora verifica la configuracion reservada de producto fisico y escenarios preliminares; no crea usuarios ni movimientos financieros para estos casos.
+- Programacion funcional sigue **por debajo del 100%**. Continuan pendientes: otras capacidades de los modulos parciales en la matriz, aprobacion profesional contable/tributaria, aceptacion manual y preparacion productiva. La etiqueta historica `v0.1.0-rc.1` permanece intacta.
+- Proxima tarea: tomar la siguiente brecha programable de `MATRIZ_COBERTURA_FUNCIONAL.md`; no aplicar DDL a `camdix_erp` ni a otros esquemas sin el preflight, clasificacion de datos y respaldo restaurable exigidos.

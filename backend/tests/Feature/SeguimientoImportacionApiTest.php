@@ -617,6 +617,171 @@ class SeguimientoImportacionApiTest extends TestCase
         $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 2);
     }
 
+    public function test_gasto_preliminar_distribuye_por_peso_con_snapshot_y_idempotencia(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('gasto-peso');
+        [$ordenA, $proveedor, $productoA, $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'GASTO-PESO-A');
+        $productoA->forceFill(['peso_unitario_kg' => '2.500000'])->save();
+        $recepcionA = $this->registrarRecepcionParcial($empresa, $usuario, $ordenA, $almacen);
+
+        $productoB = $this->crearProductoConUnidad($empresa, 'und', 'GASTO-PESO-B');
+        $productoB->forceFill(['peso_unitario_kg' => '1.000000'])->save();
+        $ordenB = app(CompraService::class)->crear($empresa, $usuario, [
+            'tercero_id' => $proveedor->getKey(),
+            'numero' => 'OC-GASTO-PESO-B',
+            'fecha' => '2026-12-21',
+            'detalles' => [[
+                'producto_id' => $productoB->getKey(),
+                'cantidad' => '3',
+                'precio_unitario' => '3.50',
+            ]],
+        ]);
+        $ordenB = app(CompraService::class)->aprobar($empresa, $usuario, (int) $ordenB->getKey());
+        $recepcionB = app(CompraService::class)->registrarRecepcion($empresa, $usuario, (int) $ordenB->getKey(), [
+            'almacen_id' => $almacen->getKey(),
+            'numero' => 'REC-GASTO-PESO-B',
+            'fecha' => '2026-12-21',
+            'detalles' => [[
+                'detalle_id' => $ordenB->detalles()->firstOrFail()->getKey(),
+                'cantidad' => '3',
+                'costo_unitario' => '3.50',
+            ]],
+        ]);
+        $embarque = $this->crearSeguimiento($token, [$ordenA->getKey(), $ordenB->getKey()], 'BL-GASTO-PESO');
+        $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcionA->getKey(), $recepcionB->getKey()],
+        ])->assertCreated();
+
+        $ruta = "/api/compras/embarques/{$embarque}/gastos-preliminares";
+        $datos = [
+            'clave_idempotencia' => 'e2a4ff31-6a9e-41c1-9329-a3a1183d2a20',
+            'concepto' => 'Flete distribuido por peso',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'USD',
+            'importe_referencial' => '10.01',
+            'base_distribucion' => 'peso',
+        ];
+
+        $gasto = $this->solicitudConToken($token)->postJson($ruta, $datos)
+            ->assertCreated()
+            ->assertJsonPath('gasto_importacion_preliminar.unidad_base_distribucion', 'kg')
+            ->assertJsonPath('gasto_importacion_preliminar.costo_capitalizado', false)
+            ->assertJsonPath('gasto_importacion_preliminar.cuenta_por_pagar_creada', false)
+            ->assertJsonPath('gasto_importacion_preliminar.inventario_actualizado', false)
+            ->assertJsonPath('gasto_importacion_preliminar.asiento_generado', false)
+            ->json('gasto_importacion_preliminar');
+
+        $this->assertCount(2, $gasto['distribuciones']);
+        $this->assertSame('5.000000000000', $gasto['distribuciones'][0]['base_peso_kg']);
+        $this->assertSame('3.000000000000', $gasto['distribuciones'][1]['base_peso_kg']);
+        $this->assertSame('kg', $gasto['distribuciones'][0]['unidad_base_distribucion']);
+        $this->assertSame('6.25', $gasto['distribuciones'][0]['importe_referencial_distribuido']);
+        $this->assertSame('3.76', $gasto['distribuciones'][1]['importe_referencial_distribuido']);
+        $this->solicitudConToken($token)->postJson($ruta, $datos)
+            ->assertOk()
+            ->assertJsonPath('gasto_importacion_preliminar.id', $gasto['id']);
+        $this->solicitudConToken($token)->postJson($ruta, [...$datos, 'base_distribucion' => 'volumen'])
+            ->assertStatus(409);
+        $this->assertDatabaseCount('gastos_importacion_preliminares', 1);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 2);
+    }
+
+    public function test_gasto_preliminar_distribuye_por_volumen_con_unidad_canonica(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('gasto-volumen');
+        [$orden, , $producto, $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'GASTO-VOLUMEN');
+        $producto->forceFill(['volumen_unitario_m3' => '0.125000'])->save();
+        $recepcion = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-GASTO-VOLUMEN');
+        $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcion->getKey()],
+        ])->assertCreated();
+
+        $gasto = $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'concepto' => 'Seguro distribuido por volumen',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'USD',
+            'importe_referencial' => '5.00',
+            'base_distribucion' => 'volumen',
+        ])->assertCreated()
+            ->assertJsonPath('gasto_importacion_preliminar.unidad_base_distribucion', 'm³')
+            ->json('gasto_importacion_preliminar');
+
+        $this->assertSame('0.250000000000', $gasto['distribuciones'][0]['base_volumen_m3']);
+        $this->assertSame('m³', $gasto['distribuciones'][0]['unidad_base_distribucion']);
+        $this->assertSame('5.00', $gasto['distribuciones'][0]['importe_referencial_distribuido']);
+        $this->assertNull($gasto['distribuciones'][0]['base_peso_kg']);
+    }
+
+    public function test_gasto_preliminar_identifica_mediciones_fisicas_ausentes_y_no_persiste(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('gasto-medicion-ausente');
+        [$orden, , $producto, $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'GASTO-SIN-MEDIDA');
+        $recepcion = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-GASTO-SIN-MEDIDA');
+        $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcion->getKey()],
+        ])->assertCreated();
+
+        foreach ([['peso', 'peso_unitario_kg'], ['volumen', 'volumen_unitario_m3']] as [$base, $atributo]) {
+            $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/gastos-preliminares", [
+                'clave_idempotencia' => (string) Str::uuid(),
+                'concepto' => 'Distribución física sin dato',
+                'fecha_referencia' => '2026-12-22',
+                'moneda' => 'USD',
+                'importe_referencial' => '5.00',
+                'base_distribucion' => $base,
+            ])->assertUnprocessable()
+                ->assertJsonValidationErrors(['base_distribucion'])
+                ->assertJsonPath('errors.base_distribucion.0', "El producto {$producto->codigo} · {$producto->nombre} no tiene {$atributo} configurado; registra el valor explícito en el catálogo antes de distribuir.");
+        }
+
+        $producto->forceFill(['peso_unitario_kg' => '0.000000'])->save();
+        $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'concepto' => 'Distribución con base nula',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'USD',
+            'importe_referencial' => '5.00',
+            'base_distribucion' => 'peso',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['base_distribucion'])
+            ->assertJsonPath('errors.base_distribucion.0', 'La suma de la base de peso (kg) recibida debe ser mayor que cero.');
+
+        $this->assertDatabaseCount('gastos_importacion_preliminares', 0);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 0);
+    }
+
+    public function test_gasto_preliminar_no_permite_acceso_cruzado_entre_empresas(): void
+    {
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('gasto-tenant-a');
+        [$ordenA, , , $almacenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'GASTO-TENANT-A');
+        $recepcionA = $this->registrarRecepcionParcial($empresaA, $usuarioA, $ordenA, $almacenA);
+        $embarqueA = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-GASTO-TENANT-A');
+        $this->solicitudConToken($tokenA)->postJson("/api/compras/embarques/{$embarqueA}/recepciones", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcionA->getKey()],
+        ])->assertCreated();
+
+        [$empresaB, , $tokenB] = $this->prepararAdministrador('gasto-tenant-b');
+        $this->solicitudConToken($tokenB)->postJson("/api/compras/embarques/{$embarqueA}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'concepto' => 'No debe cruzar empresa',
+            'fecha_referencia' => '2026-12-22',
+            'moneda' => 'USD',
+            'importe_referencial' => '5.00',
+            'base_distribucion' => 'peso',
+        ])->assertNotFound();
+
+        $this->assertNotSame($empresaA->getKey(), $empresaB->getKey());
+        $this->assertDatabaseCount('gastos_importacion_preliminares', 0);
+        $this->assertDatabaseCount('gasto_importacion_distribuciones_preliminares', 0);
+    }
+
     public function test_liquidacion_importacion_versiona_snapshot_y_explica_costos_no_distribuidos(): void
     {
         [$empresa, $usuario, $token] = $this->prepararAdministrador('liquidacion-preliminar');

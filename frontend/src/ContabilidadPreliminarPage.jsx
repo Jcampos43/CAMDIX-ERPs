@@ -4,7 +4,7 @@ import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 const LINEA_VACIA = { cuenta_contable_id: '', centro_costo_id: '', glosa: '', lado: 'debe', importe: '' };
 
 function idempotencyKey() {
-  if (!globalThis.crypto?.randomUUID) throw new Error('No se pudo generar una clave segura para guardar el borrador.');
+  if (!globalThis.crypto?.randomUUID) throw new Error('No se pudo generar una clave segura para la operación.');
   return globalThis.crypto.randomUUID();
 }
 
@@ -36,6 +36,13 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [balanzaError, setBalanzaError] = useState('');
   const [reglaForm, setReglaForm] = useState({ codigo: '', nombre: '', descripcion: '', modulo_origen: 'ventas', evento_origen: '', cuenta_debe_id: '', cuenta_haber_id: '' });
   const [reglaEditandoId, setReglaEditandoId] = useState(null);
+  const [simulacionRegla, setSimulacionRegla] = useState(null);
+  const [simulacionForm, setSimulacionForm] = useState({ fecha_supuesto: new Date().toISOString().slice(0, 10), codigo_moneda: company?.codigo_moneda || 'PEN', importe_referencia: '1.00', descripcion_hipotetica: 'Escenario demostrativo' });
+  const [simulacionClave, setSimulacionClave] = useState('');
+  const [simulacionesResult, setSimulacionesResult] = useState(null);
+  const [simulacionResultado, setSimulacionResultado] = useState(null);
+  const [simulacionError, setSimulacionError] = useState('');
+  const [simulacionCargando, setSimulacionCargando] = useState(false);
   const sequence = useRef(0);
   const idempotency = useRef(null);
   const canSeeAccounts = permissions.includes('contabilidad.cuentas.ver');
@@ -178,6 +185,49 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     setFormError('');
   }
 
+  async function openRuleSimulation(rule) {
+    setSimulacionRegla(rule);
+    setSimulacionForm({ fecha_supuesto: new Date().toISOString().slice(0, 10), codigo_moneda: company?.codigo_moneda || 'PEN', importe_referencia: '1.00', descripcion_hipotetica: 'Escenario demostrativo' });
+    setSimulacionClave('');
+    setSimulacionResultado(null);
+    setSimulacionError('');
+    setSimulacionesResult(null);
+    setSimulacionCargando(true);
+    try {
+      const response = await apiRequest(`/contabilidad/reglas-integracion/${rule.id}/simulaciones?por_pagina=25`, { token });
+      setSimulacionesResult(response?.simulaciones_integracion_contable_preliminares || null);
+    } catch (failure) { setSimulacionError(failure.message || 'No se pudo consultar el historial de simulaciones.'); }
+    finally { setSimulacionCargando(false); }
+  }
+
+  function changeSimulationField(field, value) {
+    setSimulacionForm((actual) => ({ ...actual, [field]: value }));
+    setSimulacionClave('');
+    setSimulacionResultado(null);
+    setSimulacionError('');
+  }
+
+  async function createRuleSimulation(event) {
+    event.preventDefault();
+    if (!simulacionRegla) return;
+    setSimulacionError('');
+    setSimulacionCargando(true);
+    const clave = simulacionClave || idempotencyKey();
+    setSimulacionClave(clave);
+    try {
+      const response = await apiRequest(`/contabilidad/reglas-integracion/${simulacionRegla.id}/simulaciones`, {
+        token,
+        method: 'POST',
+        body: { ...simulacionForm, importe_referencia: simulacionForm.importe_referencia.trim(), descripcion_hipotetica: simulacionForm.descripcion_hipotetica.trim() || null, clave_idempotencia: clave },
+      });
+      setSimulacionResultado(response?.simulacion_integracion_contable_preliminar || null);
+      const historial = await apiRequest(`/contabilidad/reglas-integracion/${simulacionRegla.id}/simulaciones?por_pagina=25`, { token });
+      setSimulacionesResult(historial?.simulaciones_integracion_contable_preliminares || null);
+      onNotice?.({ type: 'success', text: response?.message || 'Simulación hipotética guardada.' });
+    } catch (failure) { setSimulacionError(failure.message || 'No se pudo guardar la simulación.'); }
+    finally { setSimulacionCargando(false); }
+  }
+
   function changeLine(index, field, value) {
     setBorradorForm((actual) => ({ ...actual, lineas: actual.lineas.map((line, position) => position === index ? { ...line, [field]: value } : line) }));
     idempotency.current = null;
@@ -277,7 +327,23 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       {reglaEditandoId && <button type="button" className="secondary-button" onClick={() => { setReglaEditandoId(null); setReglaForm({ codigo: '', nombre: '', descripcion: '', modulo_origen: 'ventas', evento_origen: '', cuenta_debe_id: '', cuenta_haber_id: '' }); }}>Cancelar edición</button>}
       {activeAccounts.length < 2 && <span className="muted">Se necesitan dos cuentas activas distintas de esta empresa.</span>}
     </form>}
-    {loading ? <div className="table-loading" role="status">Cargando reglas…</div> : integrationRules.length === 0 ? <div className="empty-state"><strong>Sin reglas preliminares</strong><p>Configura una referencia solo cuando sus cuentas y evento puedan revisarse.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Reglas de integración contable preliminares de la empresa</caption><thead><tr><th>Código</th><th>Origen</th><th>Debe</th><th>Haber</th><th>Revisión</th>{canManageIntegrationRules && <th>Acciones</th>}</tr></thead><tbody>{integrationRules.map((rule) => <tr key={rule.id}><td>{rule.codigo}<br />{rule.nombre}</td><td>{rule.modulo_origen} · {rule.evento_origen}</td><td>{rule.cuenta_debe.codigo} · {rule.cuenta_debe.nombre}</td><td>{rule.cuenta_haber.codigo} · {rule.cuenta_haber.nombre}</td><td>Pendiente profesional</td>{canManageIntegrationRules && <td><button type="button" className="action-link" onClick={() => editIntegrationRule(rule)}>Editar borrador</button></td>}</tr>)}</tbody></table></div>}
+    {loading ? <div className="table-loading" role="status">Cargando reglas…</div> : integrationRules.length === 0 ? <div className="empty-state"><strong>Sin reglas preliminares</strong><p>Configura una referencia solo cuando sus cuentas y evento puedan revisarse.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Reglas de integración contable preliminares de la empresa</caption><thead><tr><th>Código</th><th>Origen</th><th>Debe</th><th>Haber</th><th>Revisión</th>{canManageIntegrationRules && <th>Acciones</th>}</tr></thead><tbody>{integrationRules.map((rule) => <tr key={rule.id}><td>{rule.codigo}<br />{rule.nombre}</td><td>{rule.modulo_origen} · {rule.evento_origen}</td><td>{rule.cuenta_debe.codigo} · {rule.cuenta_debe.nombre}</td><td>{rule.cuenta_haber.codigo} · {rule.cuenta_haber.nombre}</td><td>Pendiente profesional</td>{canManageIntegrationRules && <td><div className="accounting-cost-center-actions"><button type="button" className="action-link" onClick={() => editIntegrationRule(rule)}>Editar borrador</button><button type="button" className="action-link" onClick={() => void openRuleSimulation(rule)}>Simular</button></div></td>}</tr>)}</tbody></table></div>}
+    {simulacionRegla && <section className="accounting-drafts-section" aria-labelledby="accounting-simulation-title">
+      <header className="accounting-section-heading"><div><h3 id="accounting-simulation-title">Simulación hipotética · {simulacionRegla.codigo}</h3><p>Regla actualizada: {simulacionRegla.actualizada_en || 'sin fecha de edición'} · Las cuentas se validan de nuevo en la empresa activa.</p></div><button type="button" className="secondary-button" onClick={() => { setSimulacionRegla(null); setSimulacionResultado(null); setSimulacionError(''); }}>Cerrar simulación</button></header>
+      <div className="inline-info" role="note">Datos ficticios. El resultado es preliminar, no oficial y no contabilizable. No crea vouchers, asientos, saldos ni modifica documentos o estados contables.</div>
+      <form className="accounting-inline-form" onSubmit={createRuleSimulation}>
+        <label><span>Fecha supuesta</span><input type="date" required value={simulacionForm.fecha_supuesto} onChange={(event) => changeSimulationField('fecha_supuesto', event.target.value)} /></label>
+        <label><span>Moneda del supuesto</span><input required maxLength="3" pattern="[A-Z]{3}" value={simulacionForm.codigo_moneda} onChange={(event) => changeSimulationField('codigo_moneda', event.target.value.toUpperCase())} /></label>
+        <label><span>Importe hipotético</span><input type="text" inputMode="decimal" required pattern="[0-9]{1,16}(\.[0-9]{1,2})?" value={simulacionForm.importe_referencia} onChange={(event) => changeSimulationField('importe_referencia', event.target.value)} /></label>
+        <label><span>Descripción ficticia</span><input maxLength="255" value={simulacionForm.descripcion_hipotetica} onChange={(event) => changeSimulationField('descripcion_hipotetica', event.target.value)} /></label>
+        <button type="submit" className="primary-button" disabled={simulacionCargando}>{simulacionCargando ? 'Simulando…' : 'Guardar snapshot hipotético'}</button>
+        <button type="button" className="secondary-button" onClick={() => { setSimulacionClave(''); setSimulacionResultado(null); setSimulacionError(''); }}>Nueva clave de simulación</button>
+      </form>
+      {simulacionError && <ApiError error={simulacionError} />}
+      {simulacionCargando && <div className="table-loading" role="status">Procesando la simulación hipotética…</div>}
+      {simulacionResultado && <div className="inline-info" role="status">Snapshot {simulacionResultado.id}, versión {simulacionResultado.version}. Debe {simulacionResultado.lineas?.[0]?.debe} {simulacionResultado.codigo_moneda}; haber {simulacionResultado.lineas?.[1]?.haber} {simulacionResultado.codigo_moneda}. No oficial · no contabilizable.</div>}
+      {collectionFrom(simulacionesResult, 'data').length > 0 && <div className="table-scroll"><table><caption className="sr-only">Snapshots de simulación hipotética de la regla seleccionada</caption><thead><tr><th>Versión</th><th>Fecha supuesta</th><th>Importe</th><th>Huella de regla</th><th>Estado</th></tr></thead><tbody>{collectionFrom(simulacionesResult, 'data').map((simulacion) => <tr key={simulacion.id}><td>{simulacion.version}</td><td>{simulacion.fecha_supuesto}</td><td>{simulacion.importe_referencia} {simulacion.codigo_moneda}</td><td><code>{simulacion.hash_regla?.slice(0, 12)}</code></td><td>No oficial · no contabilizable</td></tr>)}</tbody></table></div>}
+    </section>}
   </section>;
 
   return <section className="content-page accounting-preliminary-page" aria-labelledby="accounting-preliminary-title">

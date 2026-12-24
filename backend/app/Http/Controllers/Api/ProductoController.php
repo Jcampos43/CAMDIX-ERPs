@@ -67,6 +67,7 @@ class ProductoController extends Controller
             fputcsv($salida, [
                 'producto_id', 'codigo_interno', 'codigo_barras', 'nombre', 'descripcion', 'tipo',
                 'categoria', 'unidad_codigo', 'unidad_descripcion', 'unidad_simbolo', 'precio_venta',
+                'peso_unitario_kg', 'volumen_unitario_m3',
                 'afectacion_tributaria_configurada',
                 'controla_existencias', 'controla_lotes', 'controla_vencimientos', 'controla_series', 'activo',
             ]);
@@ -74,7 +75,7 @@ class ProductoController extends Controller
             foreach ($consulta->select([
                 'id', 'categoria_id', 'unidad_medida_id', 'codigo', 'codigo_barras', 'nombre', 'descripcion',
                 'tipo', 'precio_venta', 'tipo_afectacion_tributaria', 'controla_existencias', 'controla_lotes', 'controla_vencimientos',
-                'controla_series', 'activo',
+                'controla_series', 'activo', 'peso_unitario_kg', 'volumen_unitario_m3',
             ])->lazyById(250) as $producto) {
                 fputcsv($salida, [
                     $producto->id,
@@ -88,6 +89,8 @@ class ProductoController extends Controller
                     CsvSeguro::texto($producto->unidadMedida?->descripcion ?? ''),
                     CsvSeguro::texto($producto->unidadMedida?->simbolo ?? ''),
                     CsvSeguro::texto($producto->precio_venta),
+                    CsvSeguro::texto($producto->peso_unitario_kg ?? ''),
+                    CsvSeguro::texto($producto->volumen_unitario_m3 ?? ''),
                     CsvSeguro::texto($producto->tipo_afectacion_tributaria ?? ''),
                     $producto->controla_existencias ? 'si' : 'no',
                     $producto->controla_lotes ? 'si' : 'no',
@@ -112,6 +115,7 @@ class ProductoController extends Controller
         $datos['controla_vencimientos'] ??= false;
         $datos['controla_series'] ??= false;
         $this->validarConfiguracionTrazabilidad($datos);
+        $this->validarMedicionesFisicas($datos);
 
         try {
             $producto = DB::transaction(function () use ($empresa, $datos, $calculoTotales): Producto {
@@ -194,6 +198,11 @@ class ProductoController extends Controller
                     'controla_lotes' => $controlLotesFinal,
                     'controla_vencimientos' => $controlVencimientosFinal,
                     'controla_series' => $controlSeriesFinal,
+                ]);
+                $this->validarMedicionesFisicas([
+                    'tipo' => $tipoFinal,
+                    'peso_unitario_kg' => array_key_exists('peso_unitario_kg', $datos) ? $datos['peso_unitario_kg'] : $registro->peso_unitario_kg,
+                    'volumen_unitario_m3' => array_key_exists('volumen_unitario_m3', $datos) ? $datos['volumen_unitario_m3'] : $registro->volumen_unitario_m3,
                 ]);
 
                 if ($tipoFinal !== 'producto' || ! $activoFinal || ! $controlExistenciasFinal) {
@@ -354,6 +363,8 @@ class ProductoController extends Controller
             'tipo' => [$actual === null ? 'required' : 'sometimes', 'required', Rule::in(['producto', 'servicio'])],
             'precio_venta' => [$actual === null ? 'required' : 'sometimes', 'required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'precio_compra_referencial' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'peso_unitario_kg' => ['sometimes', 'nullable', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
+            'volumen_unitario_m3' => ['sometimes', 'nullable', 'regex:/^\\d{1,16}(?:\\.\\d{1,6})?$/'],
             'tipo_afectacion_tributaria' => ['sometimes', 'nullable', 'string', 'max:10'],
             'controla_existencias' => ['sometimes', 'boolean'],
             'controla_lotes' => ['sometimes', 'boolean'],
@@ -389,6 +400,24 @@ class ProductoController extends Controller
             throw ValidationException::withMessages([
                 'controla_vencimientos' => 'El control de vencimientos requiere control de lotes.',
             ]);
+        }
+    }
+
+    /** @param array<string, mixed> $datos */
+    private function validarMedicionesFisicas(array $datos): void
+    {
+        if (($datos['tipo'] ?? 'producto') !== 'servicio') {
+            return;
+        }
+
+        $errores = [];
+        foreach (['peso_unitario_kg', 'volumen_unitario_m3'] as $campo) {
+            if (($datos[$campo] ?? null) !== null) {
+                $errores[$campo] = 'Esta medición física solo se registra en productos, no en servicios.';
+            }
+        }
+        if ($errores !== []) {
+            throw ValidationException::withMessages($errores);
         }
     }
 

@@ -5,6 +5,14 @@ import './gastos-importacion-preliminares.css';
 const collectionFrom = (response, key) => response?.[key]?.data ?? [];
 const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '', base_distribucion: 'cantidad' };
 
+const etiquetaBase = (base) => ({ cantidad: 'cantidad recibida', valor: 'valor recibido', peso: 'peso recibido', volumen: 'volumen recibido' }[base] ?? 'base recibida');
+const baseDistribuida = (linea, base) => ({
+  cantidad: linea.base_cantidad,
+  valor: linea.base_valor_referencial,
+  peso: linea.base_peso_kg,
+  volumen: linea.base_volumen_m3,
+}[base] ?? linea.base_cantidad);
+
 function idempotencyKey() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -312,8 +320,10 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
             <select value={formulario.base_distribucion} onChange={actualizar('base_distribucion')} disabled={guardando}>
               <option value="cantidad">Cantidad recibida</option>
               <option value="valor">Valor recibido</option>
+              <option value="peso">Peso recibido (kg)</option>
+              <option value="volumen">Volumen recibido (m³)</option>
             </select>
-            <small>El reparto es preliminar y no capitaliza costos. Por valor, las recepciones deben compartir moneda.</small>
+            <small>El reparto es preliminar y no capitaliza costos. Peso y volumen requieren mediciones unitarias explícitas en el catálogo de productos.</small>
           </label>
           <button className="primary-button" type="submit" disabled={guardando}>{guardando ? 'Registrando…' : 'Registrar referencia'}</button>
         </form>
@@ -402,8 +412,8 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
                 <td>{gasto.fecha_referencia}</td>
                 <td>{gasto.moneda} {gasto.importe_referencial}</td>
                 <td>
-                  <small>Base: {gasto.base_distribucion === 'valor' ? `valor recibido (${gasto.base_valor_moneda || 'moneda de compra'})` : 'cantidad recibida'}</small>
-                  <ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {gasto.base_distribucion === 'valor' ? `${linea.base_valor_referencial ?? '0'} ${gasto.base_valor_moneda ?? ''}` : linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul>
+                  <small>Base: {etiquetaBase(gasto.base_distribucion)}{gasto.base_distribucion === 'valor' ? ` (${gasto.base_valor_moneda || 'moneda de compra'})` : gasto.unidad_base_distribucion ? ` (${gasto.unidad_base_distribucion})` : ''}</small>
+                  <ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {baseDistribuida(linea, gasto.base_distribucion) ?? '0'} {linea.unidad_base_distribucion || gasto.unidad_base_distribucion || ''} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul>
                   <details onToggle={(event) => { if (event.currentTarget.open) void cargarDocumentos(gasto.id); }}>
                     <summary>Documentos adjuntos</summary>
                     {cargandoDocumentos[gasto.id] && <p role="status">Consultando documentos…</p>}

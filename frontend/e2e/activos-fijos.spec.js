@@ -5,14 +5,13 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
     'activos_fijos.ver', 'activos_fijos.crear', 'activos_fijos.editar', 'activos_fijos.transferir',
     'activos_fijos.dar_baja', 'activos_fijos.gestionar_depreciacion', 'activos_fijos.simular_depreciacion',
   ];
-  const state = { asset: null, created: null, companyScope: null };
-  const policy = { id: 81, version: 1, metodo: 'lineal', vida_util_meses: 12, valor_residual: '0.00', inicio_periodo: 'mes_siguiente', vigente_desde: '2025-01-15' };
+  const state = { asset: null, created: null, policy: { id: 81, version: 1, metodo: 'lineal', vida_util_meses: 12, tasa_periodica_porcentaje: null, valor_residual: '0.00', inicio_periodo: 'mes_siguiente', vigente_desde: '2025-01-15' }, policyCreated: null };
   const present = (id, data = state.created ?? {}) => ({
     id, codigo: data.codigo ?? 'EQ-01', nombre: data.nombre ?? 'Equipo de prueba', descripcion: data.descripcion ?? null,
     categoria: data.categoria ?? 'Equipos', fecha_adquisicion: data.fecha_adquisicion ?? '2025-01-15',
     moneda: data.moneda ?? 'PEN', valor_adquisicion: data.valor_adquisicion ?? '1200.00', estado: 'activo',
-    sucursal: null, almacen: null, fecha_baja: null, motivo_baja: null, politica_depreciacion: policy,
-    politicas_depreciacion: [policy], movimientos: [],
+    sucursal: null, almacen: null, fecha_baja: null, motivo_baja: null, politica_depreciacion: state.policy,
+    politicas_depreciacion: [state.policy], movimientos: [],
   });
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
@@ -30,12 +29,23 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
       return respond(route, 201, { message: 'Activo registrado.', activo_fijo: state.asset });
     }
     if (path === '/api/activos-fijos/501' && request.method() === 'GET') return respond(route, 200, { activo_fijo: state.asset });
+    if (path === '/api/activos-fijos/501/politicas-depreciacion' && request.method() === 'POST') {
+      const payload = request.postDataJSON();
+      state.policyCreated = payload;
+      state.policy = { ...payload, id: 82, version: 2, metodo: payload.metodo_depreciacion };
+      state.asset = present(501);
+      return respond(route, 201, { politica_depreciacion: state.policy });
+    }
     if (path === '/api/activos-fijos/501/depreciacion/simulacion') {
+      const decreasing = url.searchParams.get('politica_id') === '82';
+      const selectedPolicy = decreasing ? state.policy : { ...state.policy, id: 81, version: 1, metodo: 'lineal', tasa_periodica_porcentaje: null };
       return respond(route, 200, { simulacion: {
-        activo: { id: 501, codigo: 'EQ-01', moneda: 'PEN' }, politica: policy,
-        fecha_corte: '2025-03-31', valor_adquisicion: '1200.00', base_depreciable_preliminar: '1200.00',
-        depreciacion_acumulada_preliminar: '200.00', valor_libros_preliminar: '1000.00',
-        periodos: [{ periodo: '2025-02', fecha: '2025-02-28', depreciacion_preliminar: '100.00', acumulada_preliminar: '100.00' }, { periodo: '2025-03', fecha: '2025-03-31', depreciacion_preliminar: '100.00', acumulada_preliminar: '200.00' }],
+        activo: { id: 501, codigo: 'EQ-01', moneda: 'PEN' }, politica: selectedPolicy,
+        fecha_corte: url.searchParams.get('fecha_corte'), valor_adquisicion: '1200.00', base_depreciable_preliminar: '1200.00',
+        depreciacion_acumulada_preliminar: decreasing ? '228.00' : '200.00', valor_libros_preliminar: decreasing ? '972.00' : '1000.00',
+        periodos: decreasing
+          ? [{ periodo: '2025-02', fecha: '2025-02-28', depreciacion_preliminar: '120.00', acumulada_preliminar: '120.00' }, { periodo: '2025-03', fecha: '2025-03-31', depreciacion_preliminar: '108.00', acumulada_preliminar: '228.00' }]
+          : [{ periodo: '2025-02', fecha: '2025-02-28', depreciacion_preliminar: '100.00', acumulada_preliminar: '100.00' }, { periodo: '2025-03', fecha: '2025-03-31', depreciacion_preliminar: '100.00', acumulada_preliminar: '200.00' }],
         alcance: 'Simulación preliminar. No genera asientos.',
       } });
     }
@@ -78,8 +88,24 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
   await expect(detail.getByText(/valor libro preliminar 1000.00/)).toBeVisible();
   await expect(detail.getByText('No genera asientos.')).toBeVisible();
 
+  await detail.getByRole('button', { name: 'Crear versión de simulación' }).click();
+  const policyDialog = page.getByRole('dialog', { name: 'Nueva política · EQ-01' });
+  await policyDialog.getByLabel('Método').selectOption('saldo_decreciente');
+  await policyDialog.getByLabel('Tasa por período (%)').fill('10.00');
+  await policyDialog.getByRole('button', { name: 'Guardar versión' }).click();
+  await expect(page.getByRole('dialog', { name: 'Activo EQ-01' })).toBeVisible();
+  expect(state.policyCreated.metodo_depreciacion).toBe('saldo_decreciente');
+  expect(state.policyCreated.tasa_periodica_porcentaje).toBe('10.00');
+  const updatedDetail = page.getByRole('dialog', { name: 'Activo EQ-01' });
+  await updatedDetail.getByLabel('Versión').selectOption('82');
+  await updatedDetail.getByLabel('Fecha de corte').fill('2025-03-31');
+  await updatedDetail.getByRole('button', { name: 'Simular' }).click();
+  await expect(updatedDetail.getByText(/valor libro preliminar 972.00/)).toBeVisible();
+  await expect(updatedDetail.getByText(/Depreciación acumulada preliminar: 228.00/)).toBeVisible();
+  await expect(updatedDetail.getByText('No genera asientos.')).toBeVisible();
+
   await page.setViewportSize({ width: 375, height: 812 });
-  const dimensions = await detail.evaluate((element) => ({ width: element.getBoundingClientRect().width, viewport: window.innerWidth, page: (() => { const node = document.querySelector('.fixed-assets-page'); return { width: node.getBoundingClientRect().width, scrollWidth: node.scrollWidth }; })(), tableScroll: (() => { const node = document.querySelector('.fixed-assets-page .table-scroll'); return { width: node.getBoundingClientRect().width, scrollWidth: node.scrollWidth, overflow: getComputedStyle(node).overflowX }; })() }));
+  const dimensions = await updatedDetail.evaluate((element) => ({ width: element.getBoundingClientRect().width, viewport: window.innerWidth, page: (() => { const node = document.querySelector('.fixed-assets-page'); return { width: node.getBoundingClientRect().width, scrollWidth: node.scrollWidth }; })(), tableScroll: (() => { const node = document.querySelector('.fixed-assets-page .table-scroll'); return { width: node.getBoundingClientRect().width, scrollWidth: node.scrollWidth, overflow: getComputedStyle(node).overflowX }; })() }));
   expect(dimensions.width).toBe(dimensions.viewport);
   expect(dimensions.page.scrollWidth).toBeLessThanOrEqual(dimensions.page.width);
   expect(dimensions.tableScroll.scrollWidth).toBeGreaterThan(dimensions.tableScroll.width);

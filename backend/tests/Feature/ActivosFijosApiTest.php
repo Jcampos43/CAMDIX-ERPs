@@ -132,6 +132,86 @@ class ActivosFijosApiTest extends TestCase
         $this->assertDatabaseMissing('movimientos_activos_fijos', ['tipo' => 'depreciacion']);
     }
 
+    public function test_simulacion_por_porcentaje_de_saldo_es_configurable_versionada_y_no_escribe_depreciacion(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        $respuesta = $this->solicitud($token)->postJson('/api/activos-fijos', $this->datosActivo('EQ-SALDO', [
+            'fecha_adquisicion' => '2025-01-15', 'valor_adquisicion' => '1200.00',
+            'vida_util_meses' => 12, 'valor_residual' => '0.00',
+            'metodo_depreciacion' => 'saldo_decreciente', 'tasa_periodica_porcentaje' => '10.00',
+        ]))->assertCreated()
+            ->assertJsonPath('activo_fijo.politica_depreciacion.metodo', 'saldo_decreciente')
+            ->assertJsonPath('activo_fijo.politica_depreciacion.tasa_periodica_porcentaje', '10.00');
+        $activoId = (int) $respuesta->json('activo_fijo.id');
+        $politicaId = (int) $respuesta->json('activo_fijo.politica_depreciacion.id');
+
+        $this->solicitud($token)->getJson('/api/activos-fijos/'.$activoId.'/depreciacion/simulacion?politica_id='.$politicaId.'&fecha_corte=2025-03-31')
+            ->assertOk()->assertJsonPath('simulacion.base_depreciable_preliminar', '1200.00')
+            ->assertJsonPath('simulacion.depreciacion_acumulada_preliminar', '228.00')
+            ->assertJsonPath('simulacion.valor_libros_preliminar', '972.00')
+            ->assertJsonPath('simulacion.periodos.0.depreciacion_preliminar', '120.00')
+            ->assertJsonPath('simulacion.periodos.1.depreciacion_preliminar', '108.00');
+
+        $this->assertDatabaseCount('politicas_depreciacion_activos', 1);
+        $this->assertDatabaseCount('movimientos_activos_fijos', 1);
+        $this->assertDatabaseMissing('movimientos_activos_fijos', ['tipo' => 'depreciacion']);
+    }
+
+    public function test_simulacion_por_porcentaje_de_saldo_rechaza_tasa_ausente_fuera_de_rango_o_con_precision_excesiva(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        $casos = [
+            ['codigo' => 'EQ-TASA-1', 'tasa' => null],
+            ['codigo' => 'EQ-TASA-2', 'tasa' => '0.00'],
+            ['codigo' => 'EQ-TASA-3', 'tasa' => '100.01'],
+            ['codigo' => 'EQ-TASA-4', 'tasa' => '10.123'],
+        ];
+
+        foreach ($casos as $caso) {
+            $datos = $this->datosActivo($caso['codigo'], [
+                'metodo_depreciacion' => 'saldo_decreciente',
+                'tasa_periodica_porcentaje' => $caso['tasa'],
+            ]);
+            if ($caso['tasa'] === null) {
+                unset($datos['tasa_periodica_porcentaje']);
+            }
+
+            $this->solicitud($token)->postJson('/api/activos-fijos', $datos)
+                ->assertUnprocessable()->assertJsonValidationErrors(['tasa_periodica_porcentaje']);
+        }
+
+        $this->assertDatabaseCount('activos_fijos', 0);
+        $this->assertDatabaseCount('politicas_depreciacion_activos', 0);
+        $this->assertDatabaseCount('movimientos_activos_fijos', 0);
+    }
+
+    public function test_politica_por_porcentaje_se_guarda_como_nueva_version_y_respeta_el_valor_residual(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        $respuesta = $this->solicitud($token)->postJson('/api/activos-fijos', $this->datosActivo('EQ-VERSION', [
+            'fecha_adquisicion' => '2025-01-15', 'valor_adquisicion' => '1200.00',
+        ]))->assertCreated();
+        $activoId = (int) $respuesta->json('activo_fijo.id');
+
+        $version = $this->solicitud($token)->postJson('/api/activos-fijos/'.$activoId.'/politicas-depreciacion', [
+            'metodo_depreciacion' => 'saldo_decreciente', 'vida_util_meses' => 12,
+            'tasa_periodica_porcentaje' => '10.00', 'valor_residual' => '120.00',
+            'inicio_periodo' => 'mes_siguiente', 'vigente_desde' => '2025-01-15',
+        ])->assertCreated()->assertJsonPath('politica_depreciacion.version', 2)
+            ->assertJsonPath('politica_depreciacion.metodo', 'saldo_decreciente')
+            ->assertJsonPath('politica_depreciacion.tasa_periodica_porcentaje', '10.00');
+
+        $this->solicitud($token)->getJson('/api/activos-fijos/'.$activoId.'/depreciacion/simulacion?politica_id='.$version->json('politica_depreciacion.id').'&fecha_corte=2025-03-31')
+            ->assertOk()->assertJsonPath('simulacion.base_depreciable_preliminar', '1080.00')
+            ->assertJsonPath('simulacion.depreciacion_acumulada_preliminar', '205.20')
+            ->assertJsonPath('simulacion.valor_libros_preliminar', '994.80')
+            ->assertJsonPath('simulacion.periodos.0.depreciacion_preliminar', '108.00')
+            ->assertJsonPath('simulacion.periodos.1.depreciacion_preliminar', '97.20');
+
+        $this->assertDatabaseCount('politicas_depreciacion_activos', 2);
+        $this->assertDatabaseCount('movimientos_activos_fijos', 1);
+    }
+
     public function test_activos_fijos_requieren_que_el_plan_habilite_contabilidad(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador();

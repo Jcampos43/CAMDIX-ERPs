@@ -13,10 +13,10 @@
 | Compras | **Parcial, ahora incluye solicitudes** | Solicitud borrador→enviada→aprobada/rechazada→orden borrador, además de órdenes, recepciones, facturas de proveedor, devoluciones y pagos; SolicitudesCompraApiTest, ComprasApiTest, FacturasProveedorApiTest; nuevos-modulos.spec.js y E2E real de compra. | Anticipo como expediente separado y devoluciones/anticipos ampliados requieren especificación de negocio; no crear CxP hasta confirmar factura. |
 | Almacenes e inventario | **Parcial; operaciones físicas amplias implementadas** | Existencias, Kardex, transferencias en tránsito, reservas, niveles, conteos, ajustes, lotes, series, FEFO/FIFO, vencimientos, cierres/reaperturas versionados y rechazo transaccional de movimientos dentro de períodos cerrados; `CierreInventario*Test` y E2E React-Laravel-MariaDB. | Los movimientos actuales no aceptan fecha retroactiva del cliente. Valorización/contabilización del cierre sigue fuera del alcance hasta aprobación profesional. Los saldos históricos sin lote/serie no reciben identidades inventadas. |
 | Fabricación | **Parcial; valuación definitiva bloqueada** | Fórmulas versionadas, órdenes, reservas, consumo real, mermas, avances/reversiones y snapshots versionados de simulación de costo/WIP con entradas, hash e idempotencia; `SimulacionCostoProduccionServiceTest`, `OrdenesProduccionPlanificacionApiTest`, `fabricacion-ordenes.spec.js`. | Recepción valorizada, WIP liquidado, costo y variaciones no se contabilizan hasta aprobación profesional de política, capacidad y reglas. La nueva migración de snapshots sigue pendiente en MariaDB. |
-| Importaciones | **Parcial; capitalización definitiva bloqueada** | Expedientes, enlaces a órdenes/recepciones, eventos, gastos, adjuntos privados, reparto preliminar por cantidad y valor recibido y snapshots de liquidación por versión con costos no distribuidos identificados; `SeguimientoImportacionApiTest`, `importaciones.spec.js` y E2E real MariaDB. | Peso/volumen requieren datos fiables; tributos, tipo de cambio capitalizable y CxP definitiva requieren fuentes verificables y reglas aprobadas. |
+| Importaciones | **Parcial; capitalización definitiva bloqueada** | Expedientes, enlaces a órdenes/recepciones, eventos, gastos y adjuntos privados; reparto preliminar por cantidad, valor, peso y volumen. Peso/volumen usan kg/m³ explícitos por producto y snapshots de cada línea; `SeguimientoImportacionApiTest`, `importaciones.spec.js`. | Tributos, tipo de cambio capitalizable y CxP definitiva requieren fuentes verificables y reglas aprobadas. Nueva migración de métricas físicas pendiente de aplicar en MariaDB. |
 | Tesorería, CxC y CxP | **Parcial, cobertura operativa extensa** | Cuotas, cobros/pagos parciales y multdocumento, anticipos, reembolsos, caja, bancos, conciliación, transferencias FX, reporte operativo de diferencias por fuente y letras vinculadas a cuotas; `ReporteDiferenciasCambioOperativoTest`. | Diferencias cambiarias operativas no se publican en un mayor general; integración contable final requiere aprobación profesional. |
-| Contabilidad | **Preliminar; posting definitivo bloqueado** | Cuentas manuales, períodos, vouchers en borrador, reglas de integración preliminares, balanza y centros de costo por empresa con asignación opcional y snapshots por línea; `ContabilidadPreliminarApiTest`, `PoliticaContableApiTest`, `contabilidad-centros-costo.spec.js`. | PCGE completo verificado, asientos automáticos activos, mayor, cierres y estados financieros definitivos. Requiere aprobación contable. |
-| Activos fijos | **Implementado como registro y simulación preliminar** | Alta, consulta, edición descriptiva, transferencias, baja/reversión auditadas, políticas versionadas y depreciación simulada; ActivosFijosApiTest (6 pruebas/48 aserciones), activos-fijos.spec.js (1 E2E UI mock) y laravel-activos-fijos-integration.spec.js (1 E2E MariaDB real). | No contabiliza depreciación, baja ni compra, y no altera inventario. Falta aprobación de vidas útiles/tratamiento contable/tributario. |
+| Contabilidad | **Preliminar; posting definitivo bloqueado** | Cuentas manuales, períodos, vouchers en borrador, reglas de integración preliminares, balanza, centros de costo por empresa y simulaciones hipotéticas versionadas/idempotentes con snapshots balanceados; `ContabilidadPreliminarApiTest`, `SimulacionIntegracionContablePreliminarTest`, E2E mock de simulación. | PCGE completo verificado, asientos automáticos activos, mayor, cierres y estados financieros definitivos. Requiere aprobación contable. Nueva tabla de simulaciones pendiente de aplicar en MariaDB. |
+| Activos fijos | **Implementado como registro y simulación preliminar** | Alta, consulta, edición descriptiva, transferencias, baja/reversión auditadas, políticas versionadas y depreciación lineal o por porcentaje configurable del saldo restante; `ActivosFijosApiTest`, `activos-fijos.spec.js` y E2E existente. | No contabiliza depreciación, baja ni compra, y no altera inventario. Falta aprobación profesional de vidas útiles, método y tratamiento contable/tributario. Nueva columna de tasa pendiente de aplicar en MariaDB. |
 | Facturación electrónica | **Preparación parcial; emisión bloqueada** | Preflight comercial no fiscal y separación explícita de documentos internos. | XML oficial completo, firma, adaptador SEE/OSE, CDR, reintentos, comunicaciones de baja, QR/PDF fiscal y guías fiscales no están verificados. No habilitar hasta validar artefactos y reglas oficiales vigentes de SUNAT. |
 | Reportes y exportaciones | **Parcial** | CSV de inventario, servicios, documentos comerciales, compras, saldos, antigüedad, fabricación y diferencias de cambio operativas; permisos de fuente y aislamiento empresarial. | Analítica de margen/estados definitivos y reportes consolidados dependen de descuentos, valoraciones y ledger final. Las cifras preliminares no son estados oficiales. |
 | Administración SaaS | **Implementada para gestión manual; parcial como servicio comercial** | Portal plataforma, planes, trial, activación/renovación manual, límites en backend, lectura al vencer, auditoría e invitaciones de empresa; PlataformaApiTest, SuscripcionesSaasTest, InvitacionesEmpresaTest, E2E real de plataforma. | Pasarela y cobros automáticos requieren proveedor/credenciales. No se elimina información por vencimiento. |
@@ -61,14 +61,23 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Compras | 82% |
 | Almacenes e inventario | 94% |
 | Fabricación | 70% |
-| Importaciones | 84% |
+| Importaciones | 91% |
 | Tesorería, CxC y CxP | 88% |
-| Contabilidad | 62% |
-| Activos fijos | 75% |
+| Contabilidad | 69% |
+| Activos fijos | 82% |
 | Facturación electrónica | 35% |
 | Reportes y exportaciones | 74% |
 | Administración SaaS | 80% |
 | Seguridad, rendimiento y producción | 75% |
+
+## Bloque técnico adicional — 2026-12-24
+
+- **Activos fijos:** se añadió la tasa periódica explícita para simulación de saldo decreciente. La salida descuenta como máximo la base depreciable y conserva el residual; continúa siendo escenario preliminar, no asiento ni movimiento real.
+- **Importaciones:** catálogo y API admiten peso unitario en kg y volumen unitario en m³ solo para productos. La distribución calcula y conserva snapshots físicos por línea recibida; rechaza referencias ausentes, medición faltante o suma nula. No convierte costos a inventario ni CxP.
+- **Contabilidad:** las reglas pendientes de aprobación pueden producir snapshots hipotéticos con importe y fecha de supuesto, cuentas actuales, versión y hashes. Idempotencia y bloqueo por empresa protegen escritura concurrente. No se activa una regla ni se crea voucher/asiento.
+- Migraciones aditivas nuevas: `2026_12_24_231500_add_tasa_periodica_porcentaje_to_politicas_depreciacion_activos.php`, `2026_12_24_232000_add_bases_fisicas_a_productos_y_distribuciones_importacion.php`, `2026_12_24_232000_create_simulaciones_integracion_contable_preliminares_table.php`. No se ejecutaron en MariaDB.
+- Pruebas dirigidas verificadas: 67 Feature (879 aserciones); 3 E2E/mock dirigidas reportadas por agentes; frontend unitario 26/26; ESLint, Pint y build pasan. La prueba de concurrencia de cancelación de fabricación encontró un defecto en la detección del lock waiter; el coordinador se ajustó para consultar `INNODB_LOCK_WAITS`, pendiente de una corrida real en el esquema aislado existente.
+- Los módulos y bloqueos externos conservan su estado; este bloque no cierra el ledger, producción valorizada, emisión fiscal, aceptación manual ni preparación productiva.
 
 ## Bloques incorporados - 2026-12-24 (cierre tardío)
 
@@ -106,3 +115,14 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - Migración nueva `2026_12_24_230000_add_cantidades_bonificadas_a_ventas.php`, aditiva y no ejecutada en MariaDB. Falta preflight/restauración segura del destino aislado y E2E MariaDB con este esquema.
 - Indicadores aproximados: Comercial **84%**, Tesorería/CxC/CxP **88%**, Reportes **74%**. No equivalen a aceptación funcional ni validación contable/tributaria.
 - Pendientes principales: operaciones físicas/comerciales adicionales, ledger y reportes contables, contabilización de fabricación/importación e integraciones fiscales oficiales.
+
+## Verificacion consolidada del bloque - 2026-12-24
+
+- La programacion de activos fijos agrega una tasa periodica configurable para la simulacion de saldo decreciente; no contabiliza ni cambia existencias.
+- Importaciones permite distribuir preliminarmente por peso y volumen con medidas de producto explicitas, instantaneas por linea y rechazo de datos incompletos.
+- Contabilidad permite simular reglas pendientes con snapshots hipoteticos e idempotentes; no publica reglas, vouchers ni asientos.
+- La demo ficticia incluye el producto fisico con kg/m3 y escenarios de depreciacion/regla contable; el seeder lo valida y no sobrescribe una definicion reservada modificada.
+- Evidencia de cierre: PHPUnit 628/628, 7,958 aserciones; Playwright 238 pasaron y 18 opt-in omitidas, mas E2E real de concurrencia 1/1 en MariaDB aislada; frontend unitario 26/26; Pint, ESLint y build Vite pasaron.
+- Tres migraciones aditivas nuevas siguen pendientes de ejecucion en MariaDB. No se aplicaron. La conexion aislada de integracion conserva 97 Ran / 14 Pending; entre ellas estan estas tres migraciones.
+- Cobertura aproximada actualizada: Importaciones 91%, Contabilidad 69%, Activos fijos 82%. No implica 100% funcional, validacion profesional, aceptacion manual ni preparacion productiva.
+- La correccion del coordinador de concurrencia ya tiene evidencia real MariaDB/InnoDB; la corrida general aun omite los E2E opt-in que requieren conexion configurada.

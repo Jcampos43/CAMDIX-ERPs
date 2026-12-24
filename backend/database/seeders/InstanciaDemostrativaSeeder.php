@@ -2,16 +2,23 @@
 
 namespace Database\Seeders;
 
+use App\Models\ActivoFijo;
 use App\Models\AdministradorPlataforma;
+use App\Models\CuentaContable;
 use App\Models\Empresa;
 use App\Models\EmpresaUsuario;
 use App\Models\PlanSuscripcion;
+use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
+use App\Services\ActivosFijosService;
 use App\Services\CatalogoDemostrativoService;
+use App\Services\ContabilidadPreliminarService;
 use App\Services\CotizacionVentaService;
 use App\Services\EscenariosComercialesDemostrativosService;
 use App\Services\ProvisionarRolesInicialesService;
 use App\Services\SesionCajaService;
+use App\Services\SimulacionIntegracionContablePreliminarService;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -137,6 +144,8 @@ class InstanciaDemostrativaSeeder extends Seeder
             app(EscenariosComercialesDemostrativosService::class)->sembrar($empresa, $administrador);
             $this->asegurarCotizacion($empresa, $administrador);
             $this->asegurarCaja($empresa, $administrador);
+            $this->asegurarActivoFijoDemo($empresa, $administrador);
+            $this->asegurarSimulacionIntegracionContableDemo($empresa, $administrador);
         }, 3);
     }
 
@@ -287,6 +296,100 @@ class InstanciaDemostrativaSeeder extends Seeder
             'caja_id' => $caja->getKey(),
             'importe_apertura' => '150.00',
             'tipo_cambio' => '1',
+        ]);
+    }
+
+    private function asegurarActivoFijoDemo(Empresa $empresa, User $usuario): void
+    {
+        $activo = ActivoFijo::query()->where('empresa_id', $empresa->getKey())->where('codigo', 'DEMO-AF-SALDO-001')->first();
+        if ($activo === null) {
+            $activo = app(ActivosFijosService::class)->crear($empresa, $usuario, [
+                'codigo' => 'DEMO-AF-SALDO-001',
+                'nombre' => 'Equipo demostrativo de depreciación',
+                'descripcion' => 'Activo ficticio para revisar una simulación porcentual de saldo.',
+                'categoria' => 'equipo_demostrativo',
+                'fecha_adquisicion' => '2026-01-01',
+                'moneda' => $empresa->codigo_moneda,
+                'valor_adquisicion' => '1200.00',
+                'sucursal_id' => $empresa->sucursales()->where('codigo', 'DEMO-PRINCIPAL')->value('id'),
+                'almacen_id' => $empresa->almacenes()->where('codigo', 'DEMO-ALM-001')->value('id'),
+                'metodo_depreciacion' => 'saldo_decreciente',
+                'vida_util_meses' => 36,
+                'tasa_periodica_porcentaje' => '2.50',
+                'valor_residual' => '120.00',
+                'inicio_periodo' => 'mes_siguiente',
+            ]);
+        }
+
+        $politica = $activo->politicasDepreciacion()->first();
+        if ($activo->nombre !== 'Equipo demostrativo de depreciación'
+            || $politica === null
+            || $politica->metodo !== 'saldo_decreciente'
+            || (int) $politica->vida_util_meses !== 36
+            || ! BigDecimal::of((string) $politica->tasa_periodica_porcentaje)->isEqualTo('2.50')
+            || ! BigDecimal::of((string) $politica->valor_residual)->isEqualTo('120.00')) {
+            throw new LogicException('El activo demostrativo reservado no coincide con la política de simulación prevista; no se modificó.');
+        }
+
+        $simulacion = app(ActivosFijosService::class)->simularDepreciacion(
+            $empresa,
+            (int) $activo->getKey(),
+            (int) $politica->getKey(),
+            '2026-12-31',
+        );
+        if ($simulacion['periodos'] === [] || array_key_exists('oficial', $simulacion) || array_key_exists('contabilizable', $simulacion)) {
+            throw new LogicException('La simulación demostrativa de depreciación debe ser preliminar y contener periodos.');
+        }
+    }
+
+    private function asegurarSimulacionIntegracionContableDemo(Empresa $empresa, User $usuario): void
+    {
+        $contabilidad = app(ContabilidadPreliminarService::class);
+        $cuentasEsperadas = [
+            ['codigo' => 'DEMO-CONT-DEBE', 'nombre' => 'Cuenta hipotética debe', 'descripcion' => 'Cuenta ficticia para demostración; no corresponde a un mapeo PCGE aprobado.'],
+            ['codigo' => 'DEMO-CONT-HABER', 'nombre' => 'Cuenta hipotética haber', 'descripcion' => 'Cuenta ficticia para demostración; no corresponde a un mapeo PCGE aprobado.'],
+        ];
+        $cuentas = [];
+        foreach ($cuentasEsperadas as $datos) {
+            $cuenta = CuentaContable::query()->where('empresa_id', $empresa->getKey())->where('codigo', $datos['codigo'])->first();
+            if ($cuenta === null) {
+                $cuenta = $contabilidad->crearCuenta($empresa, $usuario, $datos);
+            }
+            if ($cuenta->nombre !== $datos['nombre'] || $cuenta->descripcion !== $datos['descripcion'] || ! $cuenta->activo) {
+                throw new LogicException('Una cuenta contable demo reservada no coincide con su definición ficticia; no se modificó.');
+            }
+            $cuentas[] = $cuenta;
+        }
+
+        $datosRegla = [
+            'codigo' => 'DEMO-REGLA-001',
+            'nombre' => 'Regla hipotética de demostración',
+            'descripcion' => 'Regla ficticia pendiente de revisión profesional; no automatiza eventos.',
+            'modulo_origen' => 'manual',
+            'evento_origen' => 'demo.simulacion',
+            'cuenta_debe_id' => $cuentas[0]->getKey(),
+            'cuenta_haber_id' => $cuentas[1]->getKey(),
+        ];
+        $regla = ReglaIntegracionContablePreliminar::query()
+            ->where('empresa_id', $empresa->getKey())->where('codigo', $datosRegla['codigo'])->first();
+        if ($regla === null) {
+            $regla = $contabilidad->crearReglaIntegracion($empresa, $usuario, $datosRegla);
+        }
+        if ($regla->nombre !== $datosRegla['nombre']
+            || $regla->modulo_origen !== $datosRegla['modulo_origen']
+            || $regla->evento_origen !== $datosRegla['evento_origen']
+            || (int) $regla->cuenta_debe_id !== (int) $cuentas[0]->getKey()
+            || (int) $regla->cuenta_haber_id !== (int) $cuentas[1]->getKey()
+            || $regla->estado_revision !== ReglaIntegracionContablePreliminar::ESTADO_REVISION_PENDIENTE) {
+            throw new LogicException('La regla demo reservada no coincide con la configuración hipotética prevista; no se modificó.');
+        }
+
+        app(SimulacionIntegracionContablePreliminarService::class)->simular($empresa, $usuario, (int) $regla->getKey(), [
+            'fecha_supuesto' => '2026-12-01',
+            'codigo_moneda' => $empresa->codigo_moneda,
+            'importe_referencia' => '125.00',
+            'descripcion_hipotetica' => 'Escenario de prueba no contabilizable.',
+            'clave_idempotencia' => 'DEMO-CONTABLE-SIM-001',
         ]);
     }
 }

@@ -2644,3 +2644,20 @@ La matriz distingue avance programable estimado, integración, aprobaciones, ace
 - Mantener cálculo preliminar versionado/idempotente en empresa activa. No capitalizar stock, originar CxP ni crear asientos hasta aprobación profesional.
 - Implementación completa: migración aditiva, modelo/producto API y formulario, servicio de asignación, pantalla de expediente, permisos ya existentes, Feature/E2E, y documentación. Validar primero que `productos` no contenga ya atributos físicos equivalentes.
 - Continúan bloqueadas las políticas profesionales de contabilización final, normas/documentos fiscales no verificados y las operaciones externas de producción.
+
+## Estado de programación — 2026-12-24 (simulaciones y bases físicas)
+
+- Cerrado el bloque de tasa periódica de depreciación de saldo decreciente, mediciones explícitas de producto para distribución de importación por peso/volumen y simulaciones inmutables de reglas de integración contable. La UI y API de cada bloque se añadieron con pruebas; las simulaciones no publican ni cambian datos financieros/inventarios.
+- Migraciones creadas, pendientes de revisión y aplicación en MariaDB: depreciación, bases físicas de producto/distribución y snapshots de simulación contable. No se ejecutaron; revisar SQL y destino aislado/preflight antes de cualquier DDL.
+- Prueba de concurrencia de cancelación de fabricación: se corrigió la detección del lock waiter para usar `INNODB_LOCK_WAITS`; falta la corrida real de esa prueba en MariaDB 10.4.32 aislada. SQLite no sustituye esa evidencia.
+- **Bloqueos externos/profesionales:** asientos definitivos, recepción valorizada/WIP y liquidación contable de fabricación/importaciones esperan política aprobada. Emisión fiscal continúa apagada hasta validar los artefactos oficiales. Aceptación manual y producción siguen pendientes.
+- **Siguiente tarea:** terminar fixtures/guía de demo de estos tres bloques si se acoplan al seeder existente; después elegir la siguiente brecha programable concreta de la matriz, priorizando funciones completas de tesorería, compras/comercial y reportes sin duplicar deuda ni postear asientos.
+- No recalcular la programación global como 100%. La matriz conserva porcentajes por módulo y evidencia; la próxima consolidación actualizará cifras tras concluir las pruebas completas.
+
+## Actualizacion de plan - 2026-12-24
+
+Bloque verificado: simulacion de depreciacion de saldo decreciente configurable, distribucion preliminar de importaciones por peso/volumen y simulaciones hipoteticas versionadas de reglas de integracion contable. Se conectaron API, persistencia, pantallas y casos de prueba; no se contabiliza ni capitaliza.
+
+Criterios: PHPUnit 628/628 (7,958 aserciones), frontend unitario 26/26, Playwright 238 aprobadas / 18 omitidas, E2E real de concurrencia 1/1, Pint/ESLint/build Vite aprobados. Quedan tres migraciones aditivas Pending en MariaDB. No se ejecutaron.
+
+Continuar con brechas de programacion que no dependen de aprobacion contable o tributaria. Mantener deshabilitadas la contabilizacion definitiva, la recepcion valorizada en inventario y la emision fiscal. Los pendientes externos, pruebas opt-in, aceptacion manual y preparacion de produccion permanecen separados de programacion.

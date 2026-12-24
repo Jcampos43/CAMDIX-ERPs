@@ -16,6 +16,8 @@ class GastoImportacionDistribucionPreliminar extends Model
         'compra_detalle_id',
         'base_cantidad',
         'base_valor_referencial',
+        'base_peso_kg',
+        'base_volumen_m3',
         'importe_referencial_distribuido',
     ];
 
@@ -30,6 +32,8 @@ class GastoImportacionDistribucionPreliminar extends Model
             'compra_detalle_id' => 'integer',
             'base_cantidad' => 'decimal:4',
             'base_valor_referencial' => 'decimal:10',
+            'base_peso_kg' => 'decimal:12',
+            'base_volumen_m3' => 'decimal:12',
             'importe_referencial_distribuido' => 'decimal:2',
         ];
     }

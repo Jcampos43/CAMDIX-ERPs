@@ -22,14 +22,14 @@ class CatalogoDemostrativoServiceTest extends TestCase
         $primeraEjecucion = $servicio->sembrar($empresa);
         $segundaEjecucion = $servicio->sembrar($empresa);
 
-        $this->assertCount(8, $primeraEjecucion['creados']);
+        $this->assertCount(9, $primeraEjecucion['creados']);
         $this->assertCount(0, $primeraEjecucion['existentes']);
         $this->assertCount(0, $segundaEjecucion['creados']);
-        $this->assertCount(8, $segundaEjecucion['existentes']);
+        $this->assertCount(9, $segundaEjecucion['existentes']);
         $this->assertDatabaseCount('terceros', 2);
         $this->assertDatabaseCount('categorias_productos', 2);
         $this->assertDatabaseCount('unidades_medida', 1);
-        $this->assertDatabaseCount('productos', 2);
+        $this->assertDatabaseCount('productos', 3);
         $this->assertDatabaseCount('almacenes', 1);
         $this->assertDatabaseCount('users', 0);
 
@@ -41,6 +41,11 @@ class CatalogoDemostrativoServiceTest extends TestCase
 
         $this->assertDatabaseHas('productos', ['codigo' => 'DEMO-PROD-001', 'controla_existencias' => true]);
         $this->assertDatabaseHas('productos', ['codigo' => 'DEMO-SERV-001', 'tipo' => 'servicio', 'controla_existencias' => false]);
+        $this->assertDatabaseHas('productos', [
+            'codigo' => 'DEMO-PROD-FISICO-001',
+            'peso_unitario_kg' => '2.500000',
+            'volumen_unitario_m3' => '0.012000',
+        ]);
         $this->assertDatabaseHas('unidades_medida', ['codigo' => 'DEMO-UNID', 'codigo_sunat' => null]);
     }
 
@@ -89,10 +94,10 @@ class CatalogoDemostrativoServiceTest extends TestCase
         $servicio->sembrar($empresaA);
         $servicio->sembrar($empresaB);
 
-        $this->assertDatabaseCount('productos', 4);
+        $this->assertDatabaseCount('productos', 6);
         $this->assertDatabaseCount('terceros', 4);
-        $this->assertSame(2, Producto::query()->where('empresa_id', $empresaA->getKey())->count());
-        $this->assertSame(2, Producto::query()->where('empresa_id', $empresaB->getKey())->count());
+        $this->assertSame(3, Producto::query()->where('empresa_id', $empresaA->getKey())->count());
+        $this->assertSame(3, Producto::query()->where('empresa_id', $empresaB->getKey())->count());
         $this->assertSame(2, Producto::query()->where('codigo', 'DEMO-PROD-001')->count());
     }
 

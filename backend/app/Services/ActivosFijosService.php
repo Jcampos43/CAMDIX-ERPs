@@ -84,6 +84,7 @@ class ActivosFijosService
             $this->crearPoliticaBloqueada($empresaBloqueada, $activo, $usuario, [
                 'metodo' => $datos['metodo_depreciacion'],
                 'vida_util_meses' => (int) $datos['vida_util_meses'],
+                'tasa_periodica_porcentaje' => $datos['tasa_periodica_porcentaje'] ?? null,
                 'valor_residual' => (string) BigDecimal::of($datos['valor_residual'])->toScale(2, RoundingMode::HalfUp),
                 'inicio_periodo' => $datos['inicio_periodo'],
                 'vigente_desde' => $datos['fecha_adquisicion'],
@@ -211,6 +212,7 @@ class ActivosFijosService
             return PoliticaDepreciacionActivo::query()->create([
                 'empresa_id' => $empresa->getKey(), 'activo_fijo_id' => $activoId, 'version' => $version,
                 'metodo' => $datos['metodo_depreciacion'], 'vida_util_meses' => (int) $datos['vida_util_meses'],
+                'tasa_periodica_porcentaje' => $datos['tasa_periodica_porcentaje'] ?? null,
                 'valor_residual' => (string) BigDecimal::of($datos['valor_residual'])->toScale(2, RoundingMode::HalfUp),
                 'inicio_periodo' => $datos['inicio_periodo'], 'vigente_desde' => $datos['vigente_desde'],
                 'usuario_id' => $usuario->getKey(),
@@ -230,21 +232,35 @@ class ActivosFijosService
         $acumulada = BigDecimal::zero()->toScale(2);
         $corte = CarbonImmutable::parse($fechaCorte)->endOfDay();
 
-        if ($politica->metodo === 'lineal' && $politica->vida_util_meses > 0 && $corte->greaterThanOrEqualTo($politica->vigente_desde)) {
+        if (in_array($politica->metodo, ['lineal', 'saldo_decreciente'], true)
+            && $politica->vida_util_meses > 0 && $corte->greaterThanOrEqualTo($politica->vigente_desde)) {
             $inicioAdquisicion = CarbonImmutable::parse($activo->fecha_adquisicion)->startOfMonth();
             if ($politica->inicio_periodo === 'mes_siguiente') {
                 $inicioAdquisicion = $inicioAdquisicion->addMonthNoOverflow();
             }
             $inicioVigencia = CarbonImmutable::parse($politica->vigente_desde)->startOfMonth();
             $inicio = $inicioVigencia->greaterThan($inicioAdquisicion) ? $inicioVigencia : $inicioAdquisicion;
-            $cuota = $depreciable->dividedBy((int) $politica->vida_util_meses, 2, RoundingMode::HalfUp);
+            $cuota = $politica->metodo === 'lineal'
+                ? $depreciable->dividedBy((int) $politica->vida_util_meses, 2, RoundingMode::HalfUp)
+                : null;
+            $tasa = $politica->metodo === 'saldo_decreciente'
+                ? BigDecimal::of((string) $politica->tasa_periodica_porcentaje)->toScale(2, RoundingMode::HalfUp)
+                : null;
             for ($indice = 0; $indice < $politica->vida_util_meses; $indice++) {
                 $mes = $inicio->addMonthsNoOverflow($indice)->endOfMonth();
                 if ($mes->greaterThan($corte)) {
                     break;
                 }
                 $restante = $depreciable->minus($acumulada)->toScale(2, RoundingMode::HalfUp);
-                $importe = $indice === $politica->vida_util_meses - 1 || $cuota->isGreaterThan($restante) ? $restante : $cuota;
+                if ($politica->metodo === 'lineal') {
+                    $importe = $indice === $politica->vida_util_meses - 1 || $cuota->isGreaterThan($restante) ? $restante : $cuota;
+                } else {
+                    $importe = $restante->multipliedBy($tasa)->dividedBy('100', 2, RoundingMode::HalfUp);
+                    $importe = BigDecimal::min($restante, $importe)->toScale(2, RoundingMode::HalfUp);
+                    if ($importe->isZero()) {
+                        break;
+                    }
+                }
                 $acumulada = $acumulada->plus($importe)->toScale(2, RoundingMode::HalfUp);
                 $periodos[] = [
                     'periodo' => $mes->format('Y-m'), 'fecha' => $mes->format('Y-m-d'),
@@ -259,7 +275,9 @@ class ActivosFijosService
         return [
             'activo' => ['id' => (int) $activo->getKey(), 'codigo' => $activo->codigo, 'moneda' => $activo->moneda],
             'politica' => ['id' => (int) $politica->getKey(), 'version' => (int) $politica->version, 'metodo' => $politica->metodo,
-                'vida_util_meses' => (int) $politica->vida_util_meses, 'valor_residual' => (string) $residual,
+                'vida_util_meses' => (int) $politica->vida_util_meses,
+                'tasa_periodica_porcentaje' => $politica->tasa_periodica_porcentaje === null ? null : (string) $politica->tasa_periodica_porcentaje,
+                'valor_residual' => (string) $residual,
                 'inicio_periodo' => $politica->inicio_periodo, 'vigente_desde' => $politica->vigente_desde->format('Y-m-d')],
             'fecha_corte' => $corte->format('Y-m-d'), 'valor_adquisicion' => (string) $costo,
             'base_depreciable_preliminar' => (string) $depreciable,
@@ -298,12 +316,14 @@ class ActivosFijosService
     {
         $this->validarPolitica($activo, [
             'metodo_depreciacion' => $datos['metodo'], 'vida_util_meses' => $datos['vida_util_meses'],
+            'tasa_periodica_porcentaje' => $datos['tasa_periodica_porcentaje'] ?? null,
             'valor_residual' => $datos['valor_residual'], 'inicio_periodo' => $datos['inicio_periodo'],
         ]);
 
         return PoliticaDepreciacionActivo::query()->create([
             'empresa_id' => $empresa->getKey(), 'activo_fijo_id' => $activo->getKey(), 'version' => 1,
             'metodo' => $datos['metodo'], 'vida_util_meses' => $datos['vida_util_meses'],
+            'tasa_periodica_porcentaje' => $datos['tasa_periodica_porcentaje'] ?? null,
             'valor_residual' => $datos['valor_residual'], 'inicio_periodo' => $datos['inicio_periodo'],
             'vigente_desde' => $datos['vigente_desde'], 'usuario_id' => $usuario->getKey(),
         ]);
@@ -315,8 +335,16 @@ class ActivosFijosService
         if ($residual->isGreaterThan(BigDecimal::of($activo->valor_adquisicion))) {
             throw ValidationException::withMessages(['valor_residual' => 'El valor residual no puede superar el valor de adquisición.']);
         }
-        if ($datos['metodo_depreciacion'] === 'lineal' && (int) $datos['vida_util_meses'] < 1) {
-            throw ValidationException::withMessages(['vida_util_meses' => 'La simulación lineal requiere una vida útil de al menos un mes.']);
+        if (in_array($datos['metodo_depreciacion'], ['lineal', 'saldo_decreciente'], true) && (int) $datos['vida_util_meses'] < 1) {
+            throw ValidationException::withMessages(['vida_util_meses' => 'La simulación requiere una vida útil de al menos un mes.']);
+        }
+        if ($datos['metodo_depreciacion'] === 'saldo_decreciente') {
+            $tasa = isset($datos['tasa_periodica_porcentaje'])
+                ? BigDecimal::of((string) $datos['tasa_periodica_porcentaje'])
+                : BigDecimal::zero();
+            if ($tasa->isLessThanOrEqualTo(BigDecimal::zero()) || $tasa->isGreaterThan(BigDecimal::of('100'))) {
+                throw ValidationException::withMessages(['tasa_periodica_porcentaje' => 'La simulación por porcentaje de saldo requiere una tasa mayor que cero y no mayor a 100% por período.']);
+            }
         }
         if ($datos['metodo_depreciacion'] === 'sin_depreciacion' && (int) $datos['vida_util_meses'] !== 0) {
             throw ValidationException::withMessages(['vida_util_meses' => 'Para no depreciar, la vida útil se registra como cero.']);
@@ -360,12 +388,16 @@ class ActivosFijosService
             'fecha_baja' => $activo->fecha_baja?->format('Y-m-d'), 'motivo_baja' => $activo->motivo_baja,
             'politica_depreciacion' => $politica === null ? null : [
                 'id' => (int) $politica->getKey(), 'version' => (int) $politica->version, 'metodo' => $politica->metodo,
-                'vida_util_meses' => (int) $politica->vida_util_meses, 'valor_residual' => (string) $politica->valor_residual,
+                'vida_util_meses' => (int) $politica->vida_util_meses,
+                'tasa_periodica_porcentaje' => $politica->tasa_periodica_porcentaje === null ? null : (string) $politica->tasa_periodica_porcentaje,
+                'valor_residual' => (string) $politica->valor_residual,
                 'inicio_periodo' => $politica->inicio_periodo, 'vigente_desde' => $politica->vigente_desde->format('Y-m-d'),
             ],
             'politicas_depreciacion' => $activo->politicasDepreciacion->map(fn (PoliticaDepreciacionActivo $version): array => [
                 'id' => (int) $version->getKey(), 'version' => (int) $version->version, 'metodo' => $version->metodo,
-                'vida_util_meses' => (int) $version->vida_util_meses, 'valor_residual' => (string) $version->valor_residual,
+                'vida_util_meses' => (int) $version->vida_util_meses,
+                'tasa_periodica_porcentaje' => $version->tasa_periodica_porcentaje === null ? null : (string) $version->tasa_periodica_porcentaje,
+                'valor_residual' => (string) $version->valor_residual,
                 'inicio_periodo' => $version->inicio_periodo, 'vigente_desde' => $version->vigente_desde->format('Y-m-d'),
             ])->values(),
             'movimientos' => $activo->relationLoaded('movimientos') ? $activo->movimientos->map(fn (MovimientoActivoFijo $movimiento): array => $this->representarMovimiento($movimiento))->values() : [],

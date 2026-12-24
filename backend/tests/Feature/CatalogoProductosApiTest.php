@@ -218,6 +218,8 @@ class CatalogoProductosApiTest extends TestCase
             'unidad_medida_id' => $unidad->id,
             'precio_venta' => 25.5,
             'precio_compra_referencial' => 15,
+            'peso_unitario_kg' => '2.450000',
+            'volumen_unitario_m3' => '0.015000',
             'tipo_afectacion_tributaria' => '10',
         ])->assertCreated()
             ->assertJsonPath('producto.empresa_id', $empresa->id)
@@ -226,6 +228,8 @@ class CatalogoProductosApiTest extends TestCase
             ->assertJsonPath('producto.controla_lotes', false)
             ->assertJsonPath('producto.controla_vencimientos', false)
             ->assertJsonPath('producto.controla_series', false)
+            ->assertJsonPath('producto.peso_unitario_kg', '2.450000')
+            ->assertJsonPath('producto.volumen_unitario_m3', '0.015000')
             ->assertJsonPath('producto.tipo_afectacion_tributaria', '10');
 
         $this->solicitudConToken($token)->postJson('/api/productos', [
@@ -270,6 +274,10 @@ class CatalogoProductosApiTest extends TestCase
             ->assertJsonPath('producto.tipo_afectacion_tributaria', null);
 
         $servicio = Producto::query()->where('codigo', 'S-001')->firstOrFail();
+        $this->solicitudConToken($token)->patchJson('/api/productos/'.$servicio->id, [
+            'peso_unitario_kg' => '1.000000',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['peso_unitario_kg']);
+
         $this->solicitudConToken($token)->deleteJson('/api/productos/'.$producto->id)->assertOk();
         $this->assertSoftDeleted('productos', ['id' => $producto->id]);
 

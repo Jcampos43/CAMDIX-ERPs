@@ -137,8 +137,8 @@ class GastoImportacionPreliminarService
                 : null;
             $moneda = strtoupper((string) $datos['moneda']);
             $baseDistribucion = (string) ($datos['base_distribucion'] ?? 'cantidad');
-            if (! in_array($baseDistribucion, ['cantidad', 'valor'], true)) {
-                throw ValidationException::withMessages(['base_distribucion' => 'La base enlazada disponible debe ser cantidad o valor.']);
+            if (! in_array($baseDistribucion, ['cantidad', 'valor', 'peso', 'volumen'], true)) {
+                throw ValidationException::withMessages(['base_distribucion' => 'La base enlazada debe ser cantidad, valor, peso o volumen.']);
             }
             $solicitudCanonica = [
                 'concepto' => $concepto,
@@ -147,7 +147,7 @@ class GastoImportacionPreliminarService
                 'moneda' => $moneda,
                 'importe_referencial' => (string) $importe,
             ];
-            if ($baseDistribucion === 'valor') {
+            if ($baseDistribucion !== 'cantidad') {
                 $solicitudCanonica['base_distribucion'] = $baseDistribucion;
             }
             $hash = hash('sha256', json_encode($solicitudCanonica, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -348,7 +348,13 @@ class GastoImportacionPreliminarService
             'importe_referencial' => (string) $gasto->importe_referencial,
             'base_distribucion' => $gasto->base_distribucion ?: 'cantidad',
             'base_valor_moneda' => $gasto->base_valor_moneda,
-            'bases_distribucion_disponibles' => ['cantidad', 'valor'],
+            'bases_distribucion_disponibles' => ['cantidad', 'valor', 'peso', 'volumen'],
+            'unidad_base_distribucion' => match ($gasto->base_distribucion) {
+                'valor' => $gasto->base_valor_moneda,
+                'peso' => 'kg',
+                'volumen' => 'm³',
+                default => $distribuciones->first()?->detalleCompra?->simbolo_unidad,
+            },
             'distribuciones' => $distribuciones->map(fn ($distribucion): array => [
                 'id' => (int) $distribucion->getKey(),
                 'recepcion_compra_id' => (int) $distribucion->recepcion_compra_id,
@@ -359,6 +365,14 @@ class GastoImportacionPreliminarService
                 'base_valor_referencial' => $distribucion->base_valor_referencial === null
                     ? null
                     : (string) $distribucion->base_valor_referencial,
+                'base_peso_kg' => $distribucion->base_peso_kg === null ? null : (string) $distribucion->base_peso_kg,
+                'base_volumen_m3' => $distribucion->base_volumen_m3 === null ? null : (string) $distribucion->base_volumen_m3,
+                'unidad_base_distribucion' => match ($gasto->base_distribucion) {
+                    'valor' => $gasto->base_valor_moneda,
+                    'peso' => 'kg',
+                    'volumen' => 'm³',
+                    default => $distribucion->detalleCompra?->simbolo_unidad,
+                },
                 'importe_referencial_distribuido' => (string) $distribucion->importe_referencial_distribuido,
             ])->values()->all(),
             'estado' => 'preliminar_no_contabilizado',
@@ -366,7 +380,7 @@ class GastoImportacionPreliminarService
             'costo_capitalizado' => false,
             'inventario_actualizado' => false,
             'asiento_generado' => false,
-            'advertencia' => 'Referencia operativa preliminar; no es una factura registrada, no crea CxP, no capitaliza costos, no modifica inventario y no genera asientos. El reparto usa cantidad o valor recibido como base matemática y no constituye una política de capitalización aprobada.',
+            'advertencia' => 'Referencia operativa preliminar; no es una factura registrada, no crea CxP, no capitaliza costos, no modifica inventario y no genera asientos. El reparto usa una base recibida o una medición explícita del producto y no constituye una política de capitalización aprobada.',
         ];
     }
 
@@ -378,7 +392,7 @@ class GastoImportacionPreliminarService
             ->firstOrFail();
     }
 
-    /** @return list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_valor_moneda:string}> */
+    /** @return list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_peso_kg:?BigDecimal,base_volumen_m3:?BigDecimal,base_valor_moneda:string}> */
     private function lineasDistribuibles(Empresa $empresa, SeguimientoImportacion $embarque, string $baseDistribucion): array
     {
         $recepciones = RecepcionCompra::query()
@@ -387,7 +401,11 @@ class GastoImportacionPreliminarService
                 ->select('recepcion_compra_id')
                 ->where('empresa_id', $empresa->getKey())
                 ->where('seguimiento_importacion_id', $embarque->getKey()))
-            ->with(['detalles.detalleCompra.ordenCompra', 'detalles.devoluciones'])
+            ->with([
+                'detalles.detalleCompra.ordenCompra',
+                'detalles.detalleCompra.producto' => fn ($consulta) => $consulta->where('empresa_id', $empresa->getKey()),
+                'detalles.devoluciones',
+            ])
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
@@ -416,11 +434,41 @@ class GastoImportacionPreliminarService
                     throw ValidationException::withMessages(['seguimiento_importacion_id' => 'Una línea recibida no tiene moneda de costo verificable.']);
                 }
                 $monedasValor[$monedaValor] = true;
+                $basePeso = null;
+                $baseVolumen = null;
+                if (in_array($baseDistribucion, ['peso', 'volumen'], true)) {
+                    $compraDetalle = $detalle->detalleCompra;
+                    $producto = $compraDetalle?->producto;
+                    $atributo = $baseDistribucion === 'peso' ? 'peso_unitario_kg' : 'volumen_unitario_m3';
+                    $unidad = $baseDistribucion === 'peso' ? 'kg' : 'm³';
+                    if ($compraDetalle === null || $producto === null || $producto->empresa_id !== $empresa->getKey()) {
+                        $codigo = trim((string) ($compraDetalle?->codigo_producto ?? ''));
+                        $nombre = trim((string) ($compraDetalle?->nombre_producto ?? 'producto sin referencia'));
+                        throw ValidationException::withMessages([
+                            'base_distribucion' => "No se encontró en esta empresa el producto {$codigo} {$nombre} para verificar su medición en {$unidad}.",
+                        ]);
+                    }
+                    if ($producto->{$atributo} === null) {
+                        throw ValidationException::withMessages([
+                            'base_distribucion' => "El producto {$compraDetalle->codigo_producto} · {$compraDetalle->nombre_producto} no tiene {$atributo} configurado; registra el valor explícito en el catálogo antes de distribuir.",
+                        ]);
+                    }
+                    $baseFisica = BigDecimal::of((string) $detalle->cantidad)
+                        ->multipliedBy(BigDecimal::of((string) $producto->{$atributo}))
+                        ->toScale(12, RoundingMode::Unnecessary);
+                    if ($baseDistribucion === 'peso') {
+                        $basePeso = $baseFisica;
+                    } else {
+                        $baseVolumen = $baseFisica;
+                    }
+                }
                 $lineas[] = [
                     'recepcion_compra_id' => (int) $recepcion->getKey(),
                     'compra_detalle_id' => (int) $detalle->compra_detalle_id,
                     'base_cantidad' => BigDecimal::of((string) $detalle->cantidad)->toScale(4, RoundingMode::Unnecessary),
                     'base_valor_referencial' => BigDecimal::of((string) $detalle->costo_total)->toScale(10, RoundingMode::Unnecessary),
+                    'base_peso_kg' => $basePeso,
+                    'base_volumen_m3' => $baseVolumen,
                     'base_valor_moneda' => $monedaValor,
                 ];
             }
@@ -438,13 +486,24 @@ class GastoImportacionPreliminarService
         return $lineas;
     }
 
-    /** @param list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_valor_moneda:string}> $lineas */
+    /** @param list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_peso_kg:?BigDecimal,base_volumen_m3:?BigDecimal,base_valor_moneda:string}> $lineas */
     private function persistirDistribucion(Empresa $empresa, GastoImportacionPreliminar $gasto, array $lineas, BigDecimal $importe, string $baseDistribucion): void
     {
-        $campoBase = $baseDistribucion === 'valor' ? 'base_valor_referencial' : 'base_cantidad';
+        $campoBase = match ($baseDistribucion) {
+            'valor' => 'base_valor_referencial',
+            'peso' => 'base_peso_kg',
+            'volumen' => 'base_volumen_m3',
+            default => 'base_cantidad',
+        };
         $baseTotal = array_reduce($lineas, fn (BigDecimal $suma, array $linea): BigDecimal => $suma->plus($linea[$campoBase]), BigDecimal::zero());
         if (! $baseTotal->isGreaterThan('0')) {
-            throw ValidationException::withMessages(['seguimiento_importacion_id' => 'La base total recibida debe ser mayor que cero.']);
+            $campoError = in_array($baseDistribucion, ['peso', 'volumen'], true) ? 'base_distribucion' : 'seguimiento_importacion_id';
+            $unidad = match ($baseDistribucion) {
+                'peso' => 'kg',
+                'volumen' => 'm³',
+                default => 'unidades o importe',
+            };
+            throw ValidationException::withMessages([$campoError => "La suma de la base de {$baseDistribucion} ({$unidad}) recibida debe ser mayor que cero."]);
         }
 
         $centavos = $importe->multipliedBy('100')->toScale(0, RoundingMode::Unnecessary);
@@ -470,6 +529,8 @@ class GastoImportacionPreliminarService
                 'base_valor_referencial' => $baseDistribucion === 'valor'
                     ? (string) $linea['base_valor_referencial']
                     : null,
+                'base_peso_kg' => $baseDistribucion === 'peso' ? (string) $linea['base_peso_kg'] : null,
+                'base_volumen_m3' => $baseDistribucion === 'volumen' ? (string) $linea['base_volumen_m3'] : null,
                 'importe_referencial_distribuido' => (string) $importeLinea,
                 'created_at' => now(),
                 'updated_at' => now(),
