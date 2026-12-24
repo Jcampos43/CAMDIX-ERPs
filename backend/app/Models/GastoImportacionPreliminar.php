@@ -19,6 +19,8 @@ class GastoImportacionPreliminar extends Model
         'fecha_referencia',
         'moneda',
         'importe_referencial',
+        'base_distribucion',
+        'base_valor_moneda',
         'clave_idempotencia',
         'solicitud_hash',
     ];

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 
-const LINEA_VACIA = { cuenta_contable_id: '', glosa: '', lado: 'debe', importe: '' };
+const LINEA_VACIA = { cuenta_contable_id: '', centro_costo_id: '', glosa: '', lado: 'debe', importe: '' };
 
 function idempotencyKey() {
   if (!globalThis.crypto?.randomUUID) throw new Error('No se pudo generar una clave segura para guardar el borrador.');
@@ -16,12 +16,15 @@ function ApiError({ error, retry }) {
 export default function ContabilidadPreliminarPage({ token, company, permissions = [], readOnly = false, onNotice }) {
   const [pagina, setPagina] = useState(1);
   const [cuentasResult, setCuentasResult] = useState(null);
+  const [centrosResult, setCentrosResult] = useState(null);
   const [periodosResult, setPeriodosResult] = useState(null);
   const [borradoresResult, setBorradoresResult] = useState(null);
   const [reglasResult, setReglasResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cuentaForm, setCuentaForm] = useState({ codigo: '', nombre: '', descripcion: '' });
+  const [centroForm, setCentroForm] = useState({ codigo: '', nombre: '', descripcion: '' });
+  const [centroEditandoId, setCentroEditandoId] = useState(null);
   const [periodForm, setPeriodForm] = useState({ anio: String(new Date().getFullYear()), mes: String(new Date().getMonth() + 1) });
   const [borradorForm, setBorradorForm] = useState({ periodo_contable_id: '', fecha: new Date().toISOString().slice(0, 10), codigo_moneda: 'PEN', glosa: '', lineas: [{ ...LINEA_VACIA }, { ...LINEA_VACIA, lado: 'haber' }] });
   const [saving, setSaving] = useState('');
@@ -37,6 +40,8 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const idempotency = useRef(null);
   const canSeeAccounts = permissions.includes('contabilidad.cuentas.ver');
   const canManageAccounts = !readOnly && permissions.includes('contabilidad.cuentas.gestionar');
+  const canSeeCostCenters = permissions.includes('contabilidad.centros_costo.ver');
+  const canManageCostCenters = !readOnly && permissions.includes('contabilidad.centros_costo.gestionar');
   const canSeePeriods = permissions.includes('contabilidad.periodos.ver');
   const canManagePeriods = !readOnly && permissions.includes('contabilidad.periodos.gestionar');
   const canSeeDrafts = permissions.includes('contabilidad.comprobantes.ver');
@@ -45,11 +50,13 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const canExport = permissions.includes('reportes.exportar');
   const canCreateDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.crear');
   const accounts = collectionFrom(cuentasResult, 'cuentas_contables');
+  const costCenters = collectionFrom(centrosResult, 'centros_costo_preliminares');
   const periods = collectionFrom(periodosResult, 'periodos_contables');
   const drafts = collectionFrom(borradoresResult, 'comprobantes_contables_borrador');
   const integrationRules = collectionFrom(reglasResult, 'reglas_integracion_contable_preliminares');
   const pagination = paginationFrom(borradoresResult, 'comprobantes_contables_borrador');
   const activeAccounts = useMemo(() => accounts.filter((account) => account.activo), [accounts]);
+  const activeCostCenters = useMemo(() => costCenters.filter((center) => center.activo), [costCenters]);
   const openPeriods = useMemo(() => periods.filter((period) => period.estado === 'abierto'), [periods]);
 
   const load = useCallback(async () => {
@@ -57,14 +64,16 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     setLoading(true);
     setError('');
     try {
-      const [accountResult, periodResult, draftResult, rulesResult] = await Promise.all([
+      const [accountResult, centerResult, periodResult, draftResult, rulesResult] = await Promise.all([
         canSeeAccounts ? apiRequest(`/contabilidad/cuentas?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
+        canSeeCostCenters ? apiRequest(`/contabilidad/centros-costo${canManageCostCenters ? '?incluir_inactivos=1' : ''}`, { token }) : Promise.resolve(null),
         canSeePeriods ? apiRequest(`/contabilidad/periodos?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
         canSeeDrafts ? apiRequest(`/contabilidad/comprobantes-borrador?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
         canSeeIntegrationRules ? apiRequest('/contabilidad/reglas-integracion?page=1&por_pagina=25', { token }) : Promise.resolve(null),
       ]);
       if (current !== sequence.current) return;
       setCuentasResult(accountResult);
+      setCentrosResult(centerResult);
       setPeriodosResult(periodResult);
       setBorradoresResult(draftResult);
       setReglasResult(rulesResult);
@@ -75,7 +84,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     } finally {
       if (current === sequence.current) setLoading(false);
     }
-  }, [canSeeAccounts, canSeeDrafts, canSeeIntegrationRules, canSeePeriods, pagina, token]);
+  }, [canManageCostCenters, canSeeAccounts, canSeeCostCenters, canSeeDrafts, canSeeIntegrationRules, canSeePeriods, pagina, token]);
 
   useEffect(() => {
     // load() synchronizes permitted collections with the current company context.
@@ -92,6 +101,38 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       const response = await apiRequest('/contabilidad/cuentas', { token, method: 'POST', body: cuentaForm });
       setCuentaForm({ codigo: '', nombre: '', descripcion: '' });
       onNotice?.({ type: 'success', text: response?.message || 'Cuenta manual creada.' });
+      await load();
+    } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
+  }
+
+  async function saveCostCenter(event) {
+    event.preventDefault();
+    setFormError('');
+    setSaving('centro-costo');
+    try {
+      const body = { nombre: centroForm.nombre.trim(), descripcion: centroForm.descripcion.trim() || null };
+      const response = await apiRequest(centroEditandoId ? `/contabilidad/centros-costo/${centroEditandoId}` : '/contabilidad/centros-costo', {
+        token,
+        method: centroEditandoId ? 'PATCH' : 'POST',
+        body: centroEditandoId ? body : { codigo: centroForm.codigo.trim(), ...body },
+      });
+      setCentroForm({ codigo: '', nombre: '', descripcion: '' });
+      setCentroEditandoId(null);
+      onNotice?.({ type: 'success', text: response?.message || 'Centro de costo preliminar guardado.' });
+      await load();
+    } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
+  }
+
+  async function toggleCostCenter(center) {
+    setFormError('');
+    setSaving(`centro-costo-${center.id}`);
+    try {
+      await apiRequest(`/contabilidad/centros-costo/${center.id}`, {
+        token,
+        method: 'PATCH',
+        body: { nombre: center.nombre, descripcion: center.descripcion, activo: !center.activo },
+      });
+      onNotice?.({ type: 'success', text: center.activo ? 'Centro de costo inactivado.' : 'Centro de costo activado.' });
       await load();
     } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
   }
@@ -150,7 +191,8 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     const body = {
       fecha: borradorForm.fecha, codigo_moneda: borradorForm.codigo_moneda, glosa: borradorForm.glosa.trim(),
       lineas: borradorForm.lineas.map((line) => ({
-        cuenta_contable_id: Number(line.cuenta_contable_id), glosa: line.glosa.trim() || null,
+        cuenta_contable_id: Number(line.cuenta_contable_id), centro_costo_id: line.centro_costo_id ? Number(line.centro_costo_id) : null,
+        glosa: line.glosa.trim() || null,
         debe: line.lado === 'debe' ? line.importe : '0', haber: line.lado === 'haber' ? line.importe : '0',
       })),
     };
@@ -256,6 +298,19 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
         {loading ? <div className="table-loading" role="status">Cargando cuentas…</div> : accounts.length === 0 ? <div className="empty-state"><strong>Sin cuentas manuales</strong><p>Agrega códigos internos autorizados por tu responsable contable.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Cuentas contables manuales de la empresa</caption><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th></tr></thead><tbody>{accounts.map((account) => <tr key={account.id}><td>{account.codigo}</td><td>{account.nombre}</td><td>{account.activo ? 'Activa' : 'Inactiva'}</td></tr>)}</tbody></table></div>}
       </section>}
 
+      {canSeeCostCenters && <section className="table-card" aria-labelledby="accounting-cost-centers-title">
+        <header className="accounting-section-heading"><div><h2 id="accounting-cost-centers-title">Centros de costo</h2><p>Clasificación preliminar por empresa; no activa ni determina asientos.</p></div></header>
+        {canManageCostCenters && <form className="accounting-inline-form accounting-cost-center-form" onSubmit={saveCostCenter}>
+          {!centroEditandoId && <label><span>Código</span><input required maxLength="50" pattern="[A-Za-z0-9._-]+" value={centroForm.codigo} onChange={(event) => setCentroForm((actual) => ({ ...actual, codigo: event.target.value }))} /></label>}
+          {centroEditandoId && <p className="muted">Código estable {costCenters.find((center) => Number(center.id) === Number(centroEditandoId))?.codigo}</p>}
+          <label><span>Nombre</span><input required maxLength="160" value={centroForm.nombre} onChange={(event) => setCentroForm((actual) => ({ ...actual, nombre: event.target.value }))} /></label>
+          <label><span>Descripción</span><input maxLength="2000" value={centroForm.descripcion} onChange={(event) => setCentroForm((actual) => ({ ...actual, descripcion: event.target.value }))} /></label>
+          <button type="submit" className="primary-button" disabled={saving === 'centro-costo' || !centroForm.nombre.trim()}>{saving === 'centro-costo' ? 'Guardando…' : centroEditandoId ? 'Guardar cambios' : 'Crear centro'}</button>
+          {centroEditandoId && <button type="button" className="secondary-button" onClick={() => { setCentroEditandoId(null); setCentroForm({ codigo: '', nombre: '', descripcion: '' }); }}>Cancelar edición</button>}
+        </form>}
+        {loading ? <div className="table-loading" role="status">Cargando centros de costo…</div> : costCenters.length === 0 ? <div className="empty-state"><strong>Sin centros de costo</strong><p>La asignación es opcional y se conserva como referencia en cada línea preliminar.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Centros de costo preliminares de la empresa activa</caption><thead><tr><th>Código</th><th>Nombre</th><th>Estado</th>{canManageCostCenters && <th>Acciones</th>}</tr></thead><tbody>{costCenters.map((center) => <tr key={center.id}><td>{center.codigo}</td><td>{center.nombre}</td><td>{center.activo ? 'Activo' : 'Inactivo'}</td>{canManageCostCenters && <td><div className="accounting-cost-center-actions"><button type="button" className="action-link" onClick={() => { setCentroEditandoId(Number(center.id)); setCentroForm({ codigo: center.codigo, nombre: center.nombre, descripcion: center.descripcion || '' }); }}>Editar</button><button type="button" className="action-link" disabled={saving.startsWith('centro-costo-')} onClick={() => void toggleCostCenter(center)}>{saving === `centro-costo-${center.id}` ? 'Guardando…' : center.activo ? 'Inactivar' : 'Activar'}</button></div></td>}</tr>)}</tbody></table></div>}
+      </section>}
+
       {canSeePeriods && <section className="table-card" aria-labelledby="accounting-periods-title">
         <header className="accounting-section-heading"><div><h2 id="accounting-periods-title">Periodos mensuales</h2><p>Un periodo cerrado bloquea nuevos borradores y cambios.</p></div></header>
         {canManagePeriods && <form className="accounting-inline-form" onSubmit={savePeriod}>
@@ -276,8 +331,9 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
           <label><span>Moneda del borrador</span><input required pattern="[A-Z]{3}" maxLength="3" value={borradorForm.codigo_moneda} onChange={(event) => setBorradorForm((actual) => ({ ...actual, codigo_moneda: event.target.value.toUpperCase() }))} /></label>
           <label><span>Glosa</span><input required minLength="3" maxLength="2000" value={borradorForm.glosa} onChange={(event) => setBorradorForm((actual) => ({ ...actual, glosa: event.target.value }))} /></label>
         </div>
-        <div className="table-scroll"><table><caption className="sr-only">Líneas del comprobante preliminar</caption><thead><tr><th>Cuenta</th><th>Glosa</th><th>Lado</th><th>Importe</th><th>Acción</th></tr></thead><tbody>{borradorForm.lineas.map((line, index) => <tr key={index}>
+        <div className="table-scroll"><table><caption className="sr-only">Líneas del comprobante preliminar</caption><thead><tr><th>Cuenta</th>{canSeeCostCenters && <th>Centro de costo</th>}<th>Glosa</th><th>Lado</th><th>Importe</th><th>Acción</th></tr></thead><tbody>{borradorForm.lineas.map((line, index) => <tr key={index}>
           <td><select required aria-label={`Cuenta de línea ${index + 1}`} value={line.cuenta_contable_id} onChange={(event) => changeLine(index, 'cuenta_contable_id', event.target.value)}><option value="">Selecciona cuenta</option>{activeAccounts.map((account) => <option key={account.id} value={account.id}>{account.codigo} · {account.nombre}</option>)}</select></td>
+          {canSeeCostCenters && <td><select aria-label={`Centro de costo de línea ${index + 1}`} value={line.centro_costo_id} onChange={(event) => changeLine(index, 'centro_costo_id', event.target.value)}><option value="">Sin centro</option>{activeCostCenters.map((center) => <option key={center.id} value={center.id}>{center.codigo} · {center.nombre}</option>)}</select></td>}
           <td><input aria-label={`Glosa de línea ${index + 1}`} maxLength="255" value={line.glosa} onChange={(event) => changeLine(index, 'glosa', event.target.value)} /></td>
           <td><select aria-label={`Lado de línea ${index + 1}`} value={line.lado} onChange={(event) => changeLine(index, 'lado', event.target.value)}><option value="debe">Debe</option><option value="haber">Haber</option></select></td>
           <td><input aria-label={`Importe de línea ${index + 1}`} required inputMode="decimal" pattern="\d{1,14}(\.\d{1,2})?" value={line.importe} onChange={(event) => changeLine(index, 'importe', event.target.value)} /></td>

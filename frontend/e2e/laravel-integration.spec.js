@@ -191,6 +191,46 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const comprasEncontradas = await consultarJson(`/compras?buscar=${encodeURIComponent(numeroOrden)}&por_pagina=10`);
   const compraId = comprasEncontradas.compras.data.find((item) => item.numero === numeroOrden)?.id;
   expect(compraId).toBeTruthy();
+  const recepcionesOrden = await consultarJson(`/compras/${compraId}/recepciones`);
+  const recepcionImportada = recepcionesOrden.recepciones.data[0];
+  expect(recepcionImportada?.id).toBeTruthy();
+  const embarqueImportacion = (await enviarJson('/compras/embarques', {
+    clave_idempotencia: crypto.randomUUID(),
+    referencia_transporte: `BL-E2E-${sufijoCodigo}`,
+    transportista: 'Transportista ficticio E2E',
+    ordenes_compra_ids: [compraId],
+  })).seguimiento_importacion;
+  await enviarJson(`/compras/embarques/${embarqueImportacion.id}/recepciones`, {
+    clave_idempotencia: crypto.randomUUID(),
+    recepcion_compra_ids: [recepcionImportada.id],
+  });
+  const gastoDistribuido = await enviarJson(`/compras/embarques/${embarqueImportacion.id}/gastos-preliminares`, {
+    clave_idempotencia: crypto.randomUUID(),
+    concepto: 'Gasto logístico de prueba',
+    referencia_documental: `REF-${sufijoCodigo}`,
+    fecha_referencia: fecha,
+    moneda: 'PEN',
+    importe_referencial: '3.00',
+    base_distribucion: 'valor',
+  });
+  const gastoImportacion = gastoDistribuido.gasto_importacion_preliminar;
+  expect(gastoImportacion.base_distribucion).toBe('valor');
+  expect(gastoImportacion.distribuciones).toHaveLength(1);
+  expect(gastoImportacion.distribuciones[0].base_valor_referencial).toBe('12.0000000000');
+  expect(gastoImportacion.distribuciones[0].importe_referencial_distribuido).toBe('3.00');
+  expect(gastoImportacion.costo_capitalizado).toBe(false);
+  const resumenGasto = await consultarJson(`/compras/embarques/${embarqueImportacion.id}/gastos-preliminares/resumen`);
+  expect(resumenGasto.resumen_gastos_importacion_preliminares.monedas[0].importe_distribuido).toBe('3.00');
+  const simulacionImportacion = await enviarJson(`/compras/embarques/${embarqueImportacion.id}/liquidaciones-preliminares/simular`, {
+    clave_idempotencia: crypto.randomUUID(),
+  });
+  expect(simulacionImportacion.liquidacion_importacion_preliminar.version).toBe(1);
+  expect(simulacionImportacion.liquidacion_importacion_preliminar.estado).toBe('completa_preliminar');
+  expect(simulacionImportacion.liquidacion_importacion_preliminar.capitalizacion_inventario_habilitada).toBe(false);
+  expect(simulacionImportacion.liquidacion_importacion_preliminar.cuenta_por_pagar_creada).toBe(false);
+  expect(simulacionImportacion.liquidacion_importacion_preliminar.asiento_generado).toBe(false);
+  const liquidacionesImportacion = await consultarJson(`/compras/embarques/${embarqueImportacion.id}/liquidaciones-preliminares`);
+  expect(liquidacionesImportacion.liquidaciones_importacion_preliminares.data).toHaveLength(1);
 
   await filaCompra.getByRole('button', { name: `Ver detalle de Orden ${numeroOrden}` }).click();
   const detalleCompra = page.getByRole('dialog').last();
@@ -437,6 +477,26 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   expect(notaCredito.saldo_favor_disponible).toBe('0.00');
   const cuentaConCreditoAplicado = await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`);
   expect(cuentaConCreditoAplicado.cuenta_por_cobrar.saldo_pendiente).toBe('15.00');
+  const cuotaParaLetra = cuentaConCreditoAplicado.cuenta_por_cobrar.cuotas.find((item) => Number(item.saldo_pendiente) > 0);
+  expect(cuotaParaLetra?.saldo_pendiente).toBeTruthy();
+  const numeroLetra = `LE-E2E-${sufijoCodigo}`;
+  const letraCreada = await enviarJson('/letras-por-cobrar', {
+    cuota_id: cuotaParaLetra.id,
+    numero: numeroLetra,
+    fecha_emision: fecha,
+    fecha_vencimiento: cuotaParaLetra.fecha_vencimiento,
+    importe: cuotaParaLetra.saldo_pendiente,
+    clave_idempotencia: `letra-e2e-${suffix}`,
+  });
+  expect(letraCreada.letra_por_cobrar.estado).toBe('registrada');
+  const aceptarLetra = await request.post(`${apiBase}/letras-por-cobrar/${letraCreada.letra_por_cobrar.id}/aceptar`, {
+    headers: authorization,
+    data: {},
+  });
+  expect(aceptarLetra.status()).toBe(200);
+  expect((await aceptarLetra.json()).letra_por_cobrar.estado).toBe('aceptada');
+  const saldoTrasLetra = await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`);
+  expect(saldoTrasLetra.cuenta_por_cobrar.saldo_pendiente).toBe('15.00');
   const fechaHastaReporte = new Date(ahora);
   fechaHastaReporte.setDate(fechaHastaReporte.getDate() + 365);
   const fechaHastaReporteTexto = `${fechaHastaReporte.getFullYear()}-${String(fechaHastaReporte.getMonth() + 1).padStart(2, '0')}-${String(fechaHastaReporte.getDate()).padStart(2, '0')}`;
@@ -445,6 +505,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   const vencimientoCxCInicial = vencimientosCxCInicial.filas.find((fila) => Number(fila.cuenta_id) === Number(cuentaPorCobrar.id));
   expect(vencimientoCxCInicial?.saldo_pendiente).toBe('15.00');
   await detalleVentaParaCredito.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
+  await page.goto('/#/tesoreria/letras-por-cobrar');
+  await expect(page.getByRole('heading', { name: 'Letras por cobrar' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: numeroLetra })).toContainText('aceptada');
 
   const caja = await enviarJson('/cajas', {
     codigo: `CAJ${sufijoCodigo}`,
@@ -687,6 +750,52 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(filaSesionCaja.getByRole('button', { name: /Cerrar sesión de Caja E2E/ })).toHaveCount(0);
   const saldosDespuesDelCierre = (await consultarJson('/tesoreria/saldos')).saldos_tesoreria;
   expect(saldosDespuesDelCierre.cajas.some((item) => Number(item.sesion_caja_id) === Number(sesion.sesion_caja.id))).toBe(false);
+  await navegarA(page, /Seguimiento de importaciones/);
+  const filaEmbarque = page.getByRole('row').filter({ hasText: embarqueImportacion.referencia_transporte });
+  await filaEmbarque.getByRole('button', { name: 'Ver detalle' }).click();
+  const detalleEmbarque = page.getByRole('dialog', { name: embarqueImportacion.referencia_transporte });
+  await expect(detalleEmbarque.getByText('Versión 1', { exact: true })).toBeVisible({ timeout: 10_000 });
+  await detalleEmbarque.getByText('Versión 1', { exact: true }).click();
+  await expect(detalleEmbarque.getByRole('table', { name: /Líneas de recepción y costos importados de la versión 1/ })).toContainText('PEN 3.00');
+  await detalleEmbarque.getByRole('button', { name: 'Cerrar' }).click();
+
+  const cuentaAntesNotaDebito = (await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`)).cuenta_por_cobrar;
+  const saldoAntesNotaDebito = cuentaAntesNotaDebito.saldo_pendiente;
+  const cuotasAntesNotaDebito = cuentaAntesNotaDebito.cuotas.length;
+  await navegarA(page, 'Notas de débito');
+  await page.getByRole('button', { name: 'Nueva nota de débito' }).click();
+  const dialogoNotaDebito = page.getByRole('dialog', { name: 'Nueva nota de débito' });
+  await dialogoNotaDebito.getByLabel('Cuenta por cobrar / documento').selectOption(String(cuentaPorCobrar.id));
+  await dialogoNotaDebito.getByLabel('Fecha').fill(fecha);
+  await dialogoNotaDebito.getByLabel('Importe adicional').fill('4.00');
+  await dialogoNotaDebito.getByLabel('Motivo', { exact: true }).fill('Ajuste comercial validado');
+  const respuestaNotaDebitoPromise = page.waitForResponse((response) => (
+    response.url().endsWith('/api/notas-debito-venta') && response.request().method() === 'POST'
+  ));
+  await dialogoNotaDebito.getByRole('button', { name: 'Confirmar nota interna' }).click();
+  const respuestaNotaDebito = await respuestaNotaDebitoPromise;
+  expect(respuestaNotaDebito.status()).toBe(201);
+  const { nota_debito: notaDebito } = await respuestaNotaDebito.json();
+  expect(notaDebito.cuenta_por_cobrar_id).toBe(cuentaPorCobrar.id);
+  await expect(page.getByRole('row').filter({ hasText: notaDebito.numero })).toContainText('4.00');
+  const cuentaConNotaDebito = (await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`)).cuenta_por_cobrar;
+  expect(cuentaConNotaDebito.importe_total).toBe(cuentaAntesNotaDebito.importe_total);
+  expect(cuentaConNotaDebito.cuotas).toHaveLength(cuotasAntesNotaDebito + 1);
+  expect(cuentaConNotaDebito.saldo_pendiente).toBe((Number(saldoAntesNotaDebito) + 4).toFixed(2));
+
+  const filaNotaDebito = page.getByRole('row').filter({ hasText: notaDebito.numero });
+  await filaNotaDebito.getByLabel('Fecha de reversión').fill(fecha);
+  await filaNotaDebito.getByLabel('Motivo de reversión').fill('Reversión de aceptación E2E');
+  const respuestaReversionNotaDebitoPromise = page.waitForResponse((response) => (
+    response.url().endsWith(`/api/notas-debito-venta/${notaDebito.id}/revertir`) && response.request().method() === 'POST'
+  ));
+  await filaNotaDebito.getByRole('button', { name: 'Revertir' }).click();
+  const respuestaReversionNotaDebito = await respuestaReversionNotaDebitoPromise;
+  expect(respuestaReversionNotaDebito.status()).toBe(201);
+  await expect(filaNotaDebito).toContainText('Revertida');
+  const cuentaTrasReversionNotaDebito = (await consultarJson(`/cuentas-por-cobrar/${cuentaPorCobrar.id}`)).cuenta_por_cobrar;
+  expect(cuentaTrasReversionNotaDebito.saldo_pendiente).toBe(saldoAntesNotaDebito);
+
   expect(respuestasPermisosEfectivos.length).toBeGreaterThan(0);
   expect(respuestasPermisosEfectivos).toEqual(respuestasPermisosEfectivos.map(() => 200));
   const cierreSesion = await request.post(`${apiBase}/auth/logout`, { headers: authorization });

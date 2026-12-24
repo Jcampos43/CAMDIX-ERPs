@@ -3554,3 +3554,39 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Integración real acumulada verificada: 14 pruebas no-plataforma del lote previo + estas 2 + 1 del portal SaaS, 17 aprobadas en tres corridas distintas. No es un único lote consolidado.
 - La prueba de invitación real por correo no se ejecutó: no hay proveedor y buzón de prueba confirmado; MAIL_MAILER=array evita correo externo y no expone el token. Feature tests y E2E mock cubren API y aceptación funcional.
 - Se corrigió el E2E de activos para no depender de un selector remoto sensible a la carga inicial: API crea/traslada y React consulta/simula. Los dos recorridos finales pasaron.
+
+## Cierres de inventario, letras, distribución de importación y recuperación - 2026-12-24
+
+- Se implementaron los cierres de período con snapshot versionado, hash, eventos de cierre/reapertura, motivo obligatorio, permisos, API y pantalla React. El servicio no modifica Kardex ni genera asientos.
+- Se implementaron letras por cobrar y pagar ligadas a una cuota y a su saldo exacto, con idempotencia e historial de transiciones; no crean deuda ni movimientos de efectivo.
+- El gasto preliminar de importación ahora puede distribuirse por cantidad o valor recibido. La moneda debe coincidir; no se capitalizan gastos ni se cambia el stock/CxP.
+- Se añadieron recuperación/restablecimiento de contraseña y pantalla frontend. Los Feature/E2E usan mailer de pruebas; no se enviaron correos reales.
+- Cinco migraciones aditivas se ejecutaron en `camdix_erp_release_test_20261224_191500`: 102 Ran, 0 Pending. Antes se confirmaron conteos cero para usuarios, PAT, empresas, terceros, tokens de recuperación y operadores de plataforma; respaldo restaurado y cotejado en `camdix_restoreverify_release_test_20261224_145900`. No se tocó `camdix_erp`.
+- Pruebas dirigidas: **40/40, 325 aserciones**. Playwright UI/mock: **5/5**. Frontend unitario: **26/26**. ESLint, Vite build, Pint y `git diff --check` aprobados.
+- **Integración real:** la E2E del cierre y el recorrido Laravel integral de compra/venta/importación/letra/cobranza/conciliación pasaron contra MariaDB aislada; evidencia exacta en la sección de cierre tardío de esta fecha.
+
+## E2E real de cierres, letras e importaciones — 2026-12-24
+
+- La E2E de cierre de inventario pasó **1/1** contra React, Laravel y MariaDB aislada; comprobó cierre, reapertura con motivo y eventos persistidos.
+- La E2E integral `laravel-integration.spec.js` pasó **1/1** contra MariaDB aislada. Además del recorrido de compras, ventas, obligaciones, cobranza y conciliación, comprobó reparto preliminar de importación por valor recibido y registro/aceptación de letra sobre el saldo exacto de una cuota.
+- `php artisan route:list --path=api --except-vendor` compiló correctamente y mostró **363 rutas**.
+- La ejecución de PHPUnit completa y los checks consolidados se registrarán una vez que terminen; programación funcional sigue por debajo de 100%.
+
+## Cierre real de notas de débito e importaciones — 2026-12-24
+
+- Se incorporó la nota de débito comercial no fiscal con reversión trazable e inmutable. Agrega una cuota a la CxC ya existente y conserva documento, moneda y tipo de cambio; no duplica la deuda ni habilita emisión fiscal.
+- Se incorporó liquidación preliminar versionada del expediente de importación, con distribución e importes no distribuidos visibles por moneda; no capitaliza existencias ni reconoce CxP.
+- La protección de cierres de inventario se centralizó en los puntos de entrada y salida de `InventarioService`, rechazando movimientos cuya fecha efectiva caiga dentro de un período cerrado.
+- La migración `2026_12_24_220000_create_notas_debito_venta_tables.php` se aplicó solamente a `camdix_erp_release_test_20261224_191500`: **104 Ran / 0 Pending**. `camdix_erp` no recibió esta migración.
+- PHPUnit completo: **595 aprobadas, 7,478 aserciones**. Frontend unitario **26/26**; E2E mock dirigidas **2/2**. La E2E React–Laravel–MariaDB integral pasó **1/1** tras cubrir nota de débito/reversión y liquidación de importación. Build Vite pasó; ESLint/Pint/diff-check se validarán tras integrar el siguiente bloque.
+- El porcentaje global no se recalculó: el ERP sigue por debajo del 100%. Próxima tarea programable en curso: centros de costo opcionales en comprobantes borrador, sin contabilización definitiva; siguen abiertos los pendientes de la matriz.
+
+## Bloque de cierres, centros de costo y simulación de producción — 2026-12-24
+
+- Inventario: se centralizó el bloqueo de movimientos efectivos en períodos cerrados; cierre y reapertura mantienen snapshots/versiones y eventos auditables, sin alterar Kardex ni contabilidad.
+- Contabilidad preliminar: se añadieron centros de costo por empresa y asignación opcional a líneas de comprobante borrador, guardando snapshots; no se genera posting.
+- Fabricación: API y panel registran simulaciones de costos/WIP versionadas e inmutables, con hashes e idempotencia. La simulación no ingresa producto terminado ni escribe inventario o asientos.
+- Migraciones nuevas: `2026_12_24_221000_create_centros_costo_preliminares_table.php`, `2026_12_24_221100_grant_centros_costo_preliminares_permissions.php` y `2026_12_24_222000_create_simulaciones_costos_produccion_preliminares_table.php`. En el esquema aislado existente `camdix_erp_release_test_20261224_191500`, el estado de solo lectura fue **104 Ran / 3 Pending**; `migrate --pretend` mostró SQL para MariaDB. No se ejecutaron migraciones reales y no se modificó `camdix_erp`.
+- Verificaciones: pruebas Feature dirigidas **93/93, 2,568 aserciones**; suite PHP **605/605, 7,612 aserciones** con PHP 8.3.37; frontend **26/26**; Playwright **234 aprobadas, 18 omitidas** (integraciones MariaDB opt-in no ejecutadas en esta corrida); ESLint, Vite build, Pint y `git diff --check` aprobados.
+- Sigue pendiente ejecutar la E2E real de los centros de costo y snapshots de producción tras un preflight de datos y respaldo restaurable. La concurrencia MariaDB de las nuevas simulaciones tampoco se probó.
+- Próxima etapa programable: reporte operativo de diferencias de cambio con filtros/exportación y pruebas, sin crear un mayor general ni asientos definitivos; después atender bonificaciones comerciales y las demás brechas explícitas de `MATRIZ_COBERTURA_FUNCIONAL.md`.

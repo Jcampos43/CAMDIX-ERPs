@@ -136,13 +136,21 @@ class GastoImportacionPreliminarService
                 ? trim((string) $datos['referencia_documental'])
                 : null;
             $moneda = strtoupper((string) $datos['moneda']);
-            $hash = hash('sha256', json_encode([
+            $baseDistribucion = (string) ($datos['base_distribucion'] ?? 'cantidad');
+            if (! in_array($baseDistribucion, ['cantidad', 'valor'], true)) {
+                throw ValidationException::withMessages(['base_distribucion' => 'La base enlazada disponible debe ser cantidad o valor.']);
+            }
+            $solicitudCanonica = [
                 'concepto' => $concepto,
                 'referencia_documental' => $referencia,
                 'fecha_referencia' => $datos['fecha_referencia'],
                 'moneda' => $moneda,
                 'importe_referencial' => (string) $importe,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+            ];
+            if ($baseDistribucion === 'valor') {
+                $solicitudCanonica['base_distribucion'] = $baseDistribucion;
+            }
+            $hash = hash('sha256', json_encode($solicitudCanonica, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
             $existente = GastoImportacionPreliminar::query()
                 ->where('empresa_id', $empresaBloqueada->getKey())
@@ -156,7 +164,8 @@ class GastoImportacionPreliminarService
                 return ['gasto' => $this->cargar($empresaBloqueada, $embarque, $existente), 'creado' => false];
             }
 
-            $lineas = $this->lineasDistribuibles($empresaBloqueada, $embarque);
+            $lineas = $this->lineasDistribuibles($empresaBloqueada, $embarque, $baseDistribucion);
+            $monedaBaseValor = $baseDistribucion === 'valor' ? $lineas[0]['base_valor_moneda'] : null;
             $gasto = new GastoImportacionPreliminar;
             $gasto->forceFill([
                 'empresa_id' => $empresaBloqueada->getKey(),
@@ -167,11 +176,13 @@ class GastoImportacionPreliminarService
                 'fecha_referencia' => $datos['fecha_referencia'],
                 'moneda' => $moneda,
                 'importe_referencial' => (string) $importe,
+                'base_distribucion' => $baseDistribucion,
+                'base_valor_moneda' => $monedaBaseValor,
                 'clave_idempotencia' => $datos['clave_idempotencia'],
                 'solicitud_hash' => $hash,
             ])->save();
 
-            $this->persistirDistribucion($empresaBloqueada, $gasto, $lineas, $importe);
+            $this->persistirDistribucion($empresaBloqueada, $gasto, $lineas, $importe, $baseDistribucion);
 
             return ['gasto' => $this->cargar($empresaBloqueada, $embarque, $gasto), 'creado' => true];
         }, 3);
@@ -335,7 +346,9 @@ class GastoImportacionPreliminarService
             'fecha_referencia' => $gasto->fecha_referencia->format('Y-m-d'),
             'moneda' => $gasto->moneda,
             'importe_referencial' => (string) $gasto->importe_referencial,
-            'base_distribucion' => 'cantidad',
+            'base_distribucion' => $gasto->base_distribucion ?: 'cantidad',
+            'base_valor_moneda' => $gasto->base_valor_moneda,
+            'bases_distribucion_disponibles' => ['cantidad', 'valor'],
             'distribuciones' => $distribuciones->map(fn ($distribucion): array => [
                 'id' => (int) $distribucion->getKey(),
                 'recepcion_compra_id' => (int) $distribucion->recepcion_compra_id,
@@ -343,13 +356,17 @@ class GastoImportacionPreliminarService
                 'producto' => $distribucion->detalleCompra?->nombre_producto,
                 'codigo_producto' => $distribucion->detalleCompra?->codigo_producto,
                 'base_cantidad' => (string) $distribucion->base_cantidad,
+                'base_valor_referencial' => $distribucion->base_valor_referencial === null
+                    ? null
+                    : (string) $distribucion->base_valor_referencial,
                 'importe_referencial_distribuido' => (string) $distribucion->importe_referencial_distribuido,
             ])->values()->all(),
             'estado' => 'preliminar_no_contabilizado',
             'cuenta_por_pagar_creada' => false,
+            'costo_capitalizado' => false,
             'inventario_actualizado' => false,
             'asiento_generado' => false,
-            'advertencia' => 'Referencia operativa preliminar; no es una factura registrada, no crea CxP, no capitaliza costos, no modifica inventario y no genera asientos. Los importes se distribuyen en su moneda original solo por cantidad recibida.',
+            'advertencia' => 'Referencia operativa preliminar; no es una factura registrada, no crea CxP, no capitaliza costos, no modifica inventario y no genera asientos. El reparto usa cantidad o valor recibido como base matemática y no constituye una política de capitalización aprobada.',
         ];
     }
 
@@ -361,8 +378,8 @@ class GastoImportacionPreliminarService
             ->firstOrFail();
     }
 
-    /** @return list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal}> */
-    private function lineasDistribuibles(Empresa $empresa, SeguimientoImportacion $embarque): array
+    /** @return list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_valor_moneda:string}> */
+    private function lineasDistribuibles(Empresa $empresa, SeguimientoImportacion $embarque, string $baseDistribucion): array
     {
         $recepciones = RecepcionCompra::query()
             ->where('empresa_id', $empresa->getKey())
@@ -370,7 +387,7 @@ class GastoImportacionPreliminarService
                 ->select('recepcion_compra_id')
                 ->where('empresa_id', $empresa->getKey())
                 ->where('seguimiento_importacion_id', $embarque->getKey()))
-            ->with(['detalles.detalleCompra', 'detalles.devoluciones'])
+            ->with(['detalles.detalleCompra.ordenCompra', 'detalles.devoluciones'])
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
@@ -379,6 +396,7 @@ class GastoImportacionPreliminarService
         }
 
         $simbolos = [];
+        $monedasValor = [];
         $lineas = [];
         foreach ($recepciones as $recepcion) {
             foreach ($recepcion->detalles as $detalle) {
@@ -386,42 +404,60 @@ class GastoImportacionPreliminarService
                     throw ValidationException::withMessages(['seguimiento_importacion_id' => 'No se distribuye automáticamente sobre recepciones con devoluciones; requiere revisión manual.']);
                 }
                 $simbolo = $detalle->detalleCompra?->simbolo_unidad;
-                if (! is_string($simbolo) || trim($simbolo) === '') {
+                if ($baseDistribucion === 'cantidad' && (! is_string($simbolo) || trim($simbolo) === '')) {
                     throw ValidationException::withMessages(['seguimiento_importacion_id' => 'Una línea recibida no tiene unidad verificable.']);
                 }
-                $simbolos[$simbolo] = true;
+                if (is_string($simbolo) && trim($simbolo) !== '') {
+                    $simbolos[$simbolo] = true;
+                }
+                $orden = $detalle->detalleCompra?->ordenCompra;
+                $monedaValor = strtoupper((string) $orden?->moneda);
+                if ($monedaValor === '') {
+                    throw ValidationException::withMessages(['seguimiento_importacion_id' => 'Una línea recibida no tiene moneda de costo verificable.']);
+                }
+                $monedasValor[$monedaValor] = true;
                 $lineas[] = [
                     'recepcion_compra_id' => (int) $recepcion->getKey(),
                     'compra_detalle_id' => (int) $detalle->compra_detalle_id,
                     'base_cantidad' => BigDecimal::of((string) $detalle->cantidad)->toScale(4, RoundingMode::Unnecessary),
+                    'base_valor_referencial' => BigDecimal::of((string) $detalle->costo_total)->toScale(10, RoundingMode::Unnecessary),
+                    'base_valor_moneda' => $monedaValor,
                 ];
             }
         }
         if ($lineas === []) {
             throw ValidationException::withMessages(['seguimiento_importacion_id' => 'Las recepciones asociadas no contienen líneas para distribuir.']);
         }
-        if (count($simbolos) !== 1) {
+        if ($baseDistribucion === 'cantidad' && count($simbolos) !== 1) {
             throw ValidationException::withMessages(['seguimiento_importacion_id' => 'La distribución por cantidad requiere una unidad común; no hay conversión de unidades registrada.']);
+        }
+        if ($baseDistribucion === 'valor' && count($monedasValor) !== 1) {
+            throw ValidationException::withMessages(['seguimiento_importacion_id' => 'La distribución por valor requiere importes recibidos en una moneda de compra común; no se convierten monedas sin una política y tasa documentadas.']);
         }
 
         return $lineas;
     }
 
-    /** @param list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal}> $lineas */
-    private function persistirDistribucion(Empresa $empresa, GastoImportacionPreliminar $gasto, array $lineas, BigDecimal $importe): void
+    /** @param list<array{recepcion_compra_id:int,compra_detalle_id:int,base_cantidad:BigDecimal,base_valor_referencial:BigDecimal,base_valor_moneda:string}> $lineas */
+    private function persistirDistribucion(Empresa $empresa, GastoImportacionPreliminar $gasto, array $lineas, BigDecimal $importe, string $baseDistribucion): void
     {
-        $baseTotal = array_reduce($lineas, fn (BigDecimal $suma, array $linea): BigDecimal => $suma->plus($linea['base_cantidad']), BigDecimal::zero()->toScale(4));
+        $campoBase = $baseDistribucion === 'valor' ? 'base_valor_referencial' : 'base_cantidad';
+        $baseTotal = array_reduce($lineas, fn (BigDecimal $suma, array $linea): BigDecimal => $suma->plus($linea[$campoBase]), BigDecimal::zero());
         if (! $baseTotal->isGreaterThan('0')) {
             throw ValidationException::withMessages(['seguimiento_importacion_id' => 'La base total recibida debe ser mayor que cero.']);
         }
 
         $centavos = $importe->multipliedBy('100')->toScale(0, RoundingMode::Unnecessary);
         $restante = $centavos;
-        $ultimo = count($lineas) - 1;
+        $indicesConBase = array_keys(array_filter($lineas, static fn (array $linea): bool => $linea[$campoBase]->isGreaterThan('0')));
+        $ultimoConBase = end($indicesConBase);
         foreach ($lineas as $indice => $linea) {
-            $asignado = $indice === $ultimo
-                ? $restante
-                : $centavos->multipliedBy($linea['base_cantidad'])->dividedBy($baseTotal, 0, RoundingMode::Down);
+            $baseLinea = $linea[$campoBase];
+            $asignado = ! $baseLinea->isGreaterThan('0')
+                ? BigDecimal::zero()->toScale(0)
+                : ($indice === $ultimoConBase
+                    ? $restante
+                    : $centavos->multipliedBy($baseLinea)->dividedBy($baseTotal, 0, RoundingMode::Down));
             $restante = $restante->minus($asignado);
             $importeLinea = $asignado->dividedBy('100', 2, RoundingMode::Unnecessary);
 
@@ -431,6 +467,9 @@ class GastoImportacionPreliminarService
                 'recepcion_compra_id' => $linea['recepcion_compra_id'],
                 'compra_detalle_id' => $linea['compra_detalle_id'],
                 'base_cantidad' => (string) $linea['base_cantidad'],
+                'base_valor_referencial' => $baseDistribucion === 'valor'
+                    ? (string) $linea['base_valor_referencial']
+                    : null,
                 'importe_referencial_distribuido' => (string) $importeLinea,
                 'created_at' => now(),
                 'updated_at' => now(),

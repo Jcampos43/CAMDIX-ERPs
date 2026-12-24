@@ -1,0 +1,16 @@
+.notas-debito-page{display:grid;gap:16px}
+.notas-debito-table{min-width:1040px}
+.notas-debito-table td small{display:block;color:#64748b;font-size:11px;margin-top:4px}
+.nota-debito-modal{width:min(900px,94vw);max-height:min(90vh,850px);overflow:auto}
+.nota-debito-modal>form{display:grid;gap:12px;padding:16px}
+.nota-debito-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.nota-debito-form-grid>label,.nota-debito-reversion label{display:grid;gap:5px;color:#334155;font-size:12px;font-weight:650}
+.nota-debito-form-grid input,.nota-debito-form-grid select,.nota-debito-form-grid textarea,.nota-debito-reversion input{width:100%;min-height:38px;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;color:#172033;background:#fff;font:inherit}
+.nota-debito-form-grid textarea{resize:vertical}
+.nota-debito-motivo{grid-column:1/-1}
+.nota-debito-cuenta-resumen{display:grid;align-content:center;gap:3px;padding:10px 12px;border:1px solid var(--line,#e4e8ef);border-radius:8px;background:#f8fafc;color:#475569;font-size:11px}
+.nota-debito-cuenta-resumen strong{color:#172033;font-size:12px}
+.nota-debito-reversion{display:grid;min-width:170px;gap:6px}
+.nota-debito-reversion input{min-width:0}
+.nota-debito-modal :focus-visible,.nota-debito-reversion :focus-visible{outline:3px solid #155eef;outline-offset:2px}
+@media(max-width:700px){.nota-debito-modal{width:100vw;max-width:none;max-height:100dvh;border-radius:0}.nota-debito-form-grid{grid-template-columns:1fr}.nota-debito-motivo{grid-column:auto}.nota-debito-modal>form{padding:12px}}

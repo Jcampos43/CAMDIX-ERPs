@@ -364,6 +364,10 @@ class NotaCreditoVentaService
 
     private function saldoPendienteCuota(Empresa $empresa, CuentaPorCobrarCuota $cuota): BigDecimal
     {
+        if ($cuota->notaDebitoVenta()->whereHas('reversion')->exists()) {
+            return BigDecimal::zero()->toScale(2);
+        }
+
         $cobrado = CobroAplicacion::query()
             ->where('empresa_id', $empresa->getKey())
             ->where('cuenta_por_cobrar_cuota_id', $cuota->getKey())

@@ -6,6 +6,7 @@ use App\Models\DevolucionCompra;
 use App\Models\DevolucionVenta;
 use App\Models\Empresa;
 use App\Models\NotaCreditoVenta;
+use App\Models\NotaDebitoVenta;
 use App\Models\ReversionDevolucionCompra;
 use App\Models\ReversionDevolucionVenta;
 use App\Models\SerieDocumento;
@@ -21,6 +22,7 @@ class NumeracionDevolucionService
         'reversion_devolucion_compra' => ['codigo' => 'RDVC', 'modelo' => ReversionDevolucionCompra::class],
         'reversion_devolucion_venta' => ['codigo' => 'RDVV', 'modelo' => ReversionDevolucionVenta::class],
         'nota_credito_venta' => ['codigo' => 'NCV', 'modelo' => NotaCreditoVenta::class],
+        'nota_debito_venta' => ['codigo' => 'NDV', 'modelo' => NotaDebitoVenta::class],
     ];
 
     /**

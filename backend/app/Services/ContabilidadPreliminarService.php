@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CentroCostoPreliminar;
 use App\Models\ComprobanteContableBorrador;
 use App\Models\CuentaContable;
 use App\Models\Empresa;
@@ -10,6 +11,7 @@ use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -17,6 +19,48 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class ContabilidadPreliminarService
 {
+    public function centrosCosto(Empresa $empresa, bool $incluirInactivos = false): Collection
+    {
+        return CentroCostoPreliminar::query()->where('empresa_id', $empresa->getKey())
+            ->when(! $incluirInactivos, fn (Builder $query): Builder => $query->where('activo', true))
+            ->orderBy('codigo')->get();
+    }
+
+    public function crearCentroCosto(Empresa $empresa, User $usuario, array $datos): CentroCostoPreliminar
+    {
+        return DB::transaction(function () use ($empresa, $usuario, $datos): CentroCostoPreliminar {
+            $bloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+            $codigo = strtoupper(trim($datos['codigo']));
+            if (CentroCostoPreliminar::query()->where('empresa_id', $bloqueada->getKey())->where('codigo', $codigo)->exists()) {
+                throw ValidationException::withMessages(['codigo' => 'El código de centro de costo ya existe en la empresa.']);
+            }
+
+            return CentroCostoPreliminar::query()->create([
+                'empresa_id' => $bloqueada->getKey(),
+                'codigo' => $codigo,
+                'nombre' => trim($datos['nombre']),
+                'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
+                'activo' => true,
+                'usuario_crea_id' => $usuario->getKey(),
+            ]);
+        });
+    }
+
+    public function actualizarCentroCosto(Empresa $empresa, int $centroId, array $datos): CentroCostoPreliminar
+    {
+        return DB::transaction(function () use ($empresa, $centroId, $datos): CentroCostoPreliminar {
+            $centro = CentroCostoPreliminar::query()->where('empresa_id', $empresa->getKey())
+                ->whereKey($centroId)->lockForUpdate()->firstOrFail();
+            $centro->forceFill([
+                'nombre' => trim($datos['nombre']),
+                'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
+                'activo' => $datos['activo'] ?? $centro->activo,
+            ])->save();
+
+            return $centro->refresh();
+        });
+    }
+
     public function cuentas(Empresa $empresa, bool $incluirInactivas = false): LengthAwarePaginator
     {
         return CuentaContable::query()->where('empresa_id', $empresa->getKey())
@@ -345,7 +389,23 @@ class ContabilidadPreliminarService
             throw ValidationException::withMessages(['lineas' => 'Cada cuenta debe existir, estar activa y pertenecer a la empresa actual.']);
         }
 
-        return $lineas;
+        $centrosIds = array_values(array_unique(array_map(
+            static fn (array $linea): int => (int) $linea['centro_costo_id'],
+            array_filter($lineas, static fn (array $linea): bool => isset($linea['centro_costo_id'])),
+        )));
+        $centros = $centrosIds === [] ? collect() : CentroCostoPreliminar::query()
+            ->where('empresa_id', $empresa->getKey())->where('activo', true)->whereIn('id', $centrosIds)->get()->keyBy('id');
+        if ($centros->count() !== count($centrosIds)) {
+            throw ValidationException::withMessages(['lineas' => 'Cada centro de costo debe existir, estar activo y pertenecer a la empresa actual.']);
+        }
+
+        return array_map(static function (array $linea) use ($centros): array {
+            $centro = isset($linea['centro_costo_id']) ? $centros->get((int) $linea['centro_costo_id']) : null;
+            $linea['centro_costo_codigo'] = $centro?->codigo;
+            $linea['centro_costo_nombre'] = $centro?->nombre;
+
+            return $linea;
+        }, $lineas);
     }
 
     private function guardarLineas(ComprobanteContableBorrador $comprobante, Empresa $empresa, array $lineas): void
@@ -354,6 +414,9 @@ class ContabilidadPreliminarService
             $comprobante->lineas()->create([
                 'empresa_id' => $empresa->getKey(),
                 'cuenta_contable_id' => (int) $linea['cuenta_contable_id'],
+                'centro_costo_id' => isset($linea['centro_costo_id']) ? (int) $linea['centro_costo_id'] : null,
+                'centro_costo_codigo' => $linea['centro_costo_codigo'] ?? null,
+                'centro_costo_nombre' => $linea['centro_costo_nombre'] ?? null,
                 'numero_linea' => $indice + 1,
                 'glosa' => isset($linea['glosa']) ? trim($linea['glosa']) : null,
                 'debe' => $this->dinero((string) $linea['debe']),

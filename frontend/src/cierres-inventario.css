@@ -1,0 +1,25 @@
+.cierres-inventario-page{display:grid;gap:18px}
+.ci-close-form,.ci-detail-dialog,.ci-reopen-dialog{padding:18px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.ci-section-heading,.ci-list-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:16px}
+.ci-section-heading h2,.ci-list-heading h2{margin:0;color:#26354b;font-size:15px}
+.ci-section-heading p,.ci-list-heading p{margin:5px 0 0;color:#68768a;font-size:11px}
+.ci-fields{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr)) auto;align-items:end;gap:12px;margin-top:14px}
+.ci-fields .form-field,.ci-filter{min-width:0}
+.ci-fields .primary-button{min-height:38px}
+.ci-filter{width:min(220px,35vw)}
+.ci-table{width:100%;border-collapse:collapse;font-size:11px}
+.ci-table th,.ci-table td{padding:10px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:top;white-space:nowrap}
+.ci-table th{color:#68768a;font-size:10px;font-weight:700}
+.ci-table td code,.ci-detail-dialog header code{font-size:10px;overflow-wrap:anywhere;white-space:normal}
+.ci-status{display:inline-flex;padding:4px 8px;border-radius:999px;font-size:10px;font-weight:700}
+.ci-status-cerrado{background:#e8f4eb;color:#27643c}.ci-status-reabierto{background:#fff3df;color:#805014}
+.ci-row-actions{display:flex;align-items:center;gap:8px}.ci-row-actions .secondary-button{min-height:30px;padding:5px 9px}
+.ci-pagination{display:flex;align-items:center;justify-content:center;gap:12px;margin:14px 0;color:#58667a;font-size:11px}
+.ci-error{padding:10px 12px;border:1px solid #f0caca;border-radius:7px;background:#fff3f3;color:#983b3b;font-size:11px}
+.ci-empty{padding:18px;color:#657288;font-size:11px}
+.ci-reopen-dialog{width:min(560px,calc(100vw - 28px));display:grid;gap:14px}
+.ci-detail-dialog{width:min(1180px,calc(96vw - 28px));max-height:90vh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;overflow:hidden}
+.ci-detail-dialog header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.ci-detail-dialog header h2{margin:6px 0;color:#26354b;font-size:18px}.ci-detail-dialog header p{margin:0;color:#657288;font-size:11px;overflow-wrap:anywhere}
+.ci-detail-dialog>.table-scroll{min-height:0;overflow:auto}.ci-reopen-dialog footer{display:flex;justify-content:flex-end;gap:10px}
+@media(max-width:760px){.ci-fields{grid-template-columns:1fr}.ci-fields .primary-button{width:100%}.ci-list-heading{align-items:flex-start;flex-direction:column}.ci-filter{width:100%}.ci-detail-dialog{width:calc(100vw - 16px);max-height:94vh;padding:12px}.ci-detail-dialog .table-scroll{overflow:auto}.ci-row-actions{align-items:flex-start;flex-direction:column}}

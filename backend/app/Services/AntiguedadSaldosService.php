@@ -254,6 +254,28 @@ class AntiguedadSaldosService
             ->orderBy('cuenta.id')
             ->orderBy('cuota.numero');
 
+        if ($tipo === 'cobrar') {
+            $consulta->where(function (Builder $consulta) use ($limiteExclusivoUtc, $fechaCorte): void {
+                $consulta->whereNull('cuota.nota_debito_venta_id')
+                    ->orWhere(function (Builder $consultaNota) use ($limiteExclusivoUtc, $fechaCorte): void {
+                        $consultaNota->whereExists(function ($notas) use ($limiteExclusivoUtc, $fechaCorte): void {
+                            $notas->selectRaw('1')
+                                ->from('notas_debito_venta as nota_debito')
+                                ->whereColumn('nota_debito.empresa_id', 'cuota.empresa_id')
+                                ->whereColumn('nota_debito.id', 'cuota.nota_debito_venta_id')
+                                ->whereDate('nota_debito.fecha', '<=', $fechaCorte)
+                                ->where('nota_debito.confirmado_at', '<', $limiteExclusivoUtc);
+                        })->whereNotExists(function ($reversiones) use ($fechaCorte): void {
+                            $reversiones->selectRaw('1')
+                                ->from('reversiones_notas_debito_venta as reversion_nota')
+                                ->whereColumn('reversion_nota.empresa_id', 'cuota.empresa_id')
+                                ->whereColumn('reversion_nota.nota_debito_venta_id', 'cuota.nota_debito_venta_id')
+                                ->whereDate('reversion_nota.fecha', '<=', $fechaCorte);
+                        });
+                    });
+            });
+        }
+
         if ($config['fecha_cuenta_es_timestamp']) {
             $consulta->where('cuenta.'.$config['fecha_cuenta'], '<', $limiteExclusivoUtc);
         } else {

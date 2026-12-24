@@ -4,6 +4,7 @@ import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO } from './fech
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import RecepcionesPreliminaresProduccionPanel from './RecepcionesPreliminaresProduccionPanel.jsx';
+import SimulacionesCostoProduccionPanel from './SimulacionesCostoProduccionPanel.jsx';
 import './fabricacion-formulas.css';
 
 const FORMULARIO_VACIO = { codigo: '', formula_produccion_id: '', version_id: '', cantidad_objetivo: '', fecha_programada: '' };
@@ -654,6 +655,7 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
         <p className="formula-help">{reporteCostos.alcance}</p>
       </>}
     </section>}
+    {!cargandoDetalle && detalle && <SimulacionesCostoProduccionPanel key={`sim-costo-${company?.id}-${token}-${detalle.id}`} token={token} orden={detalle} permissions={permissions} readOnly={readOnly} onNotice={onNotice} />}
     {!cargandoDetalle && detalle && <section className="formula-detail-panel formula-reservation-panel" aria-labelledby="reservas-materiales-title">
       <header className="formula-reservation-heading"><div><span className="eyebrow">ORDEN {detalle.codigo}</span><h2 id="reservas-materiales-title">Reservas de materiales</h2></div><div className="formula-inline-actions"><span>{cargandoReservas ? 'Actualizando...' : `${reservas.length} reservas`}</span><button type="button" className="secondary-button" onClick={() => cargarReservas(detalle.id)} disabled={cargandoReservas}>Actualizar</button></div></header>
       <p className="formula-help">La planificacion no reserva automaticamente. Las reservas explicitas reducen la disponibilidad, no el stock fisico ni el kardex; la API valida el saldo del almacen al confirmar.</p>

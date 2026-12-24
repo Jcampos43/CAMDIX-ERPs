@@ -41,12 +41,20 @@ class LiquidacionFinancieraService
             'cuotas.aplicaciones.reversiones',
         ]);
         if ($esCobrar) {
-            $cuenta->loadMissing('cuotas.aplicacionesNotasCredito.nota.reversion');
+            $cuenta->loadMissing([
+                'cuotas.aplicacionesNotasCredito.nota.reversion',
+                'cuotas.notaDebitoVenta.reversion',
+            ]);
         }
         $totalPendiente = BigDecimal::zero()->toScale(2);
         $totalAplicado = BigDecimal::zero()->toScale(2);
+        $totalDebitos = BigDecimal::zero()->toScale(2);
 
         foreach ($cuenta->cuotas as $cuota) {
+            $debitoRevertido = $esCobrar && $cuota->notaDebitoVenta?->reversion !== null;
+            if ($cuota->notaDebitoVenta !== null && ! $debitoRevertido) {
+                $totalDebitos = $totalDebitos->plus((string) $cuota->notaDebitoVenta->importe_total)->toScale(2);
+            }
             $cobrado = $cuota->aplicaciones
                 ->filter(fn (Model $aplicacion): bool => $aplicacion->{$relacionOperacion}?->reversion === null)
                 ->reduce(function (BigDecimal $suma, Model $aplicacion): BigDecimal {
@@ -63,21 +71,31 @@ class LiquidacionFinancieraService
                     ->filter(fn (NotaCreditoVentaAplicacion $aplicacion): bool => $aplicacion->nota?->reversion === null)
                     ->reduce(fn (BigDecimal $suma, NotaCreditoVentaAplicacion $aplicacion): BigDecimal => $suma->plus((string) $aplicacion->importe_cuenta)->toScale(2), BigDecimal::zero()->toScale(2))
                 : BigDecimal::zero()->toScale(2);
+            if ($debitoRevertido) {
+                $cobrado = BigDecimal::zero()->toScale(2);
+                $credito = BigDecimal::zero()->toScale(2);
+            }
             $aplicado = $cobrado->plus($credito)->toScale(2);
-            $saldo = BigDecimal::of((string) $cuota->importe)->minus($aplicado)->toScale(2);
+            $saldo = $debitoRevertido
+                ? BigDecimal::zero()->toScale(2)
+                : BigDecimal::of((string) $cuota->importe)->minus($aplicado)->toScale(2);
             $cuota->setAttribute('importe_cobrado', (string) $cobrado);
             $cuota->setAttribute('importe_ajustado_por_creditos', (string) $credito);
             $cuota->setAttribute('importe_aplicado', (string) $aplicado);
             $cuota->setAttribute('saldo_pendiente', (string) $saldo);
-            $cuota->setAttribute('estado_saldo', ! $saldo->isGreaterThan('0')
+            $cuota->setAttribute('estado_saldo', $debitoRevertido
+                ? 'anulada'
+                : (! $saldo->isGreaterThan('0')
                 ? 'pagada'
-                : ($cuota->fecha_vencimiento->format('Y-m-d') < now()->toDateString() ? 'vencida' : 'pendiente'));
+                : ($cuota->fecha_vencimiento->format('Y-m-d') < now()->toDateString() ? 'vencida' : 'pendiente')));
             $totalAplicado = $totalAplicado->plus($aplicado)->toScale(2);
             $totalPendiente = $totalPendiente->plus($saldo)->toScale(2);
         }
 
         $cuenta->setAttribute('importe_aplicado', (string) $totalAplicado);
         $cuenta->setAttribute('saldo_pendiente', (string) $totalPendiente);
+        $cuenta->setAttribute('importe_debitos', (string) $totalDebitos);
+        $cuenta->setAttribute('importe_total_ajustado', (string) BigDecimal::of((string) ($esCobrar ? $cuenta->importe_total : $cuenta->total))->plus($totalDebitos)->toScale(2));
 
         return $cuenta;
     }

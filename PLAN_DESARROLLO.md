@@ -2586,3 +2586,53 @@ Este bloque prevalece sobre secciones históricas anteriores de este plan. La et
 ### Próximo bloque
 
 El bloque E2E real de solicitudes y activos está cerrado. Próximo: escoger una brecha programable del inventario/cierre o comercial de la matriz; mantener el correo de invitaciones como pendiente de entorno y no repetir la suite completa sin cambios de código pertinentes.
+
+## Avance - cierres, letras, importación y recuperación - 2026-12-24
+
+### Terminado
+
+- Inventarios: cierre/reapertura auditados de períodos terminados, con snapshot histórico por almacén/producto, versiones, hash, filtros, permisos y UI; sin afectar movimientos ni contabilización.
+- Tesorería: letras por cobrar y pagar ligadas a cuotas existentes; registro idempotente exacto, aceptación, protesto y anulación con historial. El instrumento no reemplaza ni aumenta la obligación base.
+- Importaciones: distribución preliminar por importe recibido además de por cantidad, con snapshot por recepción y moneda homogénea.
+- Identidad: recuperación de contraseña con respuesta neutral, enlace de un uso, política fuerte y revocación de PAT.
+- MariaDB aislada release_test: respaldo SHA-256 verificado mediante restauración aparte; cinco migraciones nuevas aplicadas al esquema aislado y estado 102 Ran/0 Pending. `camdix_erp` permanece intacto.
+
+### Verificación de bloque
+
+- PHPUnit dirigida: 40/40 (325 assertions); Playwright dirigido con mocks: 5/5; frontend unitario: 26/26; ESLint, build, Pint y diff-check aprobados.
+- Integración real de las nuevas operaciones contra MariaDB aún pendiente; no confundir migración aplicada con recorrido real de pantalla/API.
+
+### Orden activo
+
+1. E2E reales de cierre, letras y distribución preliminar contra MariaDB aislada; conservar fixtures y no reutilizar credenciales/datos ficticios como reales.
+2. Completar brechas comerciales verificables: nota de débito, bonificaciones y documentos de anticipo según alcance contractual existente.
+3. Completar reportes y flujos de conciliación/diferencia cambiaria que puedan operar sin posting contable definitivo.
+4. Continuar fabricación/importaciones con simulaciones versionadas; mantener bloqueados WIP/capitalización/posting definitivo sin aprobación profesional.
+5. Continuar componentes fiscales independientes verificables; emisión permanece apagada hasta validación oficial.
+
+La matriz distingue avance programable estimado, integración, aprobaciones, aceptación manual y preparación para producción. No se declara 100%.
+
+## Integración real de cierres, letras e importaciones — 2026-12-24
+
+- `laravel-cierres-inventario-integration.spec.js`: **1/1** contra MariaDB aislada; completó onboarding, cierre del período finalizado, reapertura con motivo y lectura de eventos persistidos.
+- `laravel-integration.spec.js`: **1/1**. El flujo existente de compra, venta, obligaciones, cobranza y conciliación ahora verifica el reparto preliminar de importación por valor recibido, además de registrar y aceptar una letra por cobrar vinculada al saldo exacto de una cuota.
+- `route:list --path=api --except-vendor` compiló **363 rutas**. Las cinco migraciones del bloque quedaron `Ran` en release_test (102 Ran/0 Pending); esta corrida no ejecutó migraciones.
+- Se corrigió la matriz para reflejar las integraciones ya demostradas. Permanecen brechas funcionales distintas: nota de débito/bonificación independiente, reportes cambiarios no contables, WIP/valoración configurable y ledger preliminar, entre otras.
+- La salida final de PHPUnit y de calidad se anotará tras concluir sus procesos activos; no declarar 100% de programación ni confundir la integración de estos flujos con aceptación integral del ERP.
+
+## Estado más reciente verificado — 2026-12-24
+
+- Se cerró el bloque de notas de débito internas, liquidación preliminar de importación y bloqueo de movimientos en períodos de inventario cerrados. La E2E integral real en MariaDB aislada pasó después de añadir emisión/reversión de nota de débito y validar la liquidación preliminar de importación.
+- La migración aditiva de notas de débito está `Ran` únicamente en `camdix_erp_release_test_20261224_191500` (**104 Ran / 0 Pending**); continúa sin aplicar en `camdix_erp`.
+- PHPUnit completo: **595 pruebas / 7,478 aserciones**. Frontend unitario **26/26**, E2E mock dirigida **2/2**, Vite build aprobado. El cierre final de lint, Pint y `git diff --check` se hará con el bloque de centros de costo.
+- **Orden activo:** incorporar centros de costo por empresa a comprobantes borrador, sin posting definitivo; luego continuar con WIP/valoración preliminar de fabricación, distribución/escenarios de importación, reportes contables y demás brechas programables de la matriz.
+- Sincronizar la etiqueta histórica `v0.1.0-rc.1`; los cambios nuevos permanecen locales y no se hará push. No declarar el 100%: aceptación del usuario y validaciones contables/tributarias/productivas siguen separadas.
+
+## Estado y siguiente bloque — 2026-12-24
+
+- Verificación consolidada actual: PHP **605/605 pruebas, 7,612 aserciones**; frontend unitario **26/26**; Playwright **234 aprobadas / 18 omitidas** (casos reales con MariaDB protegidos por opt-in); ESLint, Vite build, Pint y diff-check aprobados.
+- Incluidos en el bloque: cierres/reaperturas de inventario con guard de movimientos, centros de costo en comprobantes contables borrador y snapshots versionados de simulación de costo/WIP por orden. No se contabilizó ni se incorporó producto terminado.
+- El esquema aislado MariaDB consultado tiene **104 migraciones Ran y 3 Pending** para los dos bloques nuevos. SQL revisado con `migrate --pretend`; migración real no ejecutada porque sigue pendiente el preflight y respaldo restaurable compatible con la política de datos de autenticación.
+- Próximo bloque programable: reporte/exportación de diferencias de cambio operativo por período y moneda; no crear asientos. Luego implementar bonificación comercial como operación independiente solo en el alcance no fiscal ya soportado, y revisar anticipos/relaciones pendientes en la matriz.
+- Después: extender simulación de fabricación/importaciones, ledger preliminar y estados financieros simulados; dejar ejecución definitiva bloqueada por aprobación contable. Continuar piezas técnicas fiscales únicamente con artefactos verificables, sin emisión real.
+- No declarar el 100% ni la aceptación del usuario. Mantener la matriz como estado de programación por módulo, separar integración, aprobaciones profesionales, pruebas manuales y preparación productiva.

@@ -7,7 +7,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
   const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], expenseSummaryRequests: [], expenseSummaryExports: [], expenseDocumentUpload: null, expenseDocuments: [], exportUrl: null, orderRequests: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], liquidationPayload: null, liquidations: [], expenseSummaryRequests: [], expenseSummaryExports: [], expenseDocumentUpload: null, expenseDocuments: [], exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -59,6 +59,22 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
         conversion_moneda: false, costo_capitalizado: false, inventario_actualizado: false, asiento_generado: false,
         monedas: state.expenses.length ? [{ moneda: 'USD', cantidad_referencias: 1, importe_referencial: '125.50', importe_distribuido: '125.50', diferencia_referencial: '0.00', lineas_distribuidas: 1, cantidad_recepciones: 1, distribucion_completa: true }] : [],
       } });
+    }
+    if (url.pathname === '/api/compras/embarques/801/liquidaciones-preliminares' && method === 'GET') {
+      return respond(route, 200, { liquidaciones_importacion_preliminares: { data: state.liquidations, current_page: 1, last_page: 1, total: state.liquidations.length } });
+    }
+    if (url.pathname === '/api/compras/embarques/801/liquidaciones-preliminares/simular' && method === 'POST') {
+      state.liquidationPayload = request.postDataJSON();
+      const simulation = {
+        estado: 'completa_preliminar',
+        monedas_separadas: [{ moneda: 'USD', importe_referencial: '125.50', importe_distribuido: '125.50', importe_no_distribuido: '0.00' }],
+        gastos_snapshot: [],
+        lineas_recepcion_snapshot: [{ recepcion_compra_id: 711, compra_detalle_id: 1, numero_recepcion: 'REC-0711', codigo_producto: 'PR-01', producto: 'Producto demo', cantidad_recibida: '1.000000', unidad_medida: 'UND', moneda_costo_recibido: 'USD', costo_recibido: '12.00', costos_referenciales_por_moneda: { USD: '125.50' } }],
+        inconsistencias: [],
+      };
+      const liquidacion = { id: 1001, version: 1, estado: simulation.estado, creado_en: '2026-12-24T18:30:00.000Z', simulacion: simulation };
+      state.liquidations = [liquidacion];
+      return respond(route, 201, { message: 'Simulación preliminar guardada.', liquidacion_importacion_preliminar: liquidacion });
     }
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/resumen/exportar' && method === 'GET') {
       state.expenseSummaryExports.push(url);
@@ -135,13 +151,20 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   await detailDialog.getByLabel('Concepto').fill('Flete internacional de referencia');
   await detailDialog.getByLabel('Referencia de soporte').fill('COT-FLETE-01');
   await detailDialog.getByLabel('Fecha de referencia').fill('2026-12-21');
-  await detailDialog.locator('.importacion-preliminar-form select').selectOption('USD');
+  await detailDialog.locator('.importacion-preliminar-form select').first().selectOption('USD');
+  await detailDialog.getByLabel('Distribuir el importe por').selectOption('valor');
   await detailDialog.getByLabel('Importe referencial').fill('125.50');
   await detailDialog.getByRole('button', { name: 'Registrar referencia' }).click();
   await expect(detailDialog.getByText('Flete internacional de referencia')).toBeVisible();
-  expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50' });
+  expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50', base_distribucion: 'valor' });
   expect(state.expensePayload).not.toHaveProperty('empresa_id');
   expect(state.expensePayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  await detailDialog.getByRole('button', { name: 'Guardar nueva simulación' }).click();
+  await expect(detailDialog.getByText('Versión 1', { exact: true })).toBeVisible();
+  await detailDialog.getByText('Versión 1', { exact: true }).click();
+  await expect(detailDialog.getByRole('table', { name: /Líneas de recepción y costos importados de la versión 1/ })).toContainText('USD 125.50');
+  expect(state.liquidationPayload).toMatchObject({ clave_idempotencia: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
+  expect(state.liquidationPayload).not.toHaveProperty('empresa_id');
   await detailDialog.getByText('Documentos adjuntos', { exact: true }).click();
   await expect(detailDialog.getByText('Sin documentos adjuntos.')).toBeVisible();
   await detailDialog.getByLabel('Adjuntar soporte').setInputFiles({ name: 'factura-flete.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fixture') });
@@ -182,7 +205,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const receiptDialog = page.getByRole('dialog', { name: 'Vincular recepciones' });
   await receiptDialog.getByRole('checkbox', { name: /REC-0711/ }).check();
   await receiptDialog.getByRole('button', { name: 'Vincular recepciones' }).click();
-  await expect(page.getByText('REC-0711')).toBeVisible();
+  await expect(page.getByText('REC-0711', { exact: true }).last()).toBeVisible();
   expect(state.receiptPayload).toMatchObject({ recepcion_compra_ids: [711] });
   expect(state.receiptPayload).not.toHaveProperty('empresa_id');
   await detailDialog.getByRole('button', { name: 'Cerrar' }).click();

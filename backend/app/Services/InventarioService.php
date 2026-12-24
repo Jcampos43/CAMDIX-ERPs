@@ -30,6 +30,7 @@ class InventarioService
         private readonly TrazabilidadInventarioService $trazabilidad,
         private readonly ReservaInventarioService $reservas,
         private readonly ConteoTrazableInventarioService $conteosTrazables,
+        private readonly PeriodoInventarioGuard $periodosInventario,
     ) {}
 
     /**
@@ -1242,6 +1243,7 @@ class InventarioService
         bool $permitirReingresoLoteBaja = false,
         bool $permitirSeriesEnTransito = false,
     ): MovimientoInventario {
+        $this->exigirFechaEnPeriodoAbierto($empresa);
         [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
         $costoEntrada = $this->costo($costoTexto);
@@ -1301,6 +1303,7 @@ class InventarioService
         ?array $pedido = null,
         bool $marcarSeriesFaltantes = false,
     ): MovimientoInventario {
+        $this->exigirFechaEnPeriodoAbierto($empresa);
         [$producto, $almacen] = $this->resolverContextoFisico($empresa, $existencia);
         $cantidad = $this->cantidad($cantidadTexto);
         $cantidadAnterior = $this->cantidad((string) $existencia->cantidad);
@@ -1388,6 +1391,12 @@ class InventarioService
         $this->trazabilidad->validarSaldoFisico($empresa, $producto, $almacen, (string) $cantidadPosterior);
 
         return $movimiento;
+    }
+
+    private function exigirFechaEnPeriodoAbierto(Empresa $empresa): void
+    {
+        $zona = $empresa->zona_horaria ?: config('app.timezone', 'UTC');
+        $this->periodosInventario->exigirPeriodoAbierto($empresa, now($zona));
     }
 
     /** @return array{Producto, Almacen} */

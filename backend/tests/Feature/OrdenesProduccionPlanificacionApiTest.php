@@ -8,6 +8,7 @@ use App\Models\FormulaProduccionVersion;
 use App\Models\InventarioSerie;
 use App\Models\OrdenProduccion;
 use App\Models\Producto;
+use App\Models\SimulacionCostoProduccionPreliminar;
 use App\Models\UnidadMedida;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
@@ -1210,6 +1211,72 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
 
         $this->assertSame($movimientosAntes, $empresa->movimientosInventario()->count());
         $this->assertSame('planificada', OrdenProduccion::query()->where('empresa_id', $empresa->id)->findOrFail($ordenId)->estado);
+    }
+
+    public function test_simulacion_de_costo_exige_autenticacion(): void
+    {
+        $this->getJson('/api/fabricacion/ordenes/1/costos-preliminares/simulaciones')->assertUnauthorized();
+        $this->postJson('/api/fabricacion/ordenes/1/costos-preliminares/simulaciones', [])->assertUnauthorized();
+    }
+
+    public function test_versiona_simulaciones_de_costo_con_idempotencia_y_aislamiento(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('94811000981');
+        [$formulaA, $versionA] = $this->crearFormulaPublicada($empresaA, $tokenA, 'FORM-SIM-VERSION-A');
+        $ordenA = $this->crearOrden($tokenA, $formulaA, $versionA, 'OP-SIM-VERSION-A', '10.000000');
+
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('94811000982');
+        [$formulaB, $versionB] = $this->crearFormulaPublicada($empresaB, $tokenB, 'FORM-SIM-VERSION-B');
+        $ordenB = $this->crearOrden($tokenB, $formulaB, $versionB, 'OP-SIM-VERSION-B', '10.000000');
+
+        $rutaA = "/api/fabricacion/ordenes/{$ordenA}/costos-preliminares/simulaciones";
+        $rutaB = "/api/fabricacion/ordenes/{$ordenB}/costos-preliminares/simulaciones";
+        $clave = '2c0bc8f1-639f-4053-b9b7-ec90f0a88b70';
+        $datos = [
+            'unidades_procesadas' => '10.000000',
+            'unidades_buenas' => '8.000000',
+            'capacidad_normal_unidades' => '20.000000',
+            'mano_obra_directa_importe' => '100.0000000000',
+            'indirectos_variables_importe' => '20.0000000000',
+            'indirectos_fijos_incurridos_importe' => '50.0000000000',
+            'wip_final_importe' => '20.0000000000',
+            'clave_idempotencia' => $clave,
+        ];
+
+        $sinSeleccion = User::factory()->create();
+        $tokenSinSeleccion = $sinSeleccion->createToken('sin-empresa-activa')->plainTextToken;
+        $this->solicitudConToken($tokenSinSeleccion)->getJson($rutaA)->assertStatus(409);
+
+        $primera = $this->solicitudConToken($tokenA)->postJson($rutaA, $datos)
+            ->assertCreated()
+            ->assertJsonPath('repetida', false)
+            ->assertJsonPath('simulacion.version', 1)
+            ->assertJsonPath('simulacion.estado', 'preliminar_no_contabilizado')
+            ->assertJsonPath('simulacion.snapshot.supuestos.asiento_generado', false)
+            ->assertJsonPath('simulacion.snapshot.supuestos.inventario_actualizado', false)
+            ->assertJsonMissingPath('simulacion.empresa_id');
+
+        $this->solicitudConToken($tokenA)->postJson($rutaA, $datos)
+            ->assertOk()
+            ->assertJsonPath('repetida', true)
+            ->assertJsonPath('simulacion.id', $primera->json('simulacion.id'));
+        $this->solicitudConToken($tokenA)->postJson($rutaA, [...$datos, 'unidades_buenas' => '7.000000'])->assertStatus(409);
+        $this->solicitudConToken($tokenA)->getJson($rutaA)->assertOk()->assertJsonPath('simulaciones.total', 1);
+        $this->solicitudConToken($tokenA)->getJson($rutaB)->assertNotFound();
+        $this->solicitudConToken($tokenB)->getJson($rutaA)->assertNotFound();
+        $this->solicitudConToken($tokenB)->postJson($rutaA, $datos)->assertNotFound();
+        $this->solicitudConToken($tokenA)->postJson($rutaA, [...$datos, 'empresa_id' => $empresaB->id])
+            ->assertUnprocessable()->assertJsonValidationErrors('empresa_id');
+
+        $lector = User::factory()->create();
+        $empresaA->usuarios()->attach($lector->id, ['rol' => 'usuario', 'activo' => true]);
+        $tokenLector = $this->crearToken($lector, $empresaA, 'lector-simulaciones-costos');
+        $this->solicitudConToken($tokenLector)->getJson($rutaA)->assertForbidden();
+        $this->solicitudConToken($tokenLector)->postJson($rutaA, $datos)->assertForbidden();
+
+        $this->assertSame(1, SimulacionCostoProduccionPreliminar::query()->where('empresa_id', $empresaA->id)->where('orden_produccion_id', $ordenA)->count());
+        $this->assertSame(0, SimulacionCostoProduccionPreliminar::query()->where('empresa_id', $empresaB->id)->count());
+        $this->assertSame(OrdenProduccion::ESTADO_PLANIFICADA, OrdenProduccion::query()->where('empresa_id', $empresaA->id)->findOrFail($ordenA)->estado);
     }
 
     public function test_registra_resultados_parciales_idempotentes_sin_ingresar_producto_ni_costo(): void

@@ -47,6 +47,59 @@ class ContabilidadPreliminarController extends Controller
         return response()->json(['cuenta_contable' => $this->contabilidad->crearCuenta($empresa, $usuario, $datos)], 201);
     }
 
+    public function centrosCosto(Request $request): JsonResponse
+    {
+        $this->authorize('contabilidad.centros_costo.ver');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'incluir_inactivos' => ['sometimes', 'boolean'],
+        ]);
+
+        return response()->json([
+            'centros_costo_preliminares' => $this->contabilidad->centrosCosto(
+                $this->empresaActual($request),
+                (bool) ($filtros['incluir_inactivos'] ?? false),
+            ),
+        ]);
+    }
+
+    public function crearCentroCosto(Request $request): JsonResponse
+    {
+        $this->authorize('contabilidad.centros_costo.gestionar');
+        $empresa = $this->empresaActual($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'codigo' => ['required', 'string', 'max:50', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('centros_costo_preliminares', 'codigo')->where('empresa_id', $empresa->getKey())],
+            'nombre' => ['required', 'string', 'max:160'],
+            'descripcion' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'activo' => ['prohibited'],
+        ]);
+
+        return response()->json([
+            'centro_costo_preliminar' => $this->contabilidad->crearCentroCosto($empresa, $this->usuarioActual($request), $datos),
+        ], 201);
+    }
+
+    public function actualizarCentroCosto(Request $request, string $centro): JsonResponse
+    {
+        $this->authorize('contabilidad.centros_costo.gestionar');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'codigo' => ['prohibited'],
+            'nombre' => ['required', 'string', 'max:160'],
+            'descripcion' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'activo' => ['sometimes', 'boolean'],
+        ]);
+
+        return response()->json([
+            'centro_costo_preliminar' => $this->contabilidad->actualizarCentroCosto(
+                $this->empresaActual($request),
+                (int) $centro,
+                $datos,
+            ),
+        ]);
+    }
+
     public function actualizarCuenta(Request $request, string $cuenta): JsonResponse
     {
         $this->authorize('contabilidad.cuentas.gestionar');
@@ -264,8 +317,9 @@ class ContabilidadPreliminarController extends Controller
             'codigo_moneda' => ['required', 'string', 'regex:/^[A-Z]{3}$/'], 'glosa' => ['required', 'string', 'min:3', 'max:2000'],
             'clave_idempotencia' => [$crear ? 'required' : 'prohibited', 'string', 'max:100'],
             'lineas' => ['required', 'array', 'min:2', 'max:100'],
-            'lineas.*' => ['required', 'array:cuenta_contable_id,glosa,debe,haber'],
+            'lineas.*' => ['required', 'array:cuenta_contable_id,centro_costo_id,glosa,debe,haber'],
             'lineas.*.cuenta_contable_id' => ['required', 'integer', 'min:1'],
+            'lineas.*.centro_costo_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'lineas.*.glosa' => ['sometimes', 'nullable', 'string', 'max:255'],
             'lineas.*.debe' => ['required', 'string', 'regex:/^\d{1,14}(?:\.\d{1,2})?$/'],
             'lineas.*.haber' => ['required', 'string', 'regex:/^\d{1,14}(?:\.\d{1,2})?$/'],
@@ -283,6 +337,10 @@ class ContabilidadPreliminarController extends Controller
             throw ValidationException::withMessages($erroresLineas);
         }
 
+        if (collect($datos['lineas'])->contains(static fn (array $linea): bool => isset($linea['centro_costo_id']))) {
+            $this->authorize('contabilidad.centros_costo.ver');
+        }
+
         return $datos;
     }
 
@@ -298,6 +356,11 @@ class ContabilidadPreliminarController extends Controller
                 'id' => (int) $linea->getKey(), 'numero_linea' => (int) $linea->numero_linea,
                 'cuenta_contable_id' => (int) $linea->cuenta_contable_id,
                 'cuenta' => ['codigo' => $linea->cuenta?->codigo, 'nombre' => $linea->cuenta?->nombre],
+                'centro_costo_id' => $linea->centro_costo_id === null ? null : (int) $linea->centro_costo_id,
+                'centro_costo' => $linea->centro_costo_id === null ? null : [
+                    'codigo' => $linea->centro_costo_codigo,
+                    'nombre' => $linea->centro_costo_nombre,
+                ],
                 'glosa' => $linea->glosa, 'debe' => (string) $linea->debe, 'haber' => (string) $linea->haber,
             ];
         })->values()->all();

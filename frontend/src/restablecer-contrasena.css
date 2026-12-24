@@ -1,0 +1,11 @@
+.reset-password-layout{min-height:100vh;display:grid;place-items:center;padding:24px;background:linear-gradient(145deg,#eef2f8,#fff)}
+.reset-password-card{width:min(440px,100%);padding:30px;border:1px solid var(--line);border-radius:14px;background:#fff;box-shadow:0 16px 42px #14243b12}
+.reset-password-card h1{margin:10px 0 8px;color:#26354b;font-size:24px}
+.reset-password-card>p{margin:0 0 20px;color:#5f6b7d;font-size:12px;line-height:1.6}
+.reset-password-card .stack-form{margin-top:18px}
+.reset-password-card .form-field{font-size:12px}
+.reset-password-card .form-field input{margin-top:6px}
+.reset-password-success{padding:14px;border:1px solid #cdebd7;border-radius:8px;background:#effaf2;color:#28623b}
+.reset-password-success p{margin:0 0 14px;font-size:12px;line-height:1.5}
+.reset-password-success a{display:flex;align-items:center;justify-content:center;text-decoration:none}
+@media(max-width:600px){.reset-password-layout{padding:12px;background:#fff}.reset-password-card{padding:22px 16px;border:0;box-shadow:none}.reset-password-card h1{font-size:21px}}

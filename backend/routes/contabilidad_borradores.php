@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 return static function (): void {
     Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.limites'])->prefix('contabilidad')->group(function (): void {
         Route::get('/cuentas', [ContabilidadPreliminarController::class, 'cuentas'])->name('contabilidad.cuentas.index');
+        Route::get('/centros-costo', [ContabilidadPreliminarController::class, 'centrosCosto'])->name('contabilidad.centros-costo.index');
         Route::get('/periodos', [ContabilidadPreliminarController::class, 'periodos'])->name('contabilidad.periodos.index');
         Route::get('/comprobantes-borrador', [ContabilidadPreliminarController::class, 'comprobantes'])->name('contabilidad.comprobantes.index');
         Route::get('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'mostrarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.show');
@@ -16,6 +17,8 @@ return static function (): void {
         Route::middleware('suscripcion.escritura')->group(function (): void {
             Route::post('/cuentas', [ContabilidadPreliminarController::class, 'crearCuenta'])->name('contabilidad.cuentas.store');
             Route::patch('/cuentas/{cuenta}', [ContabilidadPreliminarController::class, 'actualizarCuenta'])->whereNumber('cuenta')->name('contabilidad.cuentas.update');
+            Route::post('/centros-costo', [ContabilidadPreliminarController::class, 'crearCentroCosto'])->name('contabilidad.centros-costo.store');
+            Route::patch('/centros-costo/{centro}', [ContabilidadPreliminarController::class, 'actualizarCentroCosto'])->whereNumber('centro')->name('contabilidad.centros-costo.update');
             Route::post('/periodos', [ContabilidadPreliminarController::class, 'crearPeriodo'])->name('contabilidad.periodos.store');
             Route::post('/periodos/{periodo}/cerrar', [ContabilidadPreliminarController::class, 'cerrarPeriodo'])->whereNumber('periodo')->name('contabilidad.periodos.close');
             Route::post('/periodos/{periodo}/comprobantes-borrador', [ContabilidadPreliminarController::class, 'crearBorrador'])->whereNumber('periodo')->name('contabilidad.comprobantes.store');

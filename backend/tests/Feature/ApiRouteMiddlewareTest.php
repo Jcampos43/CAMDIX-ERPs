@@ -14,6 +14,8 @@ class ApiRouteMiddlewareTest extends TestCase
         $publicas = [
             'api/auth/register',
             'api/auth/login',
+            'api/auth/forgot-password',
+            'api/auth/reset-password',
             'api/plataforma/auth/login',
             'api/invitaciones-empresa/aceptar',
             'api/invitaciones-empresa/consultar',

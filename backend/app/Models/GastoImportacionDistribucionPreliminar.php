@@ -15,6 +15,7 @@ class GastoImportacionDistribucionPreliminar extends Model
         'recepcion_compra_id',
         'compra_detalle_id',
         'base_cantidad',
+        'base_valor_referencial',
         'importe_referencial_distribuido',
     ];
 
@@ -28,6 +29,7 @@ class GastoImportacionDistribucionPreliminar extends Model
             'recepcion_compra_id' => 'integer',
             'compra_detalle_id' => 'integer',
             'base_cantidad' => 'decimal:4',
+            'base_valor_referencial' => 'decimal:10',
             'importe_referencial_distribuido' => 'decimal:2',
         ];
     }

@@ -79,7 +79,7 @@ class GastoImportacionPreliminarController extends Controller
             'empresa_id' => ['prohibited'],
             'usuario_id' => ['prohibited'],
             'seguimiento_importacion_id' => ['prohibited'],
-            'base_distribucion' => ['prohibited'],
+            'base_distribucion' => ['sometimes', 'string', 'in:cantidad,valor'],
             'clave_idempotencia' => ['required', 'uuid'],
             'concepto' => ['required', 'string', 'max:200'],
             'referencia_documental' => ['sometimes', 'nullable', 'string', 'max:120'],

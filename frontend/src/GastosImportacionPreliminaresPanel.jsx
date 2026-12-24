@@ -3,7 +3,7 @@ import { apiBlob, apiRequest } from './api';
 import './gastos-importacion-preliminares.css';
 
 const collectionFrom = (response, key) => response?.[key]?.data ?? [];
-const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '' };
+const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '', base_distribucion: 'cantidad' };
 
 function idempotencyKey() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -22,6 +22,8 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
   const [estadoCarga, setEstadoCarga] = useState({ embarqueId: null, cargando: false, error: '' });
   const [guardando, setGuardando] = useState(false);
   const [resumenEstado, setResumenEstado] = useState({ embarqueId: null, cargando: false, error: '', resumen: null });
+  const [liquidacionesEstado, setLiquidacionesEstado] = useState({ embarqueId: null, cargando: false, error: '', registros: [] });
+  const [simulandoLiquidacion, setSimulandoLiquidacion] = useState(false);
   const [exportandoResumen, setExportandoResumen] = useState(false);
   const [errorExportacion, setErrorExportacion] = useState('');
   const [documentos, setDocumentos] = useState({});
@@ -30,6 +32,7 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
   const [erroresDocumentos, setErroresDocumentos] = useState({});
   const solicitud = useRef(0);
   const solicitudResumen = useRef(0);
+  const solicitudLiquidaciones = useRef(0);
   const [borradorFormulario, setBorradorFormulario] = useState({ embarqueId: null, campos: formularioInicial });
   const formulario = borradorFormulario.embarqueId === embarqueId ? borradorFormulario.campos : formularioInicial;
   const listaVigente = lista.embarqueId === embarqueId;
@@ -42,6 +45,10 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
   const resumen = resumenVigente ? resumenEstado.resumen : null;
   const cargandoResumen = resumenVigente && resumenEstado.cargando;
   const errorResumen = resumenVigente ? resumenEstado.error : '';
+  const liquidacionesVigentes = liquidacionesEstado.embarqueId === embarqueId;
+  const liquidaciones = liquidacionesVigentes ? liquidacionesEstado.registros : [];
+  const cargandoLiquidaciones = liquidacionesVigentes && liquidacionesEstado.cargando;
+  const errorLiquidaciones = liquidacionesVigentes ? liquidacionesEstado.error : '';
 
   const cargar = useCallback(async (paginaSolicitada = 1) => {
     if (!embarqueId) {
@@ -87,19 +94,52 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
     }
   }, [embarqueId, token]);
 
+  const cargarLiquidaciones = useCallback(async () => {
+    if (!embarqueId) return;
+    const actual = ++solicitudLiquidaciones.current;
+    setLiquidacionesEstado((anterior) => ({
+      embarqueId,
+      cargando: true,
+      error: '',
+      registros: anterior.embarqueId === embarqueId ? anterior.registros : [],
+    }));
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/liquidaciones-preliminares?por_pagina=20`, { token });
+      if (solicitudLiquidaciones.current === actual) {
+        setLiquidacionesEstado({
+          embarqueId,
+          cargando: false,
+          error: '',
+          registros: collectionFrom(response, 'liquidaciones_importacion_preliminares'),
+        });
+      }
+    } catch (cause) {
+      if (solicitudLiquidaciones.current === actual) {
+        setLiquidacionesEstado({
+          embarqueId,
+          cargando: false,
+          error: cause?.message || 'No se pudieron consultar las simulaciones de liquidación.',
+          registros: [],
+        });
+      }
+    }
+  }, [embarqueId, token]);
+
   useEffect(() => {
     const temporizador = window.setTimeout(() => {
       if (embarqueId) {
         void cargar(1);
         void cargarResumen();
+        void cargarLiquidaciones();
       }
     }, 0);
     return () => {
       window.clearTimeout(temporizador);
       solicitud.current += 1;
       solicitudResumen.current += 1;
+      solicitudLiquidaciones.current += 1;
     };
-  }, [embarqueId, cargar, cargarResumen]);
+  }, [embarqueId, cargar, cargarResumen, cargarLiquidaciones]);
 
   const actualizar = (campo) => (event) => setBorradorFormulario((actual) => ({
     embarqueId,
@@ -149,6 +189,35 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
       setErrorExportacion(cause?.message || 'No se pudo exportar el resumen preliminar.');
     } finally {
       setExportandoResumen(false);
+    }
+  };
+
+  const simularLiquidacion = async () => {
+    if (!embarqueId || !puedeGestionar || simulandoLiquidacion) return;
+    setSimulandoLiquidacion(true);
+    setLiquidacionesEstado((actual) => ({
+      embarqueId,
+      cargando: actual.embarqueId === embarqueId && actual.cargando,
+      error: '',
+      registros: actual.embarqueId === embarqueId ? actual.registros : [],
+    }));
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/liquidaciones-preliminares/simular`, {
+        token,
+        method: 'POST',
+        body: { clave_idempotencia: idempotencyKey() },
+      });
+      onNotice?.(response?.message || 'Simulación preliminar guardada.');
+      await cargarLiquidaciones();
+    } catch (cause) {
+      setLiquidacionesEstado((actual) => ({
+        embarqueId,
+        cargando: false,
+        error: cause?.message || 'No se pudo guardar la simulación preliminar.',
+        registros: actual.embarqueId === embarqueId ? actual.registros : [],
+      }));
+    } finally {
+      setSimulandoLiquidacion(false);
     }
   };
 
@@ -239,6 +308,13 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
           <label>Importe referencial
             <input type="number" min="0.01" step="0.01" value={formulario.importe_referencial} onChange={actualizar('importe_referencial')} required disabled={guardando} />
           </label>
+          <label>Distribuir el importe por
+            <select value={formulario.base_distribucion} onChange={actualizar('base_distribucion')} disabled={guardando}>
+              <option value="cantidad">Cantidad recibida</option>
+              <option value="valor">Valor recibido</option>
+            </select>
+            <small>El reparto es preliminar y no capitaliza costos. Por valor, las recepciones deben compartir moneda.</small>
+          </label>
           <button className="primary-button" type="submit" disabled={guardando}>{guardando ? 'Registrando…' : 'Registrar referencia'}</button>
         </form>
       )}
@@ -261,6 +337,57 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
           <tbody>{resumen.monedas.map((moneda) => <tr key={moneda.moneda}><th scope="row">{moneda.moneda}</th><td>{moneda.cantidad_referencias}</td><td>{moneda.importe_referencial}</td><td>{moneda.importe_distribuido}</td><td>{moneda.diferencia_referencial}</td><td>{moneda.cantidad_recepciones}</td><td>{moneda.distribucion_completa ? 'Completa' : 'Revisar'}</td></tr>)}</tbody>
         </table></div>)}
       </section>
+      <section className="importacion-liquidaciones" aria-labelledby="liquidaciones-importacion-titulo">
+        <div className="section-heading">
+          <div>
+            <h4 id="liquidaciones-importacion-titulo">Simulaciones de liquidación</h4>
+            <p>Snapshots versionados de gastos distribuidos y recepciones. No capitalizan inventario ni crean CxP o asientos.</p>
+          </div>
+          {puedeGestionar && <button className="primary-button" type="button" onClick={simularLiquidacion} disabled={simulandoLiquidacion}>
+            {simulandoLiquidacion ? 'Calculando…' : 'Guardar nueva simulación'}
+          </button>}
+        </div>
+        {errorLiquidaciones && <div className="form-error" role="alert">{errorLiquidaciones}<button className="secondary-button" type="button" onClick={cargarLiquidaciones}>Reintentar</button></div>}
+        {cargandoLiquidaciones && <div className="table-loading" role="status">Consultando simulaciones…</div>}
+        {!cargandoLiquidaciones && !errorLiquidaciones && liquidaciones.length === 0 && <p className="empty-state">Todavía no hay simulaciones guardadas para este expediente.</p>}
+        {!cargandoLiquidaciones && !errorLiquidaciones && liquidaciones.length > 0 && <div className="importacion-liquidaciones-lista">
+          {liquidaciones.map((liquidacion) => {
+            const simulacion = liquidacion.simulacion || {};
+            return <details className="importacion-liquidacion" key={liquidacion.id}>
+              <summary>
+                <span><strong>Versión {liquidacion.version}</strong><small>{liquidacion.creado_en ? new Date(liquidacion.creado_en).toLocaleString() : 'Fecha no disponible'}</small></span>
+                <span className="importacion-liquidacion-estado">{liquidacion.estado}</span>
+              </summary>
+              <div className="importacion-liquidacion-contenido">
+                <div className="importacion-liquidacion-totales">
+                  {(simulacion.monedas_separadas || []).map((moneda) => <article key={moneda.moneda}>
+                    <strong>{moneda.moneda}</strong>
+                    <span>Referencial {moneda.importe_referencial}</span>
+                    <span>Distribuido {moneda.importe_distribuido}</span>
+                    <span>Pendiente {moneda.importe_no_distribuido}</span>
+                  </article>)}
+                  {(simulacion.monedas_separadas || []).length === 0 && <p className="empty-state">Sin importes referenciales por moneda.</p>}
+                </div>
+                {(simulacion.inconsistencias || []).length > 0 && <div className="form-error" role="status">Hay {simulacion.inconsistencias.length} inconsistencia(s) que requieren revisión antes de cualquier reconocimiento contable.</div>}
+                {(simulacion.lineas_recepcion_snapshot || []).length > 0 && <div className="table-scroll">
+                  <table>
+                    <caption className="sr-only">Líneas de recepción y costos importados de la versión {liquidacion.version}</caption>
+                    <thead><tr><th>Recepción</th><th>Producto</th><th>Cantidad</th><th>Costo recibido</th><th>Gastos referenciales por moneda</th></tr></thead>
+                    <tbody>{simulacion.lineas_recepcion_snapshot.map((linea, indice) => <tr key={`${linea.recepcion_compra_id}-${linea.compra_detalle_id}-${indice}`}>
+                      <td>{linea.numero_recepcion}</td>
+                      <td>{linea.codigo_producto} · {linea.producto}</td>
+                      <td>{linea.cantidad_recibida} {linea.unidad_medida}</td>
+                      <td>{linea.moneda_costo_recibido} {linea.costo_recibido}</td>
+                      <td>{Object.entries(linea.costos_referenciales_por_moneda || {}).map(([moneda, importe]) => `${moneda} ${importe}`).join(' · ') || 'Sin distribución'}</td>
+                    </tr>)}</tbody>
+                  </table>
+                </div>}
+                <p className="accounting-policy-note">Simulación inmutable; los importes de monedas distintas permanecen separados y no se suman ni convierten.</p>
+              </div>
+            </details>;
+          })}
+        </div>}
+      </section>
       {cargando && <div className="table-loading" role="status" aria-live="polite">Consultando gastos de referencia…</div>}
       {!cargando && !error && gastos.length === 0 && <p className="empty-state">No hay gastos preliminares registrados para este expediente.</p>}
       {!cargando && !error && gastos.length > 0 && (
@@ -275,7 +402,8 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
                 <td>{gasto.fecha_referencia}</td>
                 <td>{gasto.moneda} {gasto.importe_referencial}</td>
                 <td>
-                  <ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul>
+                  <small>Base: {gasto.base_distribucion === 'valor' ? `valor recibido (${gasto.base_valor_moneda || 'moneda de compra'})` : 'cantidad recibida'}</small>
+                  <ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {gasto.base_distribucion === 'valor' ? `${linea.base_valor_referencial ?? '0'} ${gasto.base_valor_moneda ?? ''}` : linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul>
                   <details onToggle={(event) => { if (event.currentTarget.open) void cargarDocumentos(gasto.id); }}>
                     <summary>Documentos adjuntos</summary>
                     {cargandoDocumentos[gasto.id] && <p role="status">Consultando documentos…</p>}

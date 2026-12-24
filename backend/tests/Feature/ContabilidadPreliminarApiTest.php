@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -79,6 +80,144 @@ class ContabilidadPreliminarApiTest extends TestCase
             'empresa_id' => $empresa->getKey(), 'id' => $primero, 'estado' => 'borrador', 'codigo_moneda' => 'PEN',
         ]);
         $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
+    }
+
+    public function test_administra_centros_de_costo_por_empresa_y_rechaza_codigos_duplicados(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+
+        $centroId = $this->solicitud($token)->postJson('/api/contabilidad/centros-costo', [
+            'codigo' => ' area-01 ', 'nombre' => 'Operaciones', 'descripcion' => 'Centro preliminar',
+        ])->assertCreated()->assertJsonPath('centro_costo_preliminar.codigo', 'AREA-01')
+            ->assertJsonPath('centro_costo_preliminar.activo', true)
+            ->json('centro_costo_preliminar.id');
+
+        $this->solicitud($token)->postJson('/api/contabilidad/centros-costo', [
+            'codigo' => 'area-01', 'nombre' => 'Código repetido',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['codigo']);
+        $this->solicitud($token)->postJson('/api/contabilidad/centros-costo', [
+            'empresa_id' => $empresa->getKey(), 'codigo' => 'AREA-02', 'nombre' => 'Contexto del cliente',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $this->solicitud($token)->getJson('/api/contabilidad/centros-costo')->assertOk()
+            ->assertJsonCount(1, 'centros_costo_preliminares');
+        $this->solicitud($token)->patchJson('/api/contabilidad/centros-costo/'.$centroId, [
+            'nombre' => 'Operaciones actualizadas', 'descripcion' => null, 'activo' => false,
+        ])->assertOk()->assertJsonPath('centro_costo_preliminar.nombre', 'Operaciones actualizadas')
+            ->assertJsonPath('centro_costo_preliminar.descripcion', null)
+            ->assertJsonPath('centro_costo_preliminar.activo', false);
+        $this->solicitud($token)->getJson('/api/contabilidad/centros-costo')->assertOk()
+            ->assertJsonCount(0, 'centros_costo_preliminares');
+        $this->solicitud($token)->getJson('/api/contabilidad/centros-costo?incluir_inactivos=1')->assertOk()
+            ->assertJsonCount(1, 'centros_costo_preliminares');
+        $this->solicitud($token)->patchJson('/api/contabilidad/centros-costo/'.$centroId, [
+            'codigo' => 'CAMBIO-CODIGO', 'nombre' => 'No debe cambiar',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['codigo']);
+
+        $this->assertDatabaseHas('centros_costo_preliminares', [
+            'id' => $centroId, 'empresa_id' => $empresa->getKey(), 'codigo' => 'AREA-01', 'activo' => false,
+        ]);
+    }
+
+    public function test_linea_de_borrador_usa_centro_activo_de_empresa_actual_y_guarda_snapshot(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $centroA = $this->solicitud($tokenA)->postJson('/api/contabilidad/centros-costo', [
+            'codigo' => 'VENTAS', 'nombre' => 'Ventas A',
+        ])->assertCreated()->json('centro_costo_preliminar.id');
+        $centroInactivoA = $this->solicitud($tokenA)->postJson('/api/contabilidad/centros-costo', [
+            'codigo' => 'INACTIVO', 'nombre' => 'Centro inactivo',
+        ])->assertCreated()->json('centro_costo_preliminar.id');
+        $this->solicitud($tokenA)->patchJson('/api/contabilidad/centros-costo/'.$centroInactivoA, [
+            'nombre' => 'Centro inactivo', 'activo' => false,
+        ])->assertOk();
+        $centroB = $this->solicitud($tokenB)->postJson('/api/contabilidad/centros-costo', [
+            'codigo' => 'VENTAS', 'nombre' => 'Ventas B',
+        ])->assertCreated()->json('centro_costo_preliminar.id');
+
+        $cuentaA = $this->crearCuenta($tokenA, 'CC-D-1', 'Debe A');
+        $cuentaHaberA = $this->crearCuenta($tokenA, 'CC-H-1', 'Haber A');
+        $periodoA = $this->crearPeriodo($tokenA);
+        $base = [
+            'fecha' => '2026-12-23', 'codigo_moneda' => 'PEN', 'glosa' => 'Borrador con centro',
+            'clave_idempotencia' => 'centro-costo-borrador',
+            'lineas' => [
+                ['cuenta_contable_id' => $cuentaA, 'debe' => '8.00', 'haber' => '0'],
+                ['cuenta_contable_id' => $cuentaHaberA, 'debe' => '0', 'haber' => '8.00'],
+            ],
+        ];
+
+        $ajeno = $base;
+        $ajeno['clave_idempotencia'] = 'centro-ajeno';
+        $ajeno['lineas'][0]['centro_costo_id'] = $centroB;
+        $this->solicitud($tokenA)->postJson("/api/contabilidad/periodos/{$periodoA}/comprobantes-borrador", $ajeno)
+            ->assertUnprocessable()->assertJsonValidationErrors(['lineas']);
+
+        $inactivo = $base;
+        $inactivo['clave_idempotencia'] = 'centro-inactivo';
+        $inactivo['lineas'][0]['centro_costo_id'] = $centroInactivoA;
+        $this->solicitud($tokenA)->postJson("/api/contabilidad/periodos/{$periodoA}/comprobantes-borrador", $inactivo)
+            ->assertUnprocessable()->assertJsonValidationErrors(['lineas']);
+
+        $base['lineas'][0]['centro_costo_id'] = $centroA;
+        $comprobanteId = $this->solicitud($tokenA)->postJson("/api/contabilidad/periodos/{$periodoA}/comprobantes-borrador", $base)
+            ->assertCreated()->assertJsonPath('comprobante_contable_borrador.estado', 'borrador')
+            ->assertJsonPath('comprobante_contable_borrador.lineas.0.centro_costo.codigo', 'VENTAS')
+            ->assertJsonPath('comprobante_contable_borrador.lineas.0.centro_costo.nombre', 'Ventas A')
+            ->json('comprobante_contable_borrador.id');
+        $this->assertDatabaseHas('comprobante_contable_borrador_lineas', [
+            'empresa_id' => $empresaA->getKey(), 'centro_costo_id' => $centroA,
+            'centro_costo_codigo' => 'VENTAS', 'centro_costo_nombre' => 'Ventas A',
+        ]);
+
+        $sinCentro = $base;
+        $sinCentro['clave_idempotencia'] = 'centro-opcional';
+        unset($sinCentro['lineas'][0]['centro_costo_id']);
+        $this->solicitud($tokenA)->postJson("/api/contabilidad/periodos/{$periodoA}/comprobantes-borrador", $sinCentro)
+            ->assertCreated()->assertJsonPath('comprobante_contable_borrador.lineas.0.centro_costo_id', null);
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/comprobantes-borrador/'.$comprobanteId)->assertOk()
+            ->assertJsonPath('comprobante_contable_borrador.lineas.0.centro_costo.codigo', 'VENTAS');
+
+        $usuarioBorrador = User::factory()->create();
+        $empresaA->usuarios()->attach($usuarioBorrador->getKey(), ['rol' => 'lector', 'activo' => true]);
+        $rolBorrador = Role::query()->create([
+            'name' => 'preparador-borradores-'.$empresaA->getKey(), 'guard_name' => 'web', 'empresa_id' => $empresaA->getKey(),
+        ]);
+        $permisoBorrador = Permission::query()->where('name', 'contabilidad.comprobantes.borrador.crear')->where('guard_name', 'web')->firstOrFail();
+        $rolBorrador->givePermissionTo($permisoBorrador);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($empresaA->getKey());
+        $usuarioBorrador->assignRole($rolBorrador);
+        app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+        $tokenBorrador = $this->token($usuarioBorrador, $empresaA, 'borrador-sin-centros');
+        $sinPermisoCentro = $base;
+        $sinPermisoCentro['clave_idempotencia'] = 'centro-sin-permiso';
+        $this->solicitud($tokenBorrador)->postJson("/api/contabilidad/periodos/{$periodoA}/comprobantes-borrador", $sinPermisoCentro)
+            ->assertForbidden();
+
+        $this->assertDatabaseMissing('comprobante_contable_borrador_lineas', [
+            'empresa_id' => $empresaA->getKey(), 'centro_costo_id' => $centroB,
+        ]);
+        $this->assertDatabaseHas('centros_costo_preliminares', ['id' => $centroB, 'empresa_id' => $empresaB->getKey()]);
+        $this->assertDatabaseCount('comprobantes_contables_borrador', 2);
+    }
+
+    public function test_permisos_de_centros_se_provisionan_por_capacidad_y_sin_plataforma(): void
+    {
+        [$empresa] = $this->prepararAdministrador();
+        $migracion = require database_path('migrations/2026_12_24_221100_grant_centros_costo_preliminares_permissions.php');
+        $migracion->up();
+        $migracion->up();
+
+        foreach (['administrador', 'gerente', 'contabilidad'] as $codigo) {
+            $rol = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', $codigo)->firstOrFail();
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.centros_costo.ver')->exists());
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.centros_costo.gestionar')->exists());
+            $this->assertFalse($rol->permissions()->where('name', 'like', 'plataforma.%')->exists());
+        }
+        $supervisor = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', 'supervisor')->firstOrFail();
+        $this->assertTrue($supervisor->permissions()->where('name', 'contabilidad.centros_costo.ver')->exists());
+        $this->assertFalse($supervisor->permissions()->where('name', 'contabilidad.centros_costo.gestionar')->exists());
     }
 
     public function test_balanza_preliminar_agrega_borradores_por_cuenta_y_moneda_sin_publicar_saldos(): void

@@ -317,6 +317,11 @@ class Empresa extends Model
         return $this->hasMany(NotaCreditoVenta::class, 'empresa_id');
     }
 
+    public function notasDebitoVenta(): HasMany
+    {
+        return $this->hasMany(NotaDebitoVenta::class, 'empresa_id');
+    }
+
     public function entregasServicioVenta(): HasMany
     {
         return $this->hasMany(EntregaServicioVenta::class, 'empresa_id');

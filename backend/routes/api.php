@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\AlmacenController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CajaController;
 use App\Http\Controllers\Api\CategoriaProductoController;
+use App\Http\Controllers\Api\CierreInventarioController;
 use App\Http\Controllers\Api\CobroController;
 use App\Http\Controllers\Api\CompraController;
 use App\Http\Controllers\Api\ConciliacionBancariaController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\Api\FormulaProduccionController;
 use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\InventarioReservaController;
 use App\Http\Controllers\Api\InventarioTrazabilidadController;
+use App\Http\Controllers\Api\LetraCambioController;
 use App\Http\Controllers\Api\ListaPrecioController;
 use App\Http\Controllers\Api\MedioPagoController;
 use App\Http\Controllers\Api\MovimientoTesoreriaController;
@@ -35,6 +37,7 @@ use App\Http\Controllers\Api\PlataformaController;
 use App\Http\Controllers\Api\PoliticaContableController;
 use App\Http\Controllers\Api\PrevisualizacionCostosContablesController;
 use App\Http\Controllers\Api\ProductoController;
+use App\Http\Controllers\Api\RecuperacionContrasenaController;
 use App\Http\Controllers\Api\ReportesController;
 use App\Http\Controllers\Api\ResultadoPreliminarProduccionController;
 use App\Http\Controllers\Api\ReversionDevolucionCompraController;
@@ -59,6 +62,8 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('auth')->middleware('throttle:auth-publico')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/forgot-password', [RecuperacionContrasenaController::class, 'solicitar']);
+    Route::post('/reset-password', [RecuperacionContrasenaController::class, 'restablecer']);
 });
 
 // Rutas protegidas por Sanctum
@@ -165,6 +170,18 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/notas-credito-venta/{nota}/revertir', [NotaCreditoVentaController::class, 'revertir']);
     Route::get('/cuentas-por-pagar', [CuentaPorPagarController::class, 'index']);
     Route::get('/cuentas-por-pagar/{cuenta}', [CuentaPorPagarController::class, 'show']);
+    Route::get('/letras-por-cobrar', [LetraCambioController::class, 'indexPorCobrar']);
+    Route::post('/letras-por-cobrar', [LetraCambioController::class, 'crearPorCobrar']);
+    Route::get('/letras-por-cobrar/{letra}', [LetraCambioController::class, 'mostrarPorCobrar'])->whereNumber('letra');
+    Route::post('/letras-por-cobrar/{letra}/aceptar', [LetraCambioController::class, 'aceptarPorCobrar'])->whereNumber('letra');
+    Route::post('/letras-por-cobrar/{letra}/protestar', [LetraCambioController::class, 'protestarPorCobrar'])->whereNumber('letra');
+    Route::post('/letras-por-cobrar/{letra}/anular', [LetraCambioController::class, 'anularPorCobrar'])->whereNumber('letra');
+    Route::get('/letras-por-pagar', [LetraCambioController::class, 'indexPorPagar']);
+    Route::post('/letras-por-pagar', [LetraCambioController::class, 'crearPorPagar']);
+    Route::get('/letras-por-pagar/{letra}', [LetraCambioController::class, 'mostrarPorPagar'])->whereNumber('letra');
+    Route::post('/letras-por-pagar/{letra}/aceptar', [LetraCambioController::class, 'aceptarPorPagar'])->whereNumber('letra');
+    Route::post('/letras-por-pagar/{letra}/protestar', [LetraCambioController::class, 'protestarPorPagar'])->whereNumber('letra');
+    Route::post('/letras-por-pagar/{letra}/anular', [LetraCambioController::class, 'anularPorPagar'])->whereNumber('letra');
     Route::get('/facturas-proveedor', [FacturaProveedorController::class, 'index']);
     Route::post('/facturas-proveedor', [FacturaProveedorController::class, 'store']);
     Route::get('/facturas-proveedor/{factura}', [FacturaProveedorController::class, 'show']);
@@ -258,6 +275,11 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::delete('/almacenes/{almacen}', [AlmacenController::class, 'destroy']);
 
     Route::get('/inventario/existencias', [InventarioController::class, 'existencias']);
+    Route::get('/inventario/cierres', [CierreInventarioController::class, 'index']);
+    Route::post('/inventario/cierres', [CierreInventarioController::class, 'store']);
+    Route::get('/inventario/cierres/{cierre}/detalles', [CierreInventarioController::class, 'detalles'])->whereNumber('cierre');
+    Route::get('/inventario/cierres/{cierre}', [CierreInventarioController::class, 'show'])->whereNumber('cierre');
+    Route::post('/inventario/cierres/{cierre}/reabrir', [CierreInventarioController::class, 'reabrir'])->whereNumber('cierre');
     Route::get('/inventario/lotes', [InventarioTrazabilidadController::class, 'lotes']);
     Route::get('/inventario/lotes/{lote}', [InventarioTrazabilidadController::class, 'verLote'])->whereNumber('lote');
     Route::get('/inventario/series', [InventarioTrazabilidadController::class, 'series']);
@@ -402,7 +424,10 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 });
 
 (require __DIR__.'/importaciones_gastos.php')();
+(require __DIR__.'/importaciones_liquidaciones.php')();
+(require __DIR__.'/notas_debito_venta.php')();
 (require __DIR__.'/contabilidad_borradores.php')();
+(require __DIR__.'/fabricacion_costos_preliminares.php')();
 (require __DIR__.'/invitaciones_empresa.php')();
 (require __DIR__.'/solicitudes_compra.php')();
 (require __DIR__.'/activos_fijos.php')();

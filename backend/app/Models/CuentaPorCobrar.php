@@ -54,4 +54,9 @@ class CuentaPorCobrar extends Model
     {
         return $this->hasMany(CuentaPorCobrarCuota::class, 'cuenta_por_cobrar_id')->orderBy('numero');
     }
+
+    public function notasDebitoVenta(): HasMany
+    {
+        return $this->hasMany(NotaDebitoVenta::class, 'cuenta_por_cobrar_id');
+    }
 }

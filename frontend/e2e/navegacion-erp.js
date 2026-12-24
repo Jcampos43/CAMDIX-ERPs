@@ -6,6 +6,7 @@ const ITEMS = [
   { label: 'Pedidos', route: 'comercial/pedidos', group: 'Comercial', aliases: ['Ventas', 'Pedidos'] },
   { label: 'Notas de venta', route: 'comercial/notas-de-venta', group: 'Comercial', aliases: ['Notas de venta'] },
   { label: 'Documentos de venta', route: 'comercial/documentos-de-venta', group: 'Comercial', aliases: ['Documentos de venta'] },
+  { label: 'Notas de débito', route: 'comercial/notas-de-debito', group: 'Comercial', aliases: ['Notas de débito'] },
   { label: 'Listas de precios', route: 'comercial/listas-de-precios', group: 'Comercial', aliases: ['Listas de precios'] },
   { label: 'Reportes', route: 'comercial/reportes', group: 'Comercial', aliases: ['Reportes'] },
   { label: 'Órdenes y recepciones', route: 'compras/ordenes-y-recepciones', group: 'Compras', aliases: ['Compras', 'Órdenes y recepciones'] },

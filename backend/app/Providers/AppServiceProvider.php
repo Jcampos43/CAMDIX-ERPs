@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Support\PermisosPorEmpresaRegistrar;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -25,6 +26,17 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->app->singleton(PermissionRegistrar::class, PermisosPorEmpresaRegistrar::class);
+
+        ResetPassword::createUrlUsing(function ($usuario, string $token): string {
+            $base = rtrim((string) config('app.frontend_url'), '/');
+            $parametros = http_build_query([
+                'accion' => 'restablecer-contrasena',
+                'token' => $token,
+                'email' => $usuario->getEmailForPasswordReset(),
+            ], '', '&', PHP_QUERY_RFC3986);
+
+            return $base.'/?'.$parametros;
+        });
 
         RateLimiter::for('auth-publico', function (Request $request): Limit {
             $ruta = $request->route()?->uri() ?? 'auth';

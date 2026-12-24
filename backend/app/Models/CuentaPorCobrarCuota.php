@@ -46,4 +46,9 @@ class CuentaPorCobrarCuota extends Model
     {
         return $this->hasMany(NotaCreditoVentaAplicacion::class, 'cuenta_por_cobrar_cuota_id');
     }
+
+    public function notaDebitoVenta(): BelongsTo
+    {
+        return $this->belongsTo(NotaDebitoVenta::class, 'nota_debito_venta_id');
+    }
 }

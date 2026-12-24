@@ -23,6 +23,9 @@ const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
 const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
+const CierresInventarioPage = lazy(() => import('./CierresInventarioPage.jsx'));
+const LetrasFinancierasPage = lazy(() => import('./LetrasFinancierasPage.jsx'));
+const NotasDebitoVentaPage = lazy(() => import('./NotasDebitoVentaPage.jsx'));
 const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
 const FabricacionOrdenesPage = lazy(() => import('./FabricacionOrdenesPage.jsx'));
 const ReporteFabricacionOperativaPage = lazy(() => import('./ReporteFabricacionOperativaPage.jsx'));
@@ -32,6 +35,7 @@ const SolicitudesCompraPanel = lazy(() => import('./SolicitudesCompraPanel.jsx')
 const ActivosFijosPage = lazy(() => import('./ActivosFijosPage.jsx'));
 const InvitacionesEmpresaPanel = lazy(() => import('./InvitacionesEmpresaPanel.jsx'));
 const InvitacionEmpresaPage = lazy(() => import('./InvitacionEmpresaPage.jsx'));
+const RestablecerContrasenaPage = lazy(() => import('./RestablecerContrasenaPage.jsx'));
 
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
@@ -60,6 +64,10 @@ const RESOURCE_STATUS_FILTERS = {
 };
 
 const MODULES = [
+  { id: 'cierres_inventario', label: 'Cierres de inventario', icon: 'document', permission: 'inventario.cierres.ver', endpoint: '/inventario/cierres', key: 'cierres' },
+  { id: 'letras_por_cobrar', label: 'Letras por cobrar', icon: 'receipt', permission: 'cuentas_por_cobrar.ver', endpoint: '/letras-por-cobrar', key: 'letras_por_cobrar' },
+  { id: 'letras_por_pagar', label: 'Letras por pagar', icon: 'receipt', permission: 'cuentas_por_pagar.ver', endpoint: '/letras-por-pagar', key: 'letras_por_pagar' },
+  { id: 'notas_debito_venta', label: 'Notas de débito', icon: 'document', permission: 'cuentas_por_cobrar.ver' },
   { id: 'solicitudes_compra', label: 'Solicitudes de compra', icon: 'document', permission: 'compras.ver', endpoint: '/solicitudes-compra', key: 'solicitudes' },
   { id: 'activos_fijos', label: 'Activos fijos', icon: 'building', permission: 'activos_fijos.ver', endpoint: '/activos-fijos', key: 'activos_fijos' },
   { id: 'usuarios', label: 'Usuarios', icon: '◉', permission: 'usuarios.roles.ver', endpoint: '/usuarios', key: 'usuarios', createPermission: 'usuarios.roles.gestionar', fields: [
@@ -220,12 +228,14 @@ function planPermiteModulo(id, modulosHabilitados) {
     contabilidad: 'contabilidad',
     activos_fijos: 'contabilidad',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', cierres_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
     compras: 'compras', solicitudes_compra: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
+    notas_debito_venta: ['ventas', 'cuentas_por_cobrar'],
     notas_credito_venta: ['ventas', 'cuentas_por_cobrar'], cajas: 'caja', sesiones_caja: 'caja', medios_pago: 'caja',
     cuentas_bancarias: 'bancos', conciliaciones_bancarias: 'bancos', movimientos_tesoreria: 'bancos',
     cobros: 'cuentas_por_cobrar', cuentas_por_cobrar: 'cuentas_por_cobrar',
+    letras_por_cobrar: 'cuentas_por_cobrar', letras_por_pagar: 'cuentas_por_pagar',
     pagos: 'cuentas_por_pagar', cuentas_por_pagar: 'cuentas_por_pagar',
   };
 
@@ -369,6 +379,9 @@ function App() {
   const parametrosUrl = new URLSearchParams(window.location.search);
   const tokenInvitacion = parametrosUrl.get('invitacion') === 'empresa' ? parametrosUrl.get('token') : null;
   const enlaceInvitacionValido = /^[a-f0-9]{64}$/i.test(tokenInvitacion ?? '');
+  const esRestablecimientoContrasena = parametrosUrl.get('accion') === 'restablecer-contrasena';
+  const tokenRestablecimiento = parametrosUrl.get('token') ?? '';
+  const correoRestablecimiento = parametrosUrl.get('email') ?? '';
   const setPage = useCallback((nextPage) => {
     const item = obtenerRutaPorPagina(nextPage);
     setPageState(item.page);
@@ -633,6 +646,19 @@ function App() {
     }
   }
 
+  async function solicitarRestablecimiento(email) {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await apiRequest('/auth/forgot-password', { method: 'POST', body: { email } });
+      setNotice({ type: 'success', text: result.message });
+    } catch (error) {
+      setNotice({ type: 'error', text: error.message });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function logout() {
     try { await apiRequest('/auth/logout', { token, method: 'POST' }); } catch { /* La sesión local se limpia aunque el servidor ya no responda. */ }
     clearSession();
@@ -773,13 +799,14 @@ function App() {
     requestAnimationFrame(() => document.getElementById('erp-mobile-menu-trigger')?.focus());
   }, []);
 
+  if (esRestablecimientoContrasena) return <Suspense fallback={<main className="loading-screen" role="status" aria-live="polite">Cargando formulario de restablecimiento…</main>}><RestablecerContrasenaPage tokenInicial={tokenRestablecimiento} correoInicial={correoRestablecimiento} /></Suspense>;
   if (!booted) return <main className="loading-screen" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Cargando CAMDIX ERP…</main>;
   if (enlaceInvitacionValido && !invitacionLogin) {
     return <Suspense fallback={<main className="loading-screen" role="status" aria-live="polite">Cargando invitación…</main>}>
       <InvitacionEmpresaPage tokenInicial={tokenInvitacion} tokenSesion={token ?? ''} onLogin={() => setInvitacionLogin(true)} />
     </Suspense>;
   }
-  if (!token || !user) return <AuthScreen onSubmit={handleAuth} busy={busy} notice={notice} />;
+  if (!token || !user) return <AuthScreen onSubmit={handleAuth} onRequestReset={solicitarRestablecimiento} busy={busy} notice={notice} />;
   if (switchingCompany) return <main className="loading-screen" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Cambiando el contexto de empresa…</main>;
   if (!company || !companies.length) {
     if (page === 'sesiones_usuario') {
@@ -866,6 +893,14 @@ function App() {
               ? <KardexPage key={`${company.id}-kardex`} token={token} company={company} permissions={permisosVisibles} />
             : activeModule?.id === 'niveles_stock'
               ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'cierres_inventario'
+              ? <CierresInventarioPage key={`${company.id}-cierres-inventario`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'letras_por_cobrar'
+              ? <LetrasFinancierasPage key={`${company.id}-letras-cobrar`} token={token} permissions={permisosVisibles} tipo="cobrar" readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'letras_por_pagar'
+              ? <LetrasFinancierasPage key={`${company.id}-letras-pagar`} token={token} permissions={permisosVisibles} tipo="pagar" readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'notas_debito_venta'
+              ? <NotasDebitoVentaPage key={`${company.id}-notas-debito-venta`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'ajustes_inventario'
               ? <InventarioAjustesPage key={`${company.id}-ajustes-inventario`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'transferencias_inventario'
@@ -911,8 +946,9 @@ function App() {
   );
 }
 
-function AuthScreen({ onSubmit, busy, notice }) {
+function AuthScreen({ onSubmit, onRequestReset, busy, notice }) {
   const [register, setRegister] = useState(false);
+  const [forgotPassword, setForgotPassword] = useState(false);
   const [values, setValues] = useState({ name: '', email: '', password: '', password_confirmation: '' });
   const update = (field) => (event) => setValues((previous) => ({ ...previous, [field]: event.target.value }));
   return (
@@ -921,16 +957,21 @@ function AuthScreen({ onSubmit, busy, notice }) {
       <aside className="auth-aside" aria-hidden="true"><div className="brand brand-large"><span className="brand-mark">C</span><span>CAMDIX<span className="brand-light"> ERP</span></span></div><div className="auth-copy"><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>Todo tu negocio,<br />en un solo lugar.</h1><p>Una plataforma clara para controlar tus operaciones, inventario y equipos de trabajo.</p></div><div className="auth-decoration" /></aside>
       <main className="auth-panel" id="main-content" tabIndex={-1}><div className="auth-card">
         <div className="mobile-brand"><span className="brand-mark">C</span> CAMDIX ERP</div>
-        <span className="eyebrow">{register ? 'CREAR CUENTA' : 'BIENVENIDO DE NUEVO'}</span><h1 id="auth-title">{register ? 'Comienza con CAMDIX' : 'Inicia sesión'}</h1><p className="muted">{register ? 'Registra tu usuario y luego configura tu empresa.' : 'Ingresa tus datos para continuar.'}</p>
+        <span className="eyebrow">{register ? 'CREAR CUENTA' : 'BIENVENIDO DE NUEVO'}</span><h1 id="auth-title">{forgotPassword ? 'Recupera tu acceso' : register ? 'Comienza con CAMDIX' : 'Inicia sesión'}</h1><p className="muted">{forgotPassword ? 'Enviaremos instrucciones si encontramos una cuenta con ese correo.' : register ? 'Registra tu usuario y luego configura tu empresa.' : 'Ingresa tus datos para continuar.'}</p>
         {notice && <Notice notice={notice} />}
-        <form className="stack-form" onSubmit={(event) => { event.preventDefault(); onSubmit(values, register); }}>
+        {forgotPassword ? <form className="stack-form" onSubmit={(event) => { event.preventDefault(); onRequestReset(values.email.trim()); }}>
+          <Field label="Correo electrónico" required><input type="email" autoComplete="email" value={values.email} onChange={update('email')} required /></Field>
+          <button className="primary-button full-button" disabled={busy}>{busy ? 'Enviando…' : 'Enviar instrucciones'} <span>→</span></button>
+        </form> : <form className="stack-form" onSubmit={(event) => { event.preventDefault(); onSubmit(values, register); }}>
           {register && <Field label="Nombre completo" required><input autoComplete="name" value={values.name} onChange={update('name')} required /></Field>}
           <Field label="Correo electrónico" required><input type="email" autoComplete="email" value={values.email} onChange={update('email')} required /></Field>
           <Field label="Contraseña" required><input type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength="8" value={values.password} onChange={update('password')} required /></Field>
           {register && <Field label="Confirmar contraseña" required><input type="password" autoComplete="new-password" minLength="8" value={values.password_confirmation} onChange={update('password_confirmation')} required /></Field>}
           <button className="primary-button full-button" disabled={busy}>{busy ? 'Procesando…' : register ? 'Crear cuenta' : 'Iniciar sesión'} <span>→</span></button>
-        </form>
+        </form>}
         <p className="auth-toggle">{register ? '¿Ya tienes una cuenta?' : '¿Primera vez en CAMDIX?'} <button onClick={() => { setRegister(!register); setValues({ name: '', email: '', password: '', password_confirmation: '' }); }}> {register ? 'Inicia sesión' : 'Crea una cuenta'}</button></p>
+        {!register && !forgotPassword && <p className="auth-toggle"><button onClick={() => { setForgotPassword(true); setValues({ name: '', email: '', password: '', password_confirmation: '' }); }}>¿Olvidaste tu contraseña?</button></p>}
+        {forgotPassword && <p className="auth-toggle"><button onClick={() => { setForgotPassword(false); setValues({ name: '', email: '', password: '', password_confirmation: '' }); }}>Volver a iniciar sesión</button></p>}
         <p className="auth-safe">La sesión API se mantiene en esta pestaña y se cierra desde el menú.</p>
       </div></main>
     </div>
