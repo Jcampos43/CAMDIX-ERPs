@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DocumentoGastoImportacionPreliminar;
 use App\Models\Empresa;
 use App\Models\GastoImportacionDistribucionPreliminar;
 use App\Models\GastoImportacionPreliminar;
@@ -10,13 +11,23 @@ use App\Models\SeguimientoImportacion;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Throwable;
 
 class GastoImportacionPreliminarService
 {
+    private const MIME_EXTENSIONS = [
+        'application/pdf' => 'pdf',
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+    ];
+
     /** @return LengthAwarePaginator<int, array<string, mixed>> */
     public function listar(Empresa $empresa, int $embarqueId, int $porPagina = 20): LengthAwarePaginator
     {
@@ -164,6 +175,142 @@ class GastoImportacionPreliminarService
 
             return ['gasto' => $this->cargar($empresaBloqueada, $embarque, $gasto), 'creado' => true];
         }, 3);
+    }
+
+    /** @return LengthAwarePaginator<int, array<string, mixed>> */
+    public function listarDocumentos(Empresa $empresa, int $embarqueId, int $gastoId, int $porPagina = 20): LengthAwarePaginator
+    {
+        $this->gasto($empresa, $embarqueId, $gastoId);
+
+        return DocumentoGastoImportacionPreliminar::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('gasto_importacion_preliminar_id', $gastoId)
+            ->with('usuario:id,name')
+            ->orderByDesc('id')
+            ->paginate($porPagina)
+            ->through(fn (DocumentoGastoImportacionPreliminar $documento): array => $this->representarDocumento($documento));
+    }
+
+    /** @return array{documento:array<string,mixed>,repetido:bool} */
+    public function subirDocumento(Empresa $empresa, User $usuario, int $embarqueId, int $gastoId, UploadedFile $archivo): array
+    {
+        $sha256 = hash_file('sha256', $archivo->getRealPath());
+        if (! is_string($sha256)) {
+            throw ValidationException::withMessages(['archivo' => 'No se pudo verificar el archivo cargado.']);
+        }
+        $mime = (string) $archivo->getMimeType();
+        $extension = self::MIME_EXTENSIONS[$mime] ?? null;
+        if ($extension === null) {
+            throw ValidationException::withMessages(['archivo' => 'El documento debe ser PDF, JPEG o PNG.']);
+        }
+
+        $rutaGuardada = null;
+        try {
+            $resultado = DB::transaction(function () use ($empresa, $usuario, $embarqueId, $gastoId, $archivo, $sha256, $mime, $extension, &$rutaGuardada): array {
+                $empresaBloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+                $embarque = SeguimientoImportacion::query()
+                    ->where('empresa_id', $empresaBloqueada->getKey())
+                    ->whereKey($embarqueId)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+                $this->gasto($empresaBloqueada, $embarqueId, $gastoId, true);
+
+                $existente = DocumentoGastoImportacionPreliminar::query()
+                    ->where('empresa_id', $empresaBloqueada->getKey())
+                    ->where('gasto_importacion_preliminar_id', $gastoId)
+                    ->where('sha256', $sha256)
+                    ->lockForUpdate()
+                    ->first();
+                if ($existente !== null) {
+                    return ['documento' => $this->representarDocumento($existente), 'repetido' => true];
+                }
+
+                $ruta = sprintf(
+                    'documentos-importacion/%d/%d/%d/%s.%s',
+                    $empresaBloqueada->getKey(),
+                    $embarqueId,
+                    $gastoId,
+                    (string) Str::uuid(),
+                    $extension,
+                );
+                if (! Storage::disk('local')->putFileAs(dirname($ruta), $archivo, basename($ruta))) {
+                    throw new \RuntimeException('No se pudo almacenar el documento privado.');
+                }
+                $rutaGuardada = $ruta;
+
+                $nombreOriginal = trim(str_replace(["\r", "\n", '\\', '/'], '', basename($archivo->getClientOriginalName())));
+                $nombreOriginal = mb_substr($nombreOriginal !== '' ? $nombreOriginal : 'documento.'.$extension, 0, 200);
+                $documento = DocumentoGastoImportacionPreliminar::query()->create([
+                    'empresa_id' => $empresaBloqueada->getKey(),
+                    'gasto_importacion_preliminar_id' => $gastoId,
+                    'usuario_id' => $usuario->getKey(),
+                    'nombre_original' => $nombreOriginal,
+                    'tipo_mime' => $mime,
+                    'tamano_bytes' => $archivo->getSize(),
+                    'sha256' => $sha256,
+                    'ruta_privada' => $ruta,
+                ]);
+
+                return ['documento' => $this->representarDocumento($documento->load('usuario:id,name')), 'repetido' => false];
+            }, 1);
+
+            if ($resultado['repetido'] && $rutaGuardada !== null) {
+                Storage::disk('local')->delete($rutaGuardada);
+            }
+
+            return $resultado;
+        } catch (Throwable $error) {
+            if ($rutaGuardada !== null) {
+                Storage::disk('local')->delete($rutaGuardada);
+            }
+
+            throw $error;
+        }
+    }
+
+    public function buscarDocumento(Empresa $empresa, int $embarqueId, int $gastoId, int $documentoId): DocumentoGastoImportacionPreliminar
+    {
+        $this->gasto($empresa, $embarqueId, $gastoId);
+
+        return DocumentoGastoImportacionPreliminar::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('gasto_importacion_preliminar_id', $gastoId)
+            ->whereKey($documentoId)
+            ->firstOrFail();
+    }
+
+    /** @return array<string, mixed> */
+    private function representarDocumento(DocumentoGastoImportacionPreliminar $documento): array
+    {
+        return [
+            'id' => (int) $documento->getKey(),
+            'nombre_original' => $documento->nombre_original,
+            'tipo_mime' => $documento->tipo_mime,
+            'tamano_bytes' => (int) $documento->tamano_bytes,
+            'creado_en' => $documento->created_at?->toISOString(),
+            'usuario' => $documento->usuario === null ? null : [
+                'id' => (int) $documento->usuario->getKey(),
+                'name' => $documento->usuario->name,
+            ],
+            'descarga_url' => route('importaciones.gastos.documentos.descargar', [
+                'embarque' => $documento->gasto?->seguimiento_importacion_id,
+                'gasto' => $documento->gasto_importacion_preliminar_id,
+                'documento' => $documento->getKey(),
+            ]),
+        ];
+    }
+
+    private function gasto(Empresa $empresa, int $embarqueId, int $gastoId, bool $bloquear = false): GastoImportacionPreliminar
+    {
+        $consulta = GastoImportacionPreliminar::query()
+            ->where('empresa_id', $empresa->getKey())
+            ->where('seguimiento_importacion_id', $embarqueId)
+            ->whereKey($gastoId);
+        if ($bloquear) {
+            $consulta->lockForUpdate();
+        }
+
+        return $consulta->firstOrFail();
     }
 
     /** @return array<string, mixed> */

@@ -58,4 +58,11 @@ class GastoImportacionPreliminar extends Model
             ->where('empresa_id', $this->empresa_id)
             ->orderBy('id');
     }
+
+    public function documentos(): HasMany
+    {
+        return $this->hasMany(DocumentoGastoImportacionPreliminar::class, 'gasto_importacion_preliminar_id')
+            ->where('empresa_id', $this->empresa_id)
+            ->orderBy('id');
+    }
 }

@@ -13,13 +13,14 @@ export class ApiError extends Error {
 async function fetchResponse(path, { token, method = 'GET', body, signal, accept = 'application/json' } = {}) {
   const headers = { Accept: accept };
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const multipart = typeof FormData !== 'undefined' && body instanceof FormData;
+  if (body !== undefined && !multipart) headers['Content-Type'] = 'application/json';
 
   try {
     return await fetch(`${API_BASE}${path.startsWith('/') ? path : `/${path}`}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
       signal,
     });
   } catch {

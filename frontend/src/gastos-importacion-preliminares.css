@@ -1,0 +1,6 @@
+.importacion-preliminar-panel details{margin-top:8px;min-width:200px}
+.importacion-preliminar-panel details summary{cursor:pointer;color:#344155;font-size:10px;font-weight:650}
+.importacion-documento-adjunto{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line,#e4e8ef);font-size:10px}
+.importacion-adjuntar-documento{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;color:#506078;font-size:10px}
+.importacion-adjuntar-documento input{max-width:100%;font-size:10px}
+@media(max-width:700px){.importacion-preliminar-panel details{min-width:0}.importacion-documento-adjunto{align-items:flex-start;flex-direction:column}}

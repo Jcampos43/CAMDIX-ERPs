@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiBlob, apiRequest } from './api';
+import './gastos-importacion-preliminares.css';
 
 const collectionFrom = (response, key) => response?.[key]?.data ?? [];
 const formularioInicial = { concepto: '', referencia_documental: '', fecha_referencia: '', moneda: 'USD', importe_referencial: '' };
@@ -23,6 +24,10 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
   const [resumenEstado, setResumenEstado] = useState({ embarqueId: null, cargando: false, error: '', resumen: null });
   const [exportandoResumen, setExportandoResumen] = useState(false);
   const [errorExportacion, setErrorExportacion] = useState('');
+  const [documentos, setDocumentos] = useState({});
+  const [cargandoDocumentos, setCargandoDocumentos] = useState({});
+  const [subiendoDocumento, setSubiendoDocumento] = useState({});
+  const [erroresDocumentos, setErroresDocumentos] = useState({});
   const solicitud = useRef(0);
   const solicitudResumen = useRef(0);
   const [borradorFormulario, setBorradorFormulario] = useState({ embarqueId: null, campos: formularioInicial });
@@ -147,6 +152,59 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
     }
   };
 
+  const cargarDocumentos = async (gastoId) => {
+    if (!embarqueId || cargandoDocumentos[gastoId]) return;
+    setCargandoDocumentos((actual) => ({ ...actual, [gastoId]: true }));
+    setErroresDocumentos((actual) => ({ ...actual, [gastoId]: '' }));
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/gastos-preliminares/${gastoId}/documentos?por_pagina=20`, { token });
+      setDocumentos((actual) => ({ ...actual, [gastoId]: collectionFrom(response, 'documentos') }));
+    } catch (cause) {
+      setErroresDocumentos((actual) => ({ ...actual, [gastoId]: cause?.message || 'No se pudieron consultar los documentos.' }));
+    } finally {
+      setCargandoDocumentos((actual) => ({ ...actual, [gastoId]: false }));
+    }
+  };
+
+  const subirDocumento = async (gastoId, event) => {
+    const archivo = event.target.files?.[0];
+    event.target.value = '';
+    if (!archivo || !embarqueId || !puedeGestionar || subiendoDocumento[gastoId]) return;
+    const formularioArchivo = new FormData();
+    formularioArchivo.append('archivo', archivo);
+    setSubiendoDocumento((actual) => ({ ...actual, [gastoId]: true }));
+    setErroresDocumentos((actual) => ({ ...actual, [gastoId]: '' }));
+    try {
+      const response = await apiRequest(`/compras/embarques/${embarqueId}/gastos-preliminares/${gastoId}/documentos`, {
+        token,
+        method: 'POST',
+        body: formularioArchivo,
+      });
+      onNotice?.(response?.message || 'Documento registrado.');
+      await cargarDocumentos(gastoId);
+    } catch (cause) {
+      setErroresDocumentos((actual) => ({ ...actual, [gastoId]: cause?.message || 'No se pudo adjuntar el documento.' }));
+    } finally {
+      setSubiendoDocumento((actual) => ({ ...actual, [gastoId]: false }));
+    }
+  };
+
+  const descargarDocumento = async (gastoId, documento) => {
+    try {
+      const blob = await apiBlob(`/compras/embarques/${embarqueId}/gastos-preliminares/${gastoId}/documentos/${documento.id}/descargar`, { token });
+      const url = URL.createObjectURL(blob);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = documento.nombre_original;
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setErroresDocumentos((actual) => ({ ...actual, [gastoId]: cause?.message || 'No se pudo descargar el documento.' }));
+    }
+  };
+
   if (!embarqueId) return null;
 
   return (
@@ -216,7 +274,23 @@ export default function GastosImportacionPreliminaresPanel({ token, embarqueId, 
                 <td>{gasto.referencia_documental || '—'}</td>
                 <td>{gasto.fecha_referencia}</td>
                 <td>{gasto.moneda} {gasto.importe_referencial}</td>
-                <td><ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul></td>
+                <td>
+                  <ul>{(gasto.distribuciones || []).map((linea) => <li key={linea.id}>{linea.codigo_producto} · {linea.producto}: {linea.base_cantidad} → {gasto.moneda} {linea.importe_referencial_distribuido}</li>)}</ul>
+                  <details onToggle={(event) => { if (event.currentTarget.open) void cargarDocumentos(gasto.id); }}>
+                    <summary>Documentos adjuntos</summary>
+                    {cargandoDocumentos[gasto.id] && <p role="status">Consultando documentos…</p>}
+                    {erroresDocumentos[gasto.id] && <p className="form-error" role="alert">{erroresDocumentos[gasto.id]}</p>}
+                    {(documentos[gasto.id] || []).length === 0 && !cargandoDocumentos[gasto.id] && <p className="empty-state">Sin documentos adjuntos.</p>}
+                    {(documentos[gasto.id] || []).map((documento) => <div className="importacion-documento-adjunto" key={documento.id}>
+                      <span>{documento.nombre_original} ({Math.ceil(documento.tamano_bytes / 1024)} KB)</span>
+                      <button className="secondary-button" type="button" onClick={() => descargarDocumento(gasto.id, documento)}>Descargar</button>
+                    </div>)}
+                    {puedeGestionar && <label className="importacion-adjuntar-documento">
+                      <span>{subiendoDocumento[gasto.id] ? 'Subiendo…' : 'Adjuntar PDF, JPG o PNG (máx. 10 MB)'}</span>
+                      <input aria-label="Adjuntar soporte" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" disabled={subiendoDocumento[gasto.id]} onChange={(event) => subirDocumento(gasto.id, event)} />
+                    </label>}
+                  </details>
+                </td>
               </tr>
             ))}</tbody>
           </table>

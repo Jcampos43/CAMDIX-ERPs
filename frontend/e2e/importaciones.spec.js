@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { expect, test } from '@playwright/test';
 
 test('registra y actualiza seguimiento de importacion sin confundirlo con inventario o deuda', async ({ page }) => {
@@ -6,7 +7,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
   const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], expenseSummaryRequests: [], expenseSummaryExports: [], exportUrl: null, orderRequests: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], expenseSummaryRequests: [], expenseSummaryExports: [], expenseDocumentUpload: null, expenseDocuments: [], exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -69,6 +70,17 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
       state.expenses = [{ id: 901, ...state.expensePayload, advertencia: 'Distribución preliminar por cantidad; no capitalizable.', distribuciones: [] }];
       return respond(route, 201, { message: 'Gasto de referencia registrado.', gasto_importacion_preliminar: state.expenses[0] });
     }
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/901/documentos' && method === 'GET') {
+      return respond(route, 200, { documentos: { data: state.expenseDocuments, current_page: 1, last_page: 1, total: state.expenseDocuments.length } });
+    }
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/901/documentos' && method === 'POST') {
+      state.expenseDocumentUpload = { contentType: request.headers()['content-type'], body: request.postData() };
+      state.expenseDocuments = [{ id: 902, nombre_original: 'factura-flete.pdf', tipo_mime: 'application/pdf', tamano_bytes: 128, usuario: user }];
+      return respond(route, 201, { message: 'Documento privado registrado.', documento: state.expenseDocuments[0], repetido: false });
+    }
+    if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/901/documentos/902/descargar' && method === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'content-disposition': 'attachment; filename="factura-flete.pdf"', 'x-content-type-options': 'nosniff' }, body: '%PDF-1.4 fixture' });
+    }
     if (url.pathname === '/api/compras/embarques/801/eventos' && method === 'POST') {
       state.eventPayload = request.postDataJSON();
       const shipment = { ...state.shipments[0], estado_actual: state.eventPayload.estado, eventos: [{ id: 802, estado: state.eventPayload.estado, nota: state.eventPayload.nota, created_at: '2026-12-21T12:00:00.000000Z', usuario: { id: user.id, nombre: user.name } }] };
@@ -130,6 +142,16 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   expect(state.expensePayload).toMatchObject({ concepto: 'Flete internacional de referencia', referencia_documental: 'COT-FLETE-01', moneda: 'USD', importe_referencial: '125.50' });
   expect(state.expensePayload).not.toHaveProperty('empresa_id');
   expect(state.expensePayload.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  await detailDialog.getByText('Documentos adjuntos', { exact: true }).click();
+  await expect(detailDialog.getByText('Sin documentos adjuntos.')).toBeVisible();
+  await detailDialog.getByLabel('Adjuntar soporte').setInputFiles({ name: 'factura-flete.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fixture') });
+  await expect(detailDialog.getByText('factura-flete.pdf (1 KB)')).toBeVisible();
+  expect(state.expenseDocumentUpload.contentType).toContain('multipart/form-data; boundary=');
+  expect(state.expenseDocumentUpload.body).toContain('factura-flete.pdf');
+  expect(state.expenseDocumentUpload.body).not.toContain('empresa_id');
+  const descargaDocumento = page.waitForEvent('download');
+  await detailDialog.getByRole('button', { name: 'Descargar' }).click();
+  expect((await descargaDocumento).suggestedFilename()).toBe('factura-flete.pdf');
   const tablaResumen = detailDialog.getByRole('table', { name: /Resumen de gastos de importación por moneda/ });
   await expect(tablaResumen).toContainText('125.50');
   await expect(tablaResumen).toContainText('Completa');

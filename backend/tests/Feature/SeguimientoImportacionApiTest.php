@@ -13,9 +13,11 @@ use App\Services\SeguimientoImportacionService;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -613,6 +615,103 @@ class SeguimientoImportacionApiTest extends TestCase
     {
         $this->getJson('/api/compras/embarques/1/gastos-preliminares')->assertUnauthorized();
         $this->postJson('/api/compras/embarques/1/gastos-preliminares', [])->assertUnauthorized();
+        $this->getJson('/api/compras/embarques/1/gastos-preliminares/1/documentos')->assertUnauthorized();
+        $this->postJson('/api/compras/embarques/1/gastos-preliminares/1/documentos', [])->assertUnauthorized();
+    }
+
+    public function test_documentos_de_gasto_se_guardan_privados_se_listan_descargan_y_se_deduplican(): void
+    {
+        Storage::fake('local');
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('documentos-gasto-importacion');
+        [$orden, , , $almacen] = $this->crearOrdenAprobada($empresa, $usuario, 'DOCUMENTOS-GASTO');
+        $recepcion = $this->registrarRecepcionParcial($empresa, $usuario, $orden, $almacen);
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-DOCUMENTOS-GASTO');
+        $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'recepcion_compra_ids' => [$recepcion->getKey()],
+        ])->assertCreated();
+        $gasto = $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(),
+            'concepto' => 'Flete documental',
+            'fecha_referencia' => '2026-12-24',
+            'moneda' => 'USD',
+            'importe_referencial' => '10.00',
+        ])->assertCreated()->json('gasto_importacion_preliminar.id');
+        $ruta = "/api/compras/embarques/{$embarque}/gastos-preliminares/{$gasto}/documentos";
+        $archivo = UploadedFile::fake()->createWithContent('factura-flete.pdf', "%PDF-1.4\ncontenido ficticio\n%%EOF");
+
+        $carga = $this->solicitudConToken($token)->post($ruta, ['archivo' => $archivo])
+            ->assertCreated()
+            ->assertJsonPath('documento.nombre_original', 'factura-flete.pdf')
+            ->assertJsonPath('documento.tipo_mime', 'application/pdf');
+        $documentoId = $carga->json('documento.id');
+        $this->assertArrayNotHasKey('ruta_privada', $carga->json('documento'));
+        $this->assertArrayNotHasKey('sha256', $carga->json('documento'));
+        $this->assertCount(1, Storage::disk('local')->allFiles('documentos-importacion'));
+
+        $this->solicitudConToken($token)->getJson($ruta)
+            ->assertOk()
+            ->assertJsonPath('documentos.total', 1)
+            ->assertJsonPath('documentos.data.0.id', $documentoId);
+        $this->solicitudConToken($token)->get($ruta."/{$documentoId}/descargar")
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $rutaPrivada = Storage::disk('local')->allFiles('documentos-importacion')[0];
+        $this->assertSame("%PDF-1.4\ncontenido ficticio\n%%EOF", Storage::disk('local')->get($rutaPrivada));
+
+        $repetido = $this->solicitudConToken($token)->post($ruta, [
+            'archivo' => UploadedFile::fake()->createWithContent('otro-nombre.pdf', "%PDF-1.4\ncontenido ficticio\n%%EOF"),
+        ])->assertOk()->assertJsonPath('repetido', true);
+        $this->assertSame($documentoId, $repetido->json('documento.id'));
+        $this->assertDatabaseCount('documentos_gastos_importacion_preliminares', 1);
+        $this->assertCount(1, Storage::disk('local')->allFiles('documentos-importacion'));
+    }
+
+    public function test_documentos_de_gasto_aislan_empresas_requieren_permiso_y_rechazan_archivos_fuera_de_lista(): void
+    {
+        Storage::fake('local');
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('documentos-gasto-tenant-a');
+        [$empresaB, $usuarioB, $tokenB] = $this->prepararAdministrador('documentos-gasto-tenant-b');
+        [$ordenA, , , $almacenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'DOCUMENTOS-TENANT-A');
+        [$ordenB, , , $almacenB] = $this->crearOrdenAprobada($empresaB, $usuarioB, 'DOCUMENTOS-TENANT-B');
+        $recepcionA = $this->registrarRecepcionParcial($empresaA, $usuarioA, $ordenA, $almacenA);
+        $recepcionB = $this->registrarRecepcionParcial($empresaB, $usuarioB, $ordenB, $almacenB);
+        $embarqueA = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-DOCUMENTOS-TENANT-A');
+        $embarqueB = $this->crearSeguimiento($tokenB, [$ordenB->getKey()], 'BL-DOCUMENTOS-TENANT-B');
+        foreach ([[$tokenA, $embarqueA, $recepcionA], [$tokenB, $embarqueB, $recepcionB]] as [$token, $embarque, $recepcion]) {
+            $this->solicitudConToken($token)->postJson("/api/compras/embarques/{$embarque}/recepciones", [
+                'clave_idempotencia' => (string) Str::uuid(), 'recepcion_compra_ids' => [$recepcion->getKey()],
+            ])->assertCreated();
+        }
+        $gastoA = $this->solicitudConToken($tokenA)->postJson("/api/compras/embarques/{$embarqueA}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(), 'concepto' => 'Gasto A', 'fecha_referencia' => '2026-12-24', 'moneda' => 'PEN', 'importe_referencial' => '5.00',
+        ])->assertCreated()->json('gasto_importacion_preliminar.id');
+        $gastoB = $this->solicitudConToken($tokenB)->postJson("/api/compras/embarques/{$embarqueB}/gastos-preliminares", [
+            'clave_idempotencia' => (string) Str::uuid(), 'concepto' => 'Gasto B', 'fecha_referencia' => '2026-12-24', 'moneda' => 'PEN', 'importe_referencial' => '5.00',
+        ])->assertCreated()->json('gasto_importacion_preliminar.id');
+        $rutaA = "/api/compras/embarques/{$embarqueA}/gastos-preliminares/{$gastoA}/documentos";
+        $documentoA = $this->solicitudConToken($tokenA)->post($rutaA, [
+            'archivo' => UploadedFile::fake()->createWithContent('privado.pdf', "%PDF-1.4\ncontenido\n%%EOF"),
+        ])->assertCreated()->json('documento.id');
+
+        $this->solicitudConToken($tokenB)->getJson($rutaA)->assertNotFound();
+        $this->solicitudConToken($tokenB)->get($rutaA."/{$documentoA}/descargar")->assertNotFound();
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'empresa_id' => $empresaB->getKey(), 'archivo' => UploadedFile::fake()->createWithContent('rechazado.pdf', "%PDF-1.4\ncontenido\n%%EOF"),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'archivo' => UploadedFile::fake()->createWithContent('ejecutable.html', '<script>alert(1)</script>'),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['archivo']);
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'archivo' => UploadedFile::fake()->create('demasiado-grande.pdf', 10241, 'application/pdf'),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['archivo']);
+        $lector = $this->tokenConPermisos($empresaA, 'lector-documentos-importacion', ['compras.importaciones.ver']);
+        $this->solicitudConToken($lector)->post($rutaA, [
+            'archivo' => UploadedFile::fake()->createWithContent('sin-permiso.pdf', "%PDF-1.4\ncontenido\n%%EOF"),
+        ])->assertForbidden();
+        $this->solicitudConToken($tokenA)->getJson("/api/compras/embarques/{$embarqueA}/gastos-preliminares/{$gastoB}/documentos")->assertNotFound();
+        $this->assertDatabaseCount('documentos_gastos_importacion_preliminares', 1);
     }
 
     private function prepararAdministrador(string $nombre): array

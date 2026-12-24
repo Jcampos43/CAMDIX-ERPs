@@ -8,6 +8,7 @@ use App\Services\GastoImportacionPreliminarService;
 use App\Support\CsvSeguro;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GastoImportacionPreliminarController extends Controller
@@ -100,6 +101,65 @@ class GastoImportacionPreliminarController extends Controller
                 : 'La solicitud ya había sido procesada.',
             'gasto_importacion_preliminar' => $gastos->representar($resultado['gasto']),
         ], $resultado['creado'] ? 201 : 200);
+    }
+
+    public function documentos(Request $request, string $embarque, string $gasto, GastoImportacionPreliminarService $gastos): JsonResponse
+    {
+        $this->authorize('compras.importaciones.ver');
+        $filtros = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        return response()->json([
+            'documentos' => $gastos->listarDocumentos(
+                $this->empresaActual($request),
+                (int) $embarque,
+                (int) $gasto,
+                (int) ($filtros['por_pagina'] ?? 20),
+            ),
+        ]);
+    }
+
+    public function subirDocumento(Request $request, string $embarque, string $gasto, GastoImportacionPreliminarService $gastos): JsonResponse
+    {
+        $this->authorize('compras.importaciones.gestionar');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'usuario_id' => ['prohibited'],
+            'ruta_privada' => ['prohibited'],
+            'sha256' => ['prohibited'],
+            'tipo_mime' => ['prohibited'],
+            'tamano_bytes' => ['prohibited'],
+            'archivo' => ['required', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png'],
+        ]);
+
+        $resultado = $gastos->subirDocumento(
+            $this->empresaActual($request),
+            $request->user(),
+            (int) $embarque,
+            (int) $gasto,
+            $datos['archivo'],
+        );
+
+        return response()->json([
+            'message' => $resultado['repetido'] ? 'El documento ya estaba registrado.' : 'Documento privado registrado.',
+            'repetido' => $resultado['repetido'],
+            'documento' => $resultado['documento'],
+        ], $resultado['repetido'] ? 200 : 201);
+    }
+
+    public function descargarDocumento(Request $request, string $embarque, string $gasto, string $documento, GastoImportacionPreliminarService $gastos)
+    {
+        $this->authorize('compras.importaciones.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+        $archivo = $gastos->buscarDocumento($this->empresaActual($request), (int) $embarque, (int) $gasto, (int) $documento);
+        abort_unless(Storage::disk('local')->exists($archivo->ruta_privada), 404);
+
+        return Storage::disk('local')->download($archivo->ruta_privada, $archivo->nombre_original, [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     private function empresaActual(Request $request): Empresa

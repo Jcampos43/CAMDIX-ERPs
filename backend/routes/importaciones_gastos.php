@@ -11,9 +11,18 @@ return static function (): void {
             ->whereNumber('embarque');
         Route::get('/compras/embarques/{embarque}/gastos-preliminares', [GastoImportacionPreliminarController::class, 'index'])
             ->whereNumber('embarque');
+        Route::get('/compras/embarques/{embarque}/gastos-preliminares/{gasto}/documentos', [GastoImportacionPreliminarController::class, 'documentos'])
+            ->whereNumber(['embarque', 'gasto']);
+        Route::get('/compras/embarques/{embarque}/gastos-preliminares/{gasto}/documentos/{documento}/descargar', [GastoImportacionPreliminarController::class, 'descargarDocumento'])
+            ->whereNumber(['embarque', 'gasto', 'documento'])
+            ->name('importaciones.gastos.documentos.descargar');
         Route::middleware('suscripcion.escritura')->post(
             '/compras/embarques/{embarque}/gastos-preliminares',
             [GastoImportacionPreliminarController::class, 'store'],
         )->whereNumber('embarque');
+        Route::middleware('suscripcion.escritura')->post(
+            '/compras/embarques/{embarque}/gastos-preliminares/{gasto}/documentos',
+            [GastoImportacionPreliminarController::class, 'subirDocumento'],
+        )->whereNumber(['embarque', 'gasto']);
     });
 };
