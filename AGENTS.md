@@ -1222,3 +1222,17 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Toda seleccion de sesion abierta en reversiones de cobros/pagos, reembolsos y reversas de movimientos debe consultar `/sesiones-caja` con el `caja_id` conocido usando `SelectorRemoto`; no usar una consulta global limitada a 100 filas.
 - La reversa de transferencia consulta por separado las sesiones de cada caja original, conserva el orden origen/destino y permite reintentar cada selector sin bloquear los demas campos.
 - El backend sigue siendo responsable de validar empresa, caja y estado de la sesion al confirmar la operacion.
+
+## Reglas de integracion contable preliminares
+- Las reglas preliminares se guardan con estado fijo `pendiente_validacion_profesional`; el API no admite activar, publicar, contabilizar ni generar vouchers desde estos registros.
+- Los permisos `contabilidad.reglas_integracion.ver` y `contabilidad.reglas_integracion.gestionar` controlan su acceso. El administrador, gerente y contabilidad pueden administrar; supervisor solo consulta; una membresia no obtiene permisos por `empresa_usuario.rol`.
+- Codigo, regla y referencias contables se limitan a la empresa actual. Ambas cuentas deben estar activas, ser diferentes y pertenecer a la empresa del contexto validado; no enviar `empresa_id` desde el cliente.
+- Las referencias a cuentas son borradores configurables, no mapeos PCGE aprobados ni automatizaciones conectadas a eventos. Una cuenta referenciada no se puede inactivar hasta corregir la regla; no inferir bases, importes ni asientos.
+- La pantalla debe mostrar claramente el estado pendiente y no ofrecer accion de activacion. Mantener deshabilitados vouchers definitivos, recepcion valorizada de producto terminado y contabilizacion hasta aprobacion profesional.
+
+## Documentos de gastos de importacion
+
+- Los archivos adjuntos son documentos privados de referencia: validar extension y MIME, limitar el tamano a 10 MB y calcular SHA-256 para detectar duplicados dentro del gasto.
+- Guardar en almacenamiento privado local; no generar URLs publicas ni exponer rutas internas. Toda descarga vuelve a validar empresa activa, expediente, gasto y permisos en el backend.
+- Los adjuntos no crean obligaciones, facturas, inventario, costo capitalizado ni asientos. La distribucion actual es preliminar y no implica reconocimiento contable.
+- En pruebas de integracion, usar solo esquemas aislados y fixtures ficticios. Verificar el destino antes de migrar y no usar la base principal como sustituto.

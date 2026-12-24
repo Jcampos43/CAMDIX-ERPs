@@ -2531,3 +2531,30 @@ Verificacion de esta actualizacion: PHPUnit **536/536, 6.747 aserciones**; E2E d
 - **Bloqueado profesionalmente/externamente:** contabilizacion definitiva, WIP y recepcion valorizada; emision fiscal y catalogos oficiales SUNAT completos.
 
 La suite backend completa mas reciente anterior a esta ampliacion fue **536/536**. Esta ampliacion cerro con regresion completa del modulo afectado, no con una segunda suite general. ERP **79%** / MVP navegable **98%**.
+
+## Estado funcional y bloqueos - reglas preliminares - 2026-12-23
+
+| Clasificacion | Estado |
+|---|---|
+| Funcionalidad terminada | Reglas empresariales preliminares consultables y editables, con permisos; codigo unico por empresa; cuentas activas distintas verificadas por tenant; auditoria de usuario creador/actualizador. La UI declara que no hay automatizacion. |
+| Migraciones pendientes de MariaDB | Tabla aditiva de reglas y concesion aditiva de permisos a roles de sistema. No correr sobre la base principal. Las pruebas actuales usan SQLite. |
+| Programacion pendiente | La integracion automatica de eventos con vouchers no esta habilitada. Para completarla se necesitan reglas contables aprobadas, no basta con guardar una referencia a cuentas. Buscar brechas operativas independientes en importaciones, fabricacion, reportes y SaaS en lugar de conectar asientos por suposicion. |
+| Bloqueado por validacion profesional | PCGE completo, moneda funcional, bases de calculo, mapeos, WIP/capacidad, mermas/variaciones, capitalizacion de importaciones, contabilizacion y publicacion definitiva. |
+| Bloqueado por validacion oficial | Emision fiscal y validacion completa de artefactos/reglas SUNAT permanecen deshabilitadas. |
+| Pruebas pendientes | PHPUnit **540/540**; Playwright **225 aprobadas / 12 opt-in omitidas**. Las integraciones reales React-Laravel-MariaDB y concurrencia InnoDB siguen sin ejecutarse: requieren usar solo un esquema aislado cuya identidad, migraciones y datos ficticios se hayan verificado. La corrida SQLite/mock no constituye evidencia de estas integraciones. |
+
+No recalcular ERP **79%** / MVP navegable **98%** hasta cerrar un bloque comercial mayor y sus pruebas integradas. El estado actual protege expresamente la contabilidad definitiva y la emision fiscal.
+
+## Clasificacion vigente de pendientes - 2026-12-24
+
+| Clasificacion | Estado / siguiente accion |
+|---|---|
+| Programacion | Este bloque cierra reglas contables preliminares, adjuntos privados de gastos de importacion y su flujo React/API. La E2E de resultados preliminares de fabricacion verifica la ruta operativa sin valorizacion. Elegir el siguiente bloque por una brecha funcional reproducible; no repetir selectores ni auditorias terminadas. |
+| Pruebas | Dos esquemas MariaDB XAMPP aislados y ficticios tienen 93 migraciones y 139 tablas. Las 14 integraciones opt-in existentes pasaron distribuidas entre la corrida inicial y reintentos dirigidos; la nueva E2E de fabricacion paso dirigida. Ejecutar el cierre general de backend/frontend sin inferir una corrida unica de las 15. Esta cobertura no sustituye aceptacion manual ni pruebas de despliegue. |
+| Migraciones / prueba | `camdix_erp` tiene 27 migraciones pendientes. No se aplicaron: faltan preflight de contenido sensible y respaldo restaurable verificado. Los esquemas aislados no son respaldo ni sustituto de la base principal. |
+| Concurrencia | La cancelacion concurrente de orden de fabricacion se probo con MariaDB/InnoDB, solicitudes independientes y observacion de bloqueos en `PROCESSLIST`. Agregar pruebas solo ante brechas concretas en operaciones criticas adicionales; SQLite no demuestra concurrencia real. |
+| Aprobacion contable | Mantener bloqueados asientos definitivos, reglas activables, WIP, recepcion valorizada de produccion, liquidacion contable y capitalizacion de importaciones hasta una politica profesional aprobada. Vouchers y reportes actuales son borradores/preliminares. |
+| Validacion tributaria | Mantener apagada la emision fiscal. Requiere artefactos y validacion oficial vigente de SUNAT; el trabajo independiente no debe emitir comprobantes fiscales. |
+| Preparacion productiva | No hay despliegue. Dominio/certificados, secretos, observabilidad, respaldo/recuperacion y aceptacion operativa requieren preparacion externa. No realizar push ni despliegue desde esta etapa. |
+
+Estimaciones sin cambio: ERP **79%** y MVP navegable **98%**. Los porcentajes no representan aceptacion manual ni preparacion para produccion.

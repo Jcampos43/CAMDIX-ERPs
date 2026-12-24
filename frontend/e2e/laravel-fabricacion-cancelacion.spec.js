@@ -11,7 +11,7 @@ const apiBase = process.env.CAMDIX_E2E_API_URL || 'http://127.0.0.1:8000/api';
 const apiBaseAlterna = process.env.CAMDIX_E2E_API_URL_ALT || 'http://127.0.0.1:8020/api';
 const phpExecutable = process.env.CAMDIX_E2E_PHP || 'D:\\tools\\php83\\php.exe';
 
-async function esperarArchivo(ruta, proceso, timeoutMs = 15_000) {
+async function esperarArchivo(ruta, proceso, timeoutMs = 25_000) {
   const limite = Date.now() + timeoutMs;
   while (Date.now() < limite) {
     try {
@@ -34,11 +34,15 @@ async function cancelarConContencionInnoDb({ request, headers, ordenId, empresaI
     throw new Error('No se pudo validar el directorio temporal de coordinación.');
   }
   const backendRoot = path.resolve(process.cwd(), '..', 'backend');
+  let coordinatorOutput = '';
+  let coordinatorError = '';
   const coordinador = spawn(phpExecutable, [
     path.join(backendRoot, 'tests', 'Support', 'mariadb_bloquear_empresa_cancelacion.php'),
     String(empresaId),
     tempRoot,
-  ], { cwd: backendRoot, stdio: 'ignore' });
+  ], { cwd: backendRoot, stdio: ['ignore', 'pipe', 'pipe'] });
+  coordinador.stdout.on('data', (chunk) => { coordinatorOutput += chunk.toString(); });
+  coordinador.stderr.on('data', (chunk) => { coordinatorError += chunk.toString(); });
   const apiA = `${apiBase}/fabricacion/ordenes/${ordenId}/cancelar`;
   const apiB = `${apiBaseAlterna}/fabricacion/ordenes/${ordenId}/cancelar`;
   let respuestas;
@@ -51,7 +55,19 @@ async function cancelarConContencionInnoDb({ request, headers, ordenId, empresaI
       request.post(apiB, { headers, data: { motivo: `Cancelación concurrente B ${suffix}` }, timeout: 30_000 }),
     ]);
 
-    await esperarArchivo(path.join(tempRoot, 'contended'), coordinador);
+    let contencion;
+    try {
+      contencion = await Promise.race([
+        esperarArchivo(path.join(tempRoot, 'contended'), coordinador, 25_000).then(() => ({ contended: true })),
+        solicitudes.then((respuestasTempranas) => ({ contended: false, respuestas: respuestasTempranas })),
+      ]);
+    } catch (error) {
+      throw new Error(`${error.message} ${coordinatorOutput}${coordinatorError}`);
+    }
+    if (!contencion.contended) {
+      const estados = contencion.respuestas.map((respuesta) => respuesta.status());
+      throw new Error(`Las solicitudes de cancelación no esperaron el bloqueo InnoDB (HTTP ${estados.join(', ')}).`);
+    }
     await writeFile(path.join(tempRoot, 'release'), '1');
     respuestas = await solicitudes;
   } finally {
@@ -63,6 +79,10 @@ async function cancelarConContencionInnoDb({ request, headers, ordenId, empresaI
       coordinador.once('exit', resolve);
     });
     await rm(resolvedDirectory, { recursive: true, force: true });
+  }
+
+  if (coordinador.exitCode !== 0) {
+    throw new Error(`El coordinador InnoDB terminó con código ${coordinador.exitCode}. ${coordinatorOutput}${coordinatorError}`);
   }
 
   for (const respuesta of respuestas) expect(respuesta.status()).toBe(200);

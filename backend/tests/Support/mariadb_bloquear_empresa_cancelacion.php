@@ -44,28 +44,25 @@ try {
         throw new RuntimeException('Empresa de prueba no encontrada.');
     }
 
-    $transactionId = DB::selectOne(
-        'SELECT trx_id FROM information_schema.INNODB_TRX WHERE trx_mysql_thread_id = CONNECTION_ID()'
-    )->trx_id ?? null;
-    if ($transactionId === null) {
-        throw new RuntimeException('No se pudo identificar la transaccion de bloqueo.');
-    }
-
     file_put_contents($directory.DIRECTORY_SEPARATOR.'locked', '1', LOCK_EX);
     $deadline = microtime(true) + 20;
     $contended = false;
+    $maxQueries = 0;
 
     while (microtime(true) < $deadline) {
         if (is_file($directory.DIRECTORY_SEPARATOR.'release')) {
             break;
         }
 
-        $waiters = DB::selectOne(
-            'SELECT COUNT(*) AS total FROM information_schema.INNODB_LOCK_WAITS WHERE blocking_trx_id = ?',
-            [$transactionId],
+        $consultas = DB::selectOne(
+            "SELECT COUNT(*) AS total FROM information_schema.PROCESSLIST
+             WHERE ID <> CONNECTION_ID() AND DB = ? AND COMMAND <> 'Sleep'
+               AND INFO LIKE '%empresas%' AND INFO LIKE '%for update%'",
+            [$database],
         );
+        $maxQueries = max($maxQueries, (int) ($consultas->total ?? 0));
 
-        if ((int) ($waiters->total ?? 0) >= 2) {
+        if ($maxQueries >= 2) {
             file_put_contents($directory.DIRECTORY_SEPARATOR.'contended', '1', LOCK_EX);
             $contended = true;
             break;
@@ -75,6 +72,7 @@ try {
     }
 
     if (! $contended) {
+        fwrite(STDERR, "Did not observe both concurrent company row-lock queries; maximum active queries: {$maxQueries}.\n");
         file_put_contents($directory.DIRECTORY_SEPARATOR.'timeout', '1', LOCK_EX);
         $connection->commit();
         exit(4);

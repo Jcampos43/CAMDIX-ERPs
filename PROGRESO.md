@@ -3507,3 +3507,28 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Sin migraciones ni escrituras financieras. Pruebas del modulo de importaciones **17/17 / 174 aserciones**; frontend E2E dirigida **1/1**; unitarias **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. Rutas verificadas con middleware Sanctum, contexto y limites SaaS.
 - Siguiente bloque identificado en el propio plan contable: configuracion de reglas de integracion guardadas solo como borradores/revision, sin activacion automatica ni publicacion. Los importes, contrapartidas finales y tratamiento PCGE seguiran sin asumirse ni ejecutarse.
 - Pendientes: MariaDB aislada, E2E React-Laravel-MariaDB y concurrencia en las migraciones/operaciones nuevas del 23/12. No se conecto a MariaDB. ERP **79%** / MVP navegable **98%**.
+
+## Reglas de integracion contable preliminares - 2026-12-23
+
+- **Terminado:** API empresarial para listar, consultar, crear y editar reglas preliminares con codigo por empresa, modulo/evento de referencia y cuentas activas distintas del mismo tenant. No existe operacion de activacion, publicacion o generacion de vouchers; el estado queda `pendiente_validacion_profesional`.
+- **Terminado:** permisos diferenciados de consulta/gestion; administrador, gerente y contabilidad gestionan, supervisor consulta. Se impide inactivar una cuenta mientras una regla preliminar la referencia.
+- **Migraciones aditivas nuevas:** `2026_12_23_120000_create_reglas_integracion_contable_preliminares_table.php` y `2026_12_23_121000_grant_reglas_integracion_contable_permissions.php`. Se ejercitaron en SQLite mediante pruebas; no se ejecutaron en MariaDB.
+- **Verificación cerrada:** PHPUnit completo **540/540, 6.853 aserciones**; Playwright **225 aprobadas / 12 integraciones reales opt-in omitidas**; unitarias frontend **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados. La E2E contable dirigida está incluida y pasó.
+- **Bloqueado por criterio profesional:** conectar eventos comerciales a vouchers, definir PCGE y reglas de reconocimiento/valoración, activar reglas y contabilizar definitivamente.
+- **Pruebas pendientes:** esquema MariaDB aislado autorizado, React-Laravel-MariaDB real y concurrencia InnoDB. No ejecutar estas migraciones en `camdix_erp`; no asumir que SQLite prueba bloqueos InnoDB.
+- **Bloqueado externamente:** emisión fiscal real y validación integral de artefactos oficiales SUNAT. Continúan apagadas la contabilización definitiva y la recepción valorizada de producción.
+- Avance no recalculado: ERP **79%** / MVP navegable **98%**. El alcance de este bloque no basta para aumentar el porcentaje global.
+
+## Integracion MariaDB aislada y cierre del bloque preliminar - 2026-12-24
+
+- **MariaDB aislada:** con PHP 8.3.37 de `D:\tools\php83\php.exe` y MariaDB XAMPP 10.4.32 se aplicaron las 93 migraciones no destructivas en los esquemas ficticios `camdix_erp_integration_test_20261224_0945` y `camdix_erp_concurrency_test_20261224_155500`; ambos quedaron con 139 tablas. No se modifico `camdix_erp` ni se hizo respaldo de datos cuya sensibilidad no estuviera verificada. En la base principal permanecen 27 migraciones pendientes.
+- **Contabilidad:** reglas de integracion siguen en estado preliminar y sujetas a revision profesional. Se verifico API y UI real con MariaDB aislada; no se activan reglas ni se publican asientos.
+- **Importaciones:** documentos de gasto se almacenan de forma privada, con limite de 10 MB, validacion de tipo y hash; el flujo real UI-API-MariaDB confirma aislamiento. No genera CxP, costo capitalizado ni asientos.
+- **Fabricacion:** E2E real de resultados preliminares cubre avance parcial, reintento idempotente, rechazo de exceso, reversa trazable, bloqueo de cancelacion y ausencia de movimientos de stock/kardex. La recepcion valorizada permanece deshabilitada.
+- **Integracion real:** pasaron las 14 especificaciones opt-in existentes, verificadas en la corrida inicial y mediante reintentos dirigidos de las cuatro que revelaron problemas de selectores, limitacion de pruebas o coordinacion InnoDB; la nueva E2E de resultados preliminares tambien paso dirigida. No afirmar una corrida unica y completamente verde de las 15.
+- **Concurrencia:** la prueba InnoDB de cancelacion de fabricacion usa conexiones HTTP independientes y confirma serializacion observando consultas bloqueadas en `information_schema.PROCESSLIST`; SQLite no se considera prueba de concurrencia MariaDB.
+- **Correccion de integracion:** el cierre de sesion de React usa POST para coincidir con el contrato Laravel; se corrigieron selectores obsoletos y la coordinacion de la prueba concurrente.
+- **Verificaciones:** PHPUnit completo mas reciente **543 pruebas / 6.923 aserciones**; frontend **26/26**, ESLint y build aprobados. Volver a ejecutar las comprobaciones generales al cerrar el bloque actual.
+- **Migraciones:** tres migraciones nuevas de reglas contables, permisos y adjuntos de gastos quedaron `Ran` exclusivamente en los dos esquemas aislados. Ninguna se aplico a `camdix_erp`.
+- **Bloqueos:** contabilizacion definitiva, WIP y recepcion valorizada esperan aprobacion profesional. Emision fiscal espera validacion oficial. Migraciones pendientes de la base principal requieren preflight de contenido sensible y respaldo restaurable; no forman parte de este cierre.
+- Avance conservado: ERP **79%** / MVP navegable **98%**. La verificacion de estos flujos no autoriza aumentar la estimacion global.

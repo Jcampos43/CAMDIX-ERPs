@@ -8389,14 +8389,15 @@ test('oculta la exportacion del catalogo sin permiso de reportes', async ({ page
 test('prepara un comprobante contable preliminar desde el flujo empresarial', async ({ page }) => {
   const api = await interceptarApi(page, [
     'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
-    'contabilidad.comprobantes.borrador.crear', 'reportes.exportar',
+    'contabilidad.comprobantes.borrador.crear', 'contabilidad.reglas_integracion.ver',
+    'contabilidad.reglas_integracion.gestionar', 'reportes.exportar',
   ]);
   const cuentas = [
     { id: 901, codigo: '6101', nombre: 'Gastos operativos', activo: true },
     { id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', activo: true },
   ];
   const periodo = { id: 903, anio: 2026, mes: 12, estado: 'abierto', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-31' };
-  const estado = { cuerpo: null, comprobantes: [], consultasBalanza: [], exportacionesBalanza: [] };
+  const estado = { cuerpo: null, comprobantes: [], regla: null, reglaCuerpo: null, consultasBalanza: [], exportacionesBalanza: [] };
   const paginada = (datos) => ({ data: datos, current_page: 1, last_page: 1, per_page: 25, total: datos.length });
   await page.route('**/api/contabilidad/**', async (route) => {
     const request = route.request();
@@ -8405,6 +8406,12 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
     if (path === '/api/contabilidad/cuentas' && request.method() === 'GET') return responder(200, { cuentas_contables: paginada(cuentas) });
     if (path === '/api/contabilidad/periodos' && request.method() === 'GET') return responder(200, { periodos_contables: paginada([periodo]) });
     if (path === '/api/contabilidad/comprobantes-borrador' && request.method() === 'GET') return responder(200, { comprobantes_contables_borrador: paginada(estado.comprobantes) });
+    if (path === '/api/contabilidad/reglas-integracion' && request.method() === 'GET') return responder(200, { reglas_integracion_contable_preliminares: paginada(estado.regla ? [estado.regla] : []) });
+    if (path === '/api/contabilidad/reglas-integracion' && request.method() === 'POST') {
+      estado.reglaCuerpo = request.postDataJSON();
+      estado.regla = { id: 905, codigo: estado.reglaCuerpo.codigo, nombre: estado.reglaCuerpo.nombre, descripcion: estado.reglaCuerpo.descripcion, modulo_origen: estado.reglaCuerpo.modulo_origen, evento_origen: estado.reglaCuerpo.evento_origen, cuenta_debe: { id: 901, codigo: '6101', nombre: 'Gastos operativos', activo: true }, cuenta_haber: { id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', activo: true }, estado_revision: 'pendiente_validacion_profesional', activada: false };
+      return responder(201, { message: 'Regla pendiente de validación.', regla_integracion_contable_preliminar: estado.regla });
+    }
     if (path === '/api/contabilidad/reportes/balanza-preliminar' && request.method() === 'GET') {
       const url = new URL(request.url());
       estado.consultasBalanza.push(url);
@@ -8429,6 +8436,19 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
   await navegarA(page, 'Contabilidad preliminar');
   await expect(page.getByRole('heading', { name: /Preparaci/ })).toBeVisible();
   await expect(page.getByRole('note').filter({ hasText: 'No se publican' })).toBeVisible();
+  const reglas = page.getByRole('region', { name: 'Reglas de integración preliminares' });
+  await reglas.getByLabel('Código de referencia').fill('VENTA-PRELIMINAR');
+  await reglas.getByLabel('Nombre').fill('Documento de venta confirmado');
+  await reglas.getByLabel('Módulo de origen').selectOption('ventas');
+  await reglas.getByLabel('Evento de referencia').fill('documento.confirmado');
+  await reglas.getByLabel('Cuenta de debe').selectOption('901');
+  await reglas.getByLabel('Cuenta de haber').selectOption('902');
+  await reglas.getByRole('button', { name: 'Guardar para revisión' }).click();
+  await expect(reglas.getByText('VENTA-PRELIMINAR')).toBeVisible();
+  await expect(reglas.getByText('Pendiente profesional')).toBeVisible();
+  expect(estado.reglaCuerpo).not.toHaveProperty('empresa_id');
+  expect(estado.reglaCuerpo).not.toHaveProperty('activar');
+  expect(estado.reglaCuerpo).toMatchObject({ modulo_origen: 'ventas', evento_origen: 'documento.confirmado', cuenta_debe_id: 901, cuenta_haber_id: 902 });
   await page.getByLabel('Periodo abierto').selectOption('903');
   await page.getByLabel('Fecha', { exact: true }).fill('2026-12-23');
   await page.getByLabel('Glosa', { exact: true }).fill('Registro preliminar de prueba');

@@ -70,11 +70,11 @@ test('la UI registra y revierte una transferencia PEN/USD con Laravel y MariaDB 
   await page.getByRole('button', { name: 'Transferir' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Tipo de origen').selectOption('caja');
-  await dialog.getByLabel('Caja de origen').selectOption(String(penCash.caja.id));
-  await dialog.getByLabel('Sesión de origen').selectOption(String(penSession.sesion_caja.id));
+  await dialog.getByLabel('Caja de origen', { exact: true }).selectOption(String(penCash.caja.id));
+  await dialog.getByLabel('Sesión de origen', { exact: true }).selectOption(String(penSession.sesion_caja.id));
   await dialog.getByLabel('Tipo de destino').selectOption('caja');
-  await dialog.getByLabel('Caja de destino').selectOption(String(usdCash.caja.id));
-  await dialog.getByLabel('Sesión de destino').selectOption(String(usdSession.sesion_caja.id));
+  await dialog.getByLabel('Caja de destino', { exact: true }).selectOption(String(usdCash.caja.id));
+  await dialog.getByLabel('Sesión de destino', { exact: true }).selectOption(String(usdSession.sesion_caja.id));
   await dialog.getByLabel('Tipo de cambio (PEN a PEN)').fill('1');
   await dialog.getByLabel('Importe *', { exact: true }).fill('80.00');
   await dialog.getByLabel('Tipo de cambio (USD a PEN)').fill('4');
@@ -94,8 +94,8 @@ test('la UI registra y revierte una transferencia PEN/USD con Laravel y MariaDB 
   const transferRow = page.getByRole('row').filter({ hasText: penCash.caja.nombre }).filter({ hasText: 'transferencia_salida' });
   await transferRow.getByRole('button', { name: /^Revertir transferencia/ }).click();
   const reversalDialog = page.getByRole('dialog');
-  await reversalDialog.getByLabel('Sesión nueva en la caja de destino original').selectOption(String(usdSession.sesion_caja.id));
-  await reversalDialog.getByLabel('Sesión nueva en la caja de origen original').selectOption(String(penSession.sesion_caja.id));
+  await reversalDialog.getByLabel('Sesión nueva en la caja de destino original', { exact: true }).selectOption(String(usdSession.sesion_caja.id));
+  await reversalDialog.getByLabel('Sesión nueva en la caja de origen original', { exact: true }).selectOption(String(penSession.sesion_caja.id));
   await reversalDialog.getByLabel('Tipo de cambio (USD a PEN)').fill('4');
   await reversalDialog.getByLabel('Tipo de cambio (PEN a PEN)').fill('1');
   await reversalDialog.getByLabel('Motivo de reversión').fill('Verificación E2E de reversión cambiaria.');

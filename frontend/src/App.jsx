@@ -621,7 +621,7 @@ function App() {
   }
 
   async function logout() {
-    try { await apiRequest('/auth/logout', { token }); } catch { /* La sesión local se limpia aunque el servidor ya no responda. */ }
+    try { await apiRequest('/auth/logout', { token, method: 'POST' }); } catch { /* La sesión local se limpia aunque el servidor ya no responda. */ }
     clearSession();
   }
 

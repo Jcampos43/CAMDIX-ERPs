@@ -31,10 +31,12 @@ test('el portal administra y audita una empresa usando la API real', async ({ pa
   await navigation.getByRole('button', { name: 'Planes y suscripciones' }).click();
   await expect(page.getByRole('heading', { name: 'Planes y suscripciones' })).toBeVisible();
 
-  const buscadorEmpresa = page.getByLabel('Buscar empresa por nombre o documento');
-  await buscadorEmpresa.fill(companyName);
-  await page.getByRole('button', { name: 'Buscar empresa' }).click();
   const formularioSuscripcion = page.locator('.saas-subscription-form');
+  const buscadorEmpresa = formularioSuscripcion.getByRole('searchbox', { name: 'Buscar empresa' });
+  await buscadorEmpresa.fill(companyName);
+  const selectorEmpresa = formularioSuscripcion.getByLabel('Empresa', { exact: true });
+  await expect(selectorEmpresa.locator('option').filter({ hasText: companyName })).toHaveCount(1);
+  await selectorEmpresa.selectOption(companyId);
   await expect(formularioSuscripcion.locator('select').nth(0)).toHaveValue(companyId);
 
   const tarjetaPlan = page.locator('.saas-plan-card').first();

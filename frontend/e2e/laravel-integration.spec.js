@@ -106,7 +106,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await navegarA(page, /Conciliación bancaria/);
   await expect(page.getByRole('heading', { name: 'Conciliación bancaria' })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Nuevo extracto' }).click();
-  await page.getByLabel('Cuenta bancaria').selectOption(String(cuentaId));
+  await page.getByLabel('Cuenta bancaria', { exact: true }).selectOption(String(cuentaId));
   await page.getByLabel('Desde').fill(fecha);
   await page.getByLabel('Hasta').fill(fecha);
   await page.getByLabel('Saldo inicial').fill('0.00');
@@ -178,7 +178,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(filaCompra.getByText('aprobada')).toBeVisible();
   await filaCompra.getByRole('button', { name: `Registrar recepción de Orden ${numeroOrden}` }).click();
   await expect(page.getByRole('heading', { name: 'Registrar recepción' })).toBeVisible();
-  await page.getByLabel('Almacén de destino').selectOption(String(almacen.almacen.id));
+  await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacen.almacen.id));
   await page.getByLabel(`Cantidad Producto E2E ${sufijoCodigo}`).fill('3');
   await page.getByLabel(`Costo Producto E2E ${sufijoCodigo}`).fill('4.00');
   await page.getByRole('button', { name: 'Registrar recepción', exact: true }).click();
@@ -214,7 +214,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(page.getByRole('heading', { name: 'Facturas de proveedor' })).toBeVisible();
   await page.getByRole('button', { name: '＋ Nueva factura' }).click();
   await expect(page.getByRole('heading', { name: 'Registrar borrador' })).toBeVisible();
-  await page.getByLabel('Orden de compra recibida').selectOption(String(compraId));
+  await page.getByRole('combobox', { name: /Orden de compra recibida/ }).selectOption(String(compraId));
   await expect(page.getByText(`Producto E2E ${sufijoCodigo}`)).toBeVisible();
   await page.getByLabel('Número del comprobante').fill(`E2E-${sufijoCodigo}`);
   await page.getByLabel('Fecha del documento').fill(fecha);
@@ -288,7 +288,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
 
   await navegarA(page, /Facturas de proveedor/);
   await page.getByRole('button', { name: '＋ Nueva factura' }).click();
-  await page.getByLabel('Orden de compra recibida').selectOption(String(ordenesConsolidadas[0].id));
+  await page.getByRole('combobox', { name: /Orden de compra recibida/ }).selectOption(String(ordenesConsolidadas[0].id));
   const etiquetaOrdenAdicional = `${ordenesConsolidadas[1].numero} · Proveedor E2E ${sufijoCodigo}`;
   const opcionOrdenAdicional = page.getByRole('checkbox', { name: etiquetaOrdenAdicional });
   await expect(opcionOrdenAdicional).toBeVisible();
@@ -341,7 +341,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(filaPedido.getByText('aprobado')).toBeVisible();
   await filaPedido.getByRole('button', { name: `Registrar despacho de Pedido ${pedidoCreado.numero}` }).click();
   await expect(page.getByRole('heading', { name: 'Registrar despacho' })).toBeVisible();
-  await page.getByLabel('Almacén de destino').selectOption(String(almacen.almacen.id));
+  await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacen.almacen.id));
   await page.getByLabel(`Cantidad Producto E2E ${sufijoCodigo}`).fill('2');
   const despachoCreadoPromise = page.waitForResponse((response) => response.url().endsWith(`/api/ventas/${pedidoId}/despachos`) && response.request().method() === 'POST');
   await page.getByRole('button', { name: 'Registrar despacho', exact: true }).click();
@@ -380,7 +380,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await detalleVenta.locator('.form-actions').getByRole('button', { name: 'Cerrar' }).click();
   await navegarA(page, /Documentos de venta/);
   await page.getByRole('button', { name: '＋ Emitir documento' }).click();
-  await page.getByLabel('Pedido para facturar').selectOption(String(pedidoId));
+  await page.getByLabel('Pedido para facturar', { exact: true }).selectOption(String(pedidoId));
   const cantidadesNetas = page.locator('.invoice-lines-table tbody tr').filter({ hasText: `Producto E2E ${sufijoCodigo}` });
   await expect(cantidadesNetas.locator('td').nth(2)).toHaveText('2');
   await expect(cantidadesNetas.locator('td').nth(3)).toHaveText('1');
@@ -403,7 +403,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await expect(page.getByRole('heading', { name: 'Documentos de venta' })).toBeVisible();
   await page.getByRole('button', { name: '＋ Emitir documento' }).click();
   await expect(page.getByRole('heading', { name: 'Confirmar documento y generar CxC' })).toBeVisible();
-  await page.getByLabel('Pedido para facturar').selectOption(String(pedidoId));
+  await page.getByLabel('Pedido para facturar', { exact: true }).selectOption(String(pedidoId));
   await expect(page.getByText(`Producto E2E ${sufijoCodigo}`)).toBeVisible();
   await page.getByLabel(`Cantidad a facturar Producto E2E ${sufijoCodigo}`).fill('2');
   await page.getByRole('button', { name: 'Confirmar y generar CxC' }).click();
@@ -467,7 +467,7 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.keyboard.press('Shift+Tab');
   await expect(dialogoAperturaCaja.getByRole('button', { name: 'Maximizar diálogo' })).toBeFocused();
   await page.keyboard.press('Shift+Tab');
-  await expect(dialogoAperturaCaja.getByRole('button', { name: 'Registrar apertura' })).toBeFocused();
+  await expect(dialogoAperturaCaja.getByRole('button', { name: 'Cancelar' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialogoAperturaCaja).toHaveCount(0);
   await expect(page.locator('.app-shell > .sidebar')).not.toHaveAttribute('inert');
@@ -490,8 +490,8 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await dialogCobro.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
   await dialogCobro.getByLabel('Origen del dinero').selectOption('caja');
   await dialogCobro.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
-  await dialogCobro.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
-  await dialogCobro.getByLabel('Medio de pago').selectOption(String(medioPago.medio_pago.id));
+  await dialogCobro.getByLabel('Sesión abierta', { exact: true }).selectOption(String(sesion.sesion_caja.id));
+  await dialogCobro.getByLabel('Medio de pago', { exact: true }).selectOption(String(medioPago.medio_pago.id));
   await dialogCobro.getByLabel('Fecha de operación').fill(fecha);
   await dialogCobro.getByLabel('Importe total').fill('10.00');
   await expect(dialogCobro.locator('.application-add-row select')).not.toBeDisabled({ timeout: 15_000 });
@@ -515,8 +515,8 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
     await dialog.getByLabel('Proveedor', { exact: true }).selectOption(String(proveedor.tercero.id));
     await dialog.getByLabel('Origen del dinero').selectOption('caja');
     await dialog.locator('.treasury-form-grid select').nth(2).selectOption(String(caja.caja.id));
-    await dialog.getByLabel('Sesión abierta').selectOption(String(sesion.sesion_caja.id));
-    await dialog.getByLabel('Medio de pago').selectOption(String(medioPago.medio_pago.id));
+    await dialog.getByLabel('Sesión abierta', { exact: true }).selectOption(String(sesion.sesion_caja.id));
+    await dialog.getByLabel('Medio de pago', { exact: true }).selectOption(String(medioPago.medio_pago.id));
     await dialog.getByLabel('Fecha de operación').fill(fecha);
     await dialog.getByLabel('Importe total').fill(importe);
     await expect(dialog.locator('.application-add-row select')).not.toBeDisabled({ timeout: 15_000 });
@@ -524,7 +524,12 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
     await dialog.getByRole('button', { name: 'Agregar aplicación' }).click();
     await dialog.getByLabel('Importe en PEN para cuota 1').fill(importe);
     await dialog.getByLabel('Importe aplicado en PEN para cuota 1').fill(importe);
+    const respuestaPago = page.waitForResponse((respuesta) => (
+      new URL(respuesta.url()).pathname.endsWith('/api/pagos') && respuesta.request().method() === 'POST'
+    ));
     await dialog.getByRole('button', { name: 'Registrar pago' }).click();
+    const respuesta = await respuestaPago;
+    expect(respuesta.status(), `Pago ${importe}: ${await respuesta.text()}`).toBe(201);
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
   };
 

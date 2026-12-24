@@ -90,7 +90,7 @@ test('ordenes reales: React planifica y Laravel persiste el snapshot en MariaDB'
   const dialogo = page.getByRole('dialog', { name: 'Planificar orden' });
   const codigoOrden = `OP-E2E-${base}`;
   await dialogo.getByLabel('Código de orden').fill(codigoOrden);
-  await dialogo.getByLabel('Fórmula').selectOption(String(formulaId));
+  await dialogo.getByLabel('Fórmula', { exact: true }).selectOption(String(formulaId));
   await dialogo.getByLabel('Versión publicada').selectOption(String(version.id));
   await dialogo.getByLabel('Cantidad objetivo').fill('20.000000');
   await dialogo.getByLabel('Fecha programada').fill('2026-12-20');

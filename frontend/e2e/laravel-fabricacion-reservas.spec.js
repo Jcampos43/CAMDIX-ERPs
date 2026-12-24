@@ -278,7 +278,11 @@ test('fabricación real: React reserva y consume materiales con contención Inno
   const cuerpoReserva = (await solicitudReserva).postDataJSON();
   expect(cuerpoReserva).not.toHaveProperty('empresa_id');
   expect(cuerpoReserva.cantidad).toBe('5.062500');
-  await expect(panel.locator('tbody tr').filter({ hasText: material.producto.codigo })).toContainText('5.062500');
+  const filaReservaCreada = panel.getByRole('table', { name: /Reservas de materiales/ })
+    .getByRole('row')
+    .filter({ hasText: material.producto.codigo })
+    .filter({ hasText: almacenUi.almacen.nombre });
+  await expect(filaReservaCreada).toContainText('5.062500');
 
   const reservasUi = await getJson(`/fabricacion/ordenes/${ordenUi.id}/reservas`);
   expect(reservasUi.reservas).toHaveLength(1);
@@ -307,7 +311,7 @@ test('fabricación real: React reserva y consume materiales con contención Inno
   expect(cuerpoConsumo).not.toHaveProperty('empresa_id');
   expect(cuerpoConsumo).toMatchObject({ cantidad: '2.000000' });
   expect(cuerpoConsumo.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
-  await expect(panel.locator('tbody tr').filter({ hasText: material.producto.codigo })).toContainText('2.000000');
+  await expect(filaReservaCreada).toContainText('2.000000');
 
   const repeticionConsumo = await request.post(
     `${apiBase}/fabricacion/ordenes/${ordenUi.id}/reservas/${reservasUi.reservas[0].id}/consumir`,

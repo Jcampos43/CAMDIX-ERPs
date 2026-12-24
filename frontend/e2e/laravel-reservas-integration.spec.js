@@ -10,7 +10,7 @@ test.afterEach(async ({ page }) => {
     const respuestaCierre = page.waitForResponse((respuesta) => {
       const url = new URL(respuesta.url());
       return url.pathname === '/api/auth/logout' && respuesta.request().method() === 'POST';
-    }, { timeout: 5000 });
+    }, { timeout: 5000 }).catch(() => null);
     await cerrarSesion.click({ timeout: 5000 });
     await respuestaCierre;
   } catch {
@@ -253,7 +253,11 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   await expect(page.getByRole('heading', { name: 'Traslados entre almacenes', exact: true })).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Almacén de origen', { exact: true }).selectOption(String(almacenOrigen.almacen.id));
   await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacenDestino.almacen.id));
-  await page.locator('#transito-producto').selectOption(String(producto.producto.id));
+  const formularioInmediato = page.locator('.inventory-transfer-form-card');
+  await expect(formularioInmediato).toBeVisible();
+  await formularioInmediato.getByRole('searchbox', { name: 'Buscar producto inventariable' }).fill(producto.producto.codigo);
+  await expect(page.locator('#traslado-producto').locator(`option[value="${producto.producto.id}"]`)).toBeAttached();
+  await page.locator('#traslado-producto').selectOption(String(producto.producto.id));
   await page.getByLabel(/Cantidad/).fill('2.000000');
   await page.getByLabel('Referencia', { exact: true }).fill(`TRASLADO-REAL-${suffix}`);
   await page.getByRole('button', { name: 'Registrar traslado', exact: true }).click();
@@ -280,7 +284,11 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   await expect(page.getByRole('heading', { name: 'Traslados en tránsito' })).toBeVisible();
   await page.getByLabel('Almacén de origen', { exact: true }).selectOption(String(almacenOrigen.almacen.id));
   await page.getByLabel('Almacén de destino', { exact: true }).selectOption(String(almacenDestino.almacen.id));
-  await page.getByLabel('Producto inventariable', { exact: true }).selectOption(String(producto.producto.id));
+  const formularioEnTransito = page.locator('.inventory-transfer-form-card');
+  await expect(formularioEnTransito).toBeVisible();
+  await formularioEnTransito.getByRole('searchbox', { name: 'Buscar producto inventariable' }).fill(producto.producto.codigo);
+  await expect(page.locator('#transito-producto').locator(`option[value="${producto.producto.id}"]`)).toBeAttached();
+  await page.locator('#transito-producto').selectOption(String(producto.producto.id));
   await page.getByLabel('Cantidad a enviar').fill('2.000000');
   await page.getByLabel('Referencia', { exact: true }).fill(`TRANSITO-REAL-${suffix}`);
   await page.getByRole('button', { name: 'Enviar a tránsito', exact: true }).click();
@@ -329,6 +337,9 @@ test('traslados: React registra y consulta la operación en Laravel y MariaDB', 
   const destinoAntesDeRecibir = await getJson(`/inventario/existencias?almacen_id=${almacenDestino.almacen.id}&producto_id=${producto.producto.id}`);
   expect(destinoAntesDeRecibir.existencias.data[0].cantidad).toBe('2.000000');
 
+  await page.getByLabel('Estado del traslado', { exact: true }).selectOption('');
+  await page.getByRole('button', { name: 'Aplicar filtros' }).click();
+  await expect(filaTransito).toBeVisible();
   await filaTransito.getByRole('button', { name: 'Registrar recepción' }).click();
   await filaTransito.getByLabel('Cantidad recibida').fill('1.000000');
   await filaTransito.getByRole('button', { name: 'Confirmar recepción' }).click();
