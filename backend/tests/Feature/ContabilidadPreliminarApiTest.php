@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Empresa;
+use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
 use App\Services\ProvisionarRolesInicialesService;
 use App\Services\SuscripcionSaasService;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -110,6 +112,131 @@ class ContabilidadPreliminarApiTest extends TestCase
         $this->assertStringContainsString("'=Cuenta de referencia", $csv);
         $this->assertStringContainsString('PEN', $csv);
         $this->assertStringContainsString('USD', $csv);
+    }
+
+    public function test_reglas_de_integracion_se_guardan_solo_para_revision_y_protegen_sus_cuentas(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $debe = $this->crearCuenta($token, 'RINT-D-01', 'Cuenta preliminar debe');
+        $haber = $this->crearCuenta($token, 'RINT-H-01', 'Cuenta preliminar haber');
+        $respuesta = $this->solicitud($token)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => ' ventas_documento ', 'nombre' => 'Venta confirmada',
+            'descripcion' => 'Referencia pendiente de política profesional.',
+            'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $debe, 'cuenta_haber_id' => $haber,
+        ])->assertCreated()
+            ->assertJsonPath('regla_integracion_contable_preliminar.codigo', 'VENTAS_DOCUMENTO')
+            ->assertJsonPath('regla_integracion_contable_preliminar.estado_revision', 'pendiente_validacion_profesional')
+            ->assertJsonPath('regla_integracion_contable_preliminar.activada', false)
+            ->assertJsonPath('regla_integracion_contable_preliminar.cuenta_debe.id', $debe)
+            ->assertJsonPath('regla_integracion_contable_preliminar.cuenta_haber.id', $haber);
+        $reglaId = $respuesta->json('regla_integracion_contable_preliminar.id');
+        $this->solicitud($token)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'ventas_documento', 'nombre' => 'Código duplicado', 'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $debe, 'cuenta_haber_id' => $haber,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['codigo']);
+
+        $this->solicitud($token)->putJson('/api/contabilidad/reglas-integracion/'.$reglaId, [
+            'nombre' => 'Venta confirmada revisable', 'descripcion' => null,
+            'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $debe, 'cuenta_haber_id' => $haber,
+        ])->assertOk()->assertJsonPath('regla_integracion_contable_preliminar.nombre', 'Venta confirmada revisable')
+            ->assertJsonPath('regla_integracion_contable_preliminar.estado_revision', 'pendiente_validacion_profesional');
+
+        $this->solicitud($token)->putJson('/api/contabilidad/reglas-integracion/'.$reglaId, [
+            'nombre' => 'Intento de activación', 'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $debe, 'cuenta_haber_id' => $haber, 'activar' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['activar']);
+        $this->solicitud($token)->patchJson('/api/contabilidad/cuentas/'.$debe, ['nombre' => 'Cuenta suspendida', 'activo' => false])
+            ->assertUnprocessable()->assertJsonValidationErrors(['activo']);
+
+        $this->assertDatabaseHas('reglas_integracion_contable_preliminares', [
+            'id' => $reglaId, 'empresa_id' => $empresa->getKey(), 'estado_revision' => 'pendiente_validacion_profesional',
+        ]);
+        $this->assertGreaterThan(0, (int) ReglaIntegracionContablePreliminar::query()->whereKey($reglaId)->value('usuario_actualiza_id'));
+        $this->assertDatabaseCount('comprobantes_contables_borrador', 0);
+        $this->assertDatabaseHas('cuentas_contables', ['id' => $debe, 'empresa_id' => $empresa->getKey(), 'activo' => true]);
+        $this->solicitud($token)->getJson('/api/contabilidad/reglas-integracion')->assertOk()
+            ->assertJsonPath('reglas_integracion_contable_preliminares.data.0.activada', false);
+    }
+
+    public function test_reglas_integracion_aislan_empresas_cuentas_y_codigos_por_tenant(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $debeA = $this->crearCuenta($tokenA, 'RINT-A-D', 'Debe A');
+        $haberA = $this->crearCuenta($tokenA, 'RINT-A-H', 'Haber A');
+        $debeB = $this->crearCuenta($tokenB, 'RINT-B-D', 'Debe B');
+        $haberB = $this->crearCuenta($tokenB, 'RINT-B-H', 'Haber B');
+        $reglaB = $this->solicitud($tokenB)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'MISMO-CODIGO', 'nombre' => 'Regla B', 'modulo_origen' => 'compras', 'evento_origen' => 'factura.confirmada',
+            'cuenta_debe_id' => $debeB, 'cuenta_haber_id' => $haberB,
+        ])->assertCreated()->json('regla_integracion_contable_preliminar.id');
+
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/reglas-integracion/'.$reglaB)->assertNotFound();
+        $this->solicitud($tokenA)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'MISMO-CODIGO', 'nombre' => 'Regla A', 'modulo_origen' => 'compras', 'evento_origen' => 'factura.confirmada',
+            'cuenta_debe_id' => $debeB, 'cuenta_haber_id' => $haberA,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['cuenta_debe_id']);
+        $reglaA = $this->solicitud($tokenA)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'MISMO-CODIGO', 'nombre' => 'Regla A', 'modulo_origen' => 'compras', 'evento_origen' => 'factura.confirmada',
+            'cuenta_debe_id' => $debeA, 'cuenta_haber_id' => $haberA,
+        ])->assertCreated()->json('regla_integracion_contable_preliminar.id');
+        $this->assertNotSame($reglaA, $reglaB);
+
+        $miembro = User::factory()->create();
+        $empresaA->usuarios()->attach($miembro->getKey(), ['rol' => 'lector', 'activo' => true]);
+        $tokenMiembro = $this->token($miembro, $empresaA, 'miembro-sin-contabilidad');
+        $this->solicitud($tokenMiembro)->getJson('/api/contabilidad/reglas-integracion')->assertForbidden();
+        $this->solicitud($tokenMiembro)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'SIN-PERMISO', 'nombre' => 'No autorizado', 'modulo_origen' => 'compras', 'evento_origen' => 'factura.confirmada',
+            'cuenta_debe_id' => $debeA, 'cuenta_haber_id' => $haberA,
+        ])->assertForbidden();
+        $this->assertDatabaseCount('reglas_integracion_contable_preliminares', 2);
+        $this->assertDatabaseHas('reglas_integracion_contable_preliminares', ['id' => $reglaA, 'empresa_id' => $empresaA->getKey()]);
+        $this->assertDatabaseHas('reglas_integracion_contable_preliminares', ['id' => $reglaB, 'empresa_id' => $empresaB->getKey()]);
+    }
+
+    public function test_reglas_rechazan_campos_de_contexto_estado_y_cuentas_duplicadas(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuenta = $this->crearCuenta($token, 'RINT-IGUAL', 'Cuenta única');
+        $otra = Empresa::query()->create([
+            'razon_social' => 'Empresa aislada de reglas '.$this->documento,
+            'tipo_documento' => '06', 'numero_documento' => (string) $this->documento++,
+            'codigo_pais' => 'PE', 'codigo_moneda' => 'PEN', 'zona_horaria' => 'America/Lima', 'activo' => true,
+        ]);
+        $this->solicitud($token)->postJson('/api/contabilidad/reglas-integracion', [
+            'empresa_id' => $otra->getKey(), 'codigo' => 'NO-VALIDA', 'nombre' => 'Regla inválida',
+            'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $cuenta, 'cuenta_haber_id' => $cuenta,
+            'estado_revision' => 'aprobada', 'activar' => true, 'generar_voucher' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id', 'estado_revision', 'activar', 'generar_voucher']);
+        $this->solicitud($token)->postJson('/api/contabilidad/reglas-integracion', [
+            'codigo' => 'CUENTAS-IGUALES', 'nombre' => 'Regla inválida', 'modulo_origen' => 'ventas', 'evento_origen' => 'documento.confirmado',
+            'cuenta_debe_id' => $cuenta, 'cuenta_haber_id' => $cuenta,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['cuenta_haber_id']);
+        $this->assertDatabaseCount('reglas_integracion_contable_preliminares', 0);
+        $this->assertDatabaseHas('empresas', ['id' => $otra->getKey()]);
+        $this->assertDatabaseHas('empresas', ['id' => $empresa->getKey()]);
+    }
+
+    public function test_migracion_de_permisos_de_reglas_es_idempotente_y_respeta_capacidades_de_rol(): void
+    {
+        [$empresa] = $this->prepararAdministrador();
+        $migracion = require database_path('migrations/2026_12_23_121000_grant_reglas_integracion_contable_permissions.php');
+        $migracion->up();
+        $migracion->up();
+
+        foreach (['administrador', 'gerente', 'contabilidad'] as $codigo) {
+            $rol = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', $codigo)->firstOrFail();
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.reglas_integracion.ver')->exists());
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.reglas_integracion.gestionar')->exists());
+        }
+        $supervisor = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', 'supervisor')->firstOrFail();
+        $this->assertTrue($supervisor->permissions()->where('name', 'contabilidad.reglas_integracion.ver')->exists());
+        $this->assertFalse($supervisor->permissions()->where('name', 'contabilidad.reglas_integracion.gestionar')->exists());
+        $this->assertSame(1, $supervisor->permissions()->where('name', 'contabilidad.reglas_integracion.ver')->count());
     }
 
     public function test_balanza_preliminar_rechaza_periodo_de_otra_empresa_y_requiere_permiso(): void

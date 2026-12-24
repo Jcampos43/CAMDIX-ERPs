@@ -37,6 +37,8 @@ final class CatalogoPermisos
             'contabilidad.comprobantes.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_borradores', 'descripcion' => 'Consultar comprobantes contables guardados como borradores no publicados.'],
             'contabilidad.comprobantes.borrador.crear' => ['modulo' => 'contabilidad', 'accion' => 'crear_borrador', 'descripcion' => 'Registrar vouchers preliminares; no genera asientos definitivos ni altera saldos o submódulos.'],
             'contabilidad.comprobantes.borrador.editar' => ['modulo' => 'contabilidad', 'accion' => 'editar_borrador', 'descripcion' => 'Editar líneas de comprobantes que continúan en borrador y periodo abierto.'],
+            'contabilidad.reglas_integracion.ver' => ['modulo' => 'contabilidad', 'accion' => 'ver_reglas_preliminares', 'descripcion' => 'Consultar reglas de integración guardadas para revisión profesional, sin automatizar ni contabilizar eventos.'],
+            'contabilidad.reglas_integracion.gestionar' => ['modulo' => 'contabilidad', 'accion' => 'gestionar_reglas_preliminares', 'descripcion' => 'Crear y modificar borradores de reglas con cuentas de la empresa activa; no permite activarlas ni generar comprobantes.'],
 
             'terceros.ver' => ['modulo' => 'terceros', 'accion' => 'ver', 'descripcion' => 'Consultar clientes y proveedores.'],
             'terceros.crear' => ['modulo' => 'terceros', 'accion' => 'crear', 'descripcion' => 'Registrar clientes y proveedores.'],
@@ -191,6 +193,7 @@ final class CatalogoPermisos
                     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'cuentas_por_pagar.aprobar_pagos',
                     'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver', 'contabilidad.periodos.gestionar',
                     'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
+                    'contabilidad.reglas_integracion.ver', 'contabilidad.reglas_integracion.gestionar',
                     'reportes.ver', 'reportes.exportar',
                 ],
             ],
@@ -211,6 +214,7 @@ final class CatalogoPermisos
                     'caja.ver', 'caja.abrir', 'caja.cerrar', 'caja.registrar_ingresos', 'caja.registrar_egresos', 'caja.anular_movimientos',
                     'cuentas_por_cobrar.ver', 'cuentas_por_pagar.ver', 'reportes.ver',
                     'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
+                    'contabilidad.reglas_integracion.ver',
                 ],
             ],
             'vendedor' => [
@@ -259,6 +263,7 @@ final class CatalogoPermisos
                     'cuentas_por_pagar.ver', 'cuentas_por_pagar.registrar_pagos', 'reportes.ver', 'reportes.exportar',
                     'contabilidad.cuentas.ver', 'contabilidad.cuentas.gestionar', 'contabilidad.periodos.ver',
                     'contabilidad.comprobantes.ver', 'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
+                    'contabilidad.reglas_integracion.ver', 'contabilidad.reglas_integracion.gestionar',
                 ],
             ],
             'consulta' => [

@@ -9,6 +9,8 @@ return static function (): void {
         Route::get('/periodos', [ContabilidadPreliminarController::class, 'periodos'])->name('contabilidad.periodos.index');
         Route::get('/comprobantes-borrador', [ContabilidadPreliminarController::class, 'comprobantes'])->name('contabilidad.comprobantes.index');
         Route::get('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'mostrarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.show');
+        Route::get('/reglas-integracion', [ContabilidadPreliminarController::class, 'reglasIntegracion'])->name('contabilidad.reglas-integracion.index');
+        Route::get('/reglas-integracion/{regla}', [ContabilidadPreliminarController::class, 'mostrarReglaIntegracion'])->whereNumber('regla')->name('contabilidad.reglas-integracion.show');
         Route::get('/reportes/balanza-preliminar', [ContabilidadPreliminarController::class, 'balanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar');
         Route::get('/reportes/balanza-preliminar/exportar', [ContabilidadPreliminarController::class, 'exportarBalanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar.exportar');
         Route::middleware('suscripcion.escritura')->group(function (): void {
@@ -18,6 +20,8 @@ return static function (): void {
             Route::post('/periodos/{periodo}/cerrar', [ContabilidadPreliminarController::class, 'cerrarPeriodo'])->whereNumber('periodo')->name('contabilidad.periodos.close');
             Route::post('/periodos/{periodo}/comprobantes-borrador', [ContabilidadPreliminarController::class, 'crearBorrador'])->whereNumber('periodo')->name('contabilidad.comprobantes.store');
             Route::put('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'actualizarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.update');
+            Route::post('/reglas-integracion', [ContabilidadPreliminarController::class, 'crearReglaIntegracion'])->name('contabilidad.reglas-integracion.store');
+            Route::put('/reglas-integracion/{regla}', [ContabilidadPreliminarController::class, 'actualizarReglaIntegracion'])->whereNumber('regla')->name('contabilidad.reglas-integracion.update');
         });
     });
 };

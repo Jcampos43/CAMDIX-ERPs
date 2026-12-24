@@ -6,6 +6,7 @@ use App\Models\ComprobanteContableBorrador;
 use App\Models\CuentaContable;
 use App\Models\Empresa;
 use App\Models\PeriodoContable;
+use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Builder;
@@ -43,14 +44,96 @@ class ContabilidadPreliminarService
 
     public function actualizarCuenta(Empresa $empresa, int $cuentaId, array $datos): CuentaContable
     {
-        $cuenta = CuentaContable::query()->where('empresa_id', $empresa->getKey())->whereKey($cuentaId)->firstOrFail();
-        $cuenta->forceFill([
-            'nombre' => trim($datos['nombre']),
-            'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
-            'activo' => (bool) ($datos['activo'] ?? $cuenta->activo),
-        ])->save();
+        return DB::transaction(function () use ($empresa, $cuentaId, $datos): CuentaContable {
+            Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+            $cuenta = CuentaContable::query()->where('empresa_id', $empresa->getKey())->whereKey($cuentaId)->lockForUpdate()->firstOrFail();
+            $activo = (bool) ($datos['activo'] ?? $cuenta->activo);
+            if (! $activo && $cuenta->activo && ReglaIntegracionContablePreliminar::query()
+                ->where('empresa_id', $empresa->getKey())
+                ->where(fn (Builder $query): Builder => $query->where('cuenta_debe_id', $cuenta->getKey())->orWhere('cuenta_haber_id', $cuenta->getKey()))
+                ->exists()) {
+                throw ValidationException::withMessages(['activo' => 'La cuenta está referenciada por una regla de integración preliminar. Modifica primero la regla para revisión.']);
+            }
 
-        return $cuenta->refresh();
+            $cuenta->forceFill([
+                'nombre' => trim($datos['nombre']),
+                'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
+                'activo' => $activo,
+            ])->save();
+
+            return $cuenta->refresh();
+        });
+    }
+
+    public function reglasIntegracion(Empresa $empresa, int $porPagina = 25): LengthAwarePaginator
+    {
+        return ReglaIntegracionContablePreliminar::query()->where('empresa_id', $empresa->getKey())
+            ->with(['cuentaDebe:id,codigo,nombre,activo', 'cuentaHaber:id,codigo,nombre,activo'])
+            ->orderBy('codigo')->paginate($porPagina);
+    }
+
+    public function buscarReglaIntegracion(Empresa $empresa, int $reglaId): ReglaIntegracionContablePreliminar
+    {
+        return ReglaIntegracionContablePreliminar::query()->where('empresa_id', $empresa->getKey())
+            ->with(['cuentaDebe:id,codigo,nombre,activo', 'cuentaHaber:id,codigo,nombre,activo'])
+            ->whereKey($reglaId)->firstOrFail();
+    }
+
+    public function crearReglaIntegracion(Empresa $empresa, User $usuario, array $datos): ReglaIntegracionContablePreliminar
+    {
+        return DB::transaction(function () use ($empresa, $usuario, $datos): ReglaIntegracionContablePreliminar {
+            Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+            $this->validarCuentasActivasDeRegla($empresa, (int) $datos['cuenta_debe_id'], (int) $datos['cuenta_haber_id']);
+            $codigo = strtoupper(trim($datos['codigo']));
+            if (ReglaIntegracionContablePreliminar::query()->where('empresa_id', $empresa->getKey())->where('codigo', $codigo)->exists()) {
+                throw ValidationException::withMessages(['codigo' => 'El código de regla ya existe en la empresa.']);
+            }
+
+            $regla = ReglaIntegracionContablePreliminar::query()->create([
+                'empresa_id' => $empresa->getKey(), 'codigo' => $codigo,
+                'nombre' => trim($datos['nombre']), 'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
+                'modulo_origen' => $datos['modulo_origen'], 'evento_origen' => trim($datos['evento_origen']),
+                'cuenta_debe_id' => (int) $datos['cuenta_debe_id'], 'cuenta_haber_id' => (int) $datos['cuenta_haber_id'],
+                'estado_revision' => ReglaIntegracionContablePreliminar::ESTADO_REVISION_PENDIENTE,
+                'usuario_crea_id' => $usuario->getKey(),
+            ]);
+
+            return $regla->load(['cuentaDebe:id,codigo,nombre,activo', 'cuentaHaber:id,codigo,nombre,activo']);
+        });
+    }
+
+    public function actualizarReglaIntegracion(Empresa $empresa, User $usuario, int $reglaId, array $datos): ReglaIntegracionContablePreliminar
+    {
+        return DB::transaction(function () use ($empresa, $usuario, $reglaId, $datos): ReglaIntegracionContablePreliminar {
+            Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+            $regla = ReglaIntegracionContablePreliminar::query()->where('empresa_id', $empresa->getKey())
+                ->whereKey($reglaId)->lockForUpdate()->firstOrFail();
+            $this->validarCuentasActivasDeRegla($empresa, (int) $datos['cuenta_debe_id'], (int) $datos['cuenta_haber_id']);
+
+            $regla->forceFill([
+                'nombre' => trim($datos['nombre']),
+                'descripcion' => isset($datos['descripcion']) ? trim($datos['descripcion']) : null,
+                'modulo_origen' => $datos['modulo_origen'], 'evento_origen' => trim($datos['evento_origen']),
+                'cuenta_debe_id' => (int) $datos['cuenta_debe_id'], 'cuenta_haber_id' => (int) $datos['cuenta_haber_id'],
+                'usuario_actualiza_id' => $usuario->getKey(),
+            ])->save();
+
+            return $regla->refresh()->load(['cuentaDebe:id,codigo,nombre,activo', 'cuentaHaber:id,codigo,nombre,activo']);
+        });
+    }
+
+    private function validarCuentasActivasDeRegla(Empresa $empresa, int $cuentaDebeId, int $cuentaHaberId): void
+    {
+        if ($cuentaDebeId === $cuentaHaberId) {
+            throw ValidationException::withMessages(['cuenta_haber_id' => 'Las cuentas del debe y haber deben ser distintas.']);
+        }
+
+        $cantidad = CuentaContable::query()->where('empresa_id', $empresa->getKey())
+            ->whereIn('id', [$cuentaDebeId, $cuentaHaberId])->where('activo', true)
+            ->lockForUpdate()->count();
+        if ($cantidad !== 2) {
+            throw ValidationException::withMessages(['cuenta_debe_id' => 'Ambas cuentas deben estar activas y pertenecer a la empresa actual.']);
+        }
     }
 
     public function periodos(Empresa $empresa): LengthAwarePaginator

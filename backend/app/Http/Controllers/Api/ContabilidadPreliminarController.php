@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ComprobanteContableBorrador;
 use App\Models\Empresa;
 use App\Models\PeriodoContable;
+use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
 use App\Services\ContabilidadPreliminarService;
 use App\Support\CsvSeguro;
@@ -142,6 +143,90 @@ class ContabilidadPreliminarController extends Controller
 
             fclose($salida);
         }, sprintf('balanza_preliminar_%04d_%02d.csv', $reporte['periodo']['anio'], $reporte['periodo']['mes']), ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function reglasIntegracion(Request $request): JsonResponse
+    {
+        $this->authorize('contabilidad.reglas_integracion.ver');
+        $datos = $request->validate(['empresa_id' => ['prohibited'], 'por_pagina' => ['sometimes', 'integer', 'between:1,100']]);
+
+        $reglas = $this->contabilidad->reglasIntegracion($this->empresaActual($request), (int) ($datos['por_pagina'] ?? 25));
+        $reglas->through(fn (ReglaIntegracionContablePreliminar $regla): array => $this->representarRegla($regla));
+
+        return response()->json([
+            'reglas_integracion_contable_preliminares' => $reglas,
+            'alcance' => 'Todas las reglas permanecen pendientes de validación profesional. No activan eventos ni generan comprobantes.',
+        ]);
+    }
+
+    public function mostrarReglaIntegracion(Request $request, string $regla): JsonResponse
+    {
+        $this->authorize('contabilidad.reglas_integracion.ver');
+        $request->validate(['empresa_id' => ['prohibited']]);
+
+        return response()->json(['regla_integracion_contable_preliminar' => $this->representarRegla($this->contabilidad->buscarReglaIntegracion($this->empresaActual($request), (int) $regla))]);
+    }
+
+    public function crearReglaIntegracion(Request $request): JsonResponse
+    {
+        $this->authorize('contabilidad.reglas_integracion.gestionar');
+        $datos = $this->validarReglaIntegracion($request, true);
+        $regla = $this->contabilidad->crearReglaIntegracion($this->empresaActual($request), $this->usuarioActual($request), $datos);
+
+        return response()->json([
+            'message' => 'Regla guardada como borrador pendiente de validación profesional; no se automatizaron eventos.',
+            'regla_integracion_contable_preliminar' => $this->representarRegla($regla),
+        ], 201);
+    }
+
+    public function actualizarReglaIntegracion(Request $request, string $regla): JsonResponse
+    {
+        $this->authorize('contabilidad.reglas_integracion.gestionar');
+        $datos = $this->validarReglaIntegracion($request, false);
+        $actualizada = $this->contabilidad->actualizarReglaIntegracion($this->empresaActual($request), $this->usuarioActual($request), (int) $regla, $datos);
+
+        return response()->json([
+            'message' => 'Borrador actualizado y pendiente de validación profesional; no se automatizaron eventos.',
+            'regla_integracion_contable_preliminar' => $this->representarRegla($actualizada),
+        ]);
+    }
+
+    private function validarReglaIntegracion(Request $request, bool $crear): array
+    {
+        $empresa = $this->empresaActual($request);
+        $codigoRules = $crear
+            ? ['required', 'string', 'max:60', 'regex:/^[A-Za-z0-9._-]+$/', Rule::unique('reglas_integracion_contable_preliminares', 'codigo')->where('empresa_id', $empresa->getKey())]
+            : ['prohibited'];
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'], 'codigo' => $codigoRules,
+            'nombre' => ['required', 'string', 'max:160'],
+            'descripcion' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'modulo_origen' => ['required', 'string', Rule::in(['ventas', 'compras', 'importaciones', 'inventario', 'fabricacion', 'tesoreria', 'manual'])],
+            'evento_origen' => ['required', 'string', 'max:100', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/'],
+            'cuenta_debe_id' => ['required', 'integer', 'min:1', Rule::exists('cuentas_contables', 'id')->where(fn ($query) => $query->where('empresa_id', $empresa->getKey())->where('activo', true))],
+            'cuenta_haber_id' => ['required', 'integer', 'min:1', Rule::exists('cuentas_contables', 'id')->where(fn ($query) => $query->where('empresa_id', $empresa->getKey())->where('activo', true))],
+            'estado_revision' => ['prohibited'], 'estado' => ['prohibited'], 'activa' => ['prohibited'],
+            'activar' => ['prohibited'], 'publicar' => ['prohibited'], 'contabilizar' => ['prohibited'], 'generar_voucher' => ['prohibited'],
+        ]);
+
+        if ((int) $datos['cuenta_debe_id'] === (int) $datos['cuenta_haber_id']) {
+            throw ValidationException::withMessages(['cuenta_haber_id' => 'Las cuentas del debe y haber deben ser distintas.']);
+        }
+
+        return $datos;
+    }
+
+    private function representarRegla(ReglaIntegracionContablePreliminar $regla): array
+    {
+        return [
+            'id' => (int) $regla->getKey(), 'codigo' => $regla->codigo, 'nombre' => $regla->nombre,
+            'descripcion' => $regla->descripcion, 'modulo_origen' => $regla->modulo_origen,
+            'evento_origen' => $regla->evento_origen,
+            'cuenta_debe' => ['id' => (int) $regla->cuentaDebe->getKey(), 'codigo' => $regla->cuentaDebe->codigo, 'nombre' => $regla->cuentaDebe->nombre, 'activo' => (bool) $regla->cuentaDebe->activo],
+            'cuenta_haber' => ['id' => (int) $regla->cuentaHaber->getKey(), 'codigo' => $regla->cuentaHaber->codigo, 'nombre' => $regla->cuentaHaber->nombre, 'activo' => (bool) $regla->cuentaHaber->activo],
+            'estado_revision' => $regla->estado_revision, 'activada' => false, 'creada_en' => $regla->created_at?->toISOString(),
+            'actualizada_en' => $regla->updated_at?->toISOString(),
+        ];
     }
 
     public function crearBorrador(Request $request, string $periodo): JsonResponse

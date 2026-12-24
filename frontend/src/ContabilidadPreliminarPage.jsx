@@ -18,6 +18,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [cuentasResult, setCuentasResult] = useState(null);
   const [periodosResult, setPeriodosResult] = useState(null);
   const [borradoresResult, setBorradoresResult] = useState(null);
+  const [reglasResult, setReglasResult] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [cuentaForm, setCuentaForm] = useState({ codigo: '', nombre: '', descripcion: '' });
@@ -30,6 +31,8 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [balanzaLoading, setBalanzaLoading] = useState(false);
   const [balanzaExportando, setBalanzaExportando] = useState(false);
   const [balanzaError, setBalanzaError] = useState('');
+  const [reglaForm, setReglaForm] = useState({ codigo: '', nombre: '', descripcion: '', modulo_origen: 'ventas', evento_origen: '', cuenta_debe_id: '', cuenta_haber_id: '' });
+  const [reglaEditandoId, setReglaEditandoId] = useState(null);
   const sequence = useRef(0);
   const idempotency = useRef(null);
   const canSeeAccounts = permissions.includes('contabilidad.cuentas.ver');
@@ -37,11 +40,14 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const canSeePeriods = permissions.includes('contabilidad.periodos.ver');
   const canManagePeriods = !readOnly && permissions.includes('contabilidad.periodos.gestionar');
   const canSeeDrafts = permissions.includes('contabilidad.comprobantes.ver');
+  const canSeeIntegrationRules = permissions.includes('contabilidad.reglas_integracion.ver');
+  const canManageIntegrationRules = !readOnly && permissions.includes('contabilidad.reglas_integracion.gestionar');
   const canExport = permissions.includes('reportes.exportar');
   const canCreateDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.crear');
   const accounts = collectionFrom(cuentasResult, 'cuentas_contables');
   const periods = collectionFrom(periodosResult, 'periodos_contables');
   const drafts = collectionFrom(borradoresResult, 'comprobantes_contables_borrador');
+  const integrationRules = collectionFrom(reglasResult, 'reglas_integracion_contable_preliminares');
   const pagination = paginationFrom(borradoresResult, 'comprobantes_contables_borrador');
   const activeAccounts = useMemo(() => accounts.filter((account) => account.activo), [accounts]);
   const openPeriods = useMemo(() => periods.filter((period) => period.estado === 'abierto'), [periods]);
@@ -51,15 +57,17 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     setLoading(true);
     setError('');
     try {
-      const [accountResult, periodResult, draftResult] = await Promise.all([
+      const [accountResult, periodResult, draftResult, rulesResult] = await Promise.all([
         canSeeAccounts ? apiRequest(`/contabilidad/cuentas?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
         canSeePeriods ? apiRequest(`/contabilidad/periodos?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
         canSeeDrafts ? apiRequest(`/contabilidad/comprobantes-borrador?page=${pagina}&por_pagina=25`, { token }) : Promise.resolve(null),
+        canSeeIntegrationRules ? apiRequest('/contabilidad/reglas-integracion?page=1&por_pagina=25', { token }) : Promise.resolve(null),
       ]);
       if (current !== sequence.current) return;
       setCuentasResult(accountResult);
       setPeriodosResult(periodResult);
       setBorradoresResult(draftResult);
+      setReglasResult(rulesResult);
       setBorradorForm((actual) => ({ ...actual, periodo_contable_id: actual.periodo_contable_id || String(collectionFrom(periodResult, 'periodos_contables').find((period) => period.estado === 'abierto')?.id || '') }));
       setPeriodoBalanzaId((actual) => actual || String(collectionFrom(periodResult, 'periodos_contables')[0]?.id || ''));
     } catch (failure) {
@@ -67,7 +75,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     } finally {
       if (current === sequence.current) setLoading(false);
     }
-  }, [canSeeAccounts, canSeeDrafts, canSeePeriods, pagina, token]);
+  }, [canSeeAccounts, canSeeDrafts, canSeeIntegrationRules, canSeePeriods, pagina, token]);
 
   useEffect(() => {
     // load() synchronizes permitted collections with the current company context.
@@ -97,6 +105,36 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       onNotice?.({ type: 'success', text: response?.message || 'Periodo preliminar creado.' });
       await load();
     } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
+  }
+
+  async function saveIntegrationRule(event) {
+    event.preventDefault();
+    setFormError('');
+    setSaving('regla-integracion');
+    try {
+      const body = {
+        ...(reglaEditandoId ? {} : { codigo: reglaForm.codigo.trim() }),
+        nombre: reglaForm.nombre.trim(), descripcion: reglaForm.descripcion.trim() || null,
+        modulo_origen: reglaForm.modulo_origen, evento_origen: reglaForm.evento_origen.trim(),
+        cuenta_debe_id: Number(reglaForm.cuenta_debe_id), cuenta_haber_id: Number(reglaForm.cuenta_haber_id),
+      };
+      const response = await apiRequest(reglaEditandoId ? `/contabilidad/reglas-integracion/${reglaEditandoId}` : '/contabilidad/reglas-integracion', {
+        token, method: reglaEditandoId ? 'PUT' : 'POST', body,
+      });
+      setReglaForm({ codigo: '', nombre: '', descripcion: '', modulo_origen: 'ventas', evento_origen: '', cuenta_debe_id: '', cuenta_haber_id: '' });
+      setReglaEditandoId(null);
+      onNotice?.({ type: 'success', text: response?.message || 'Borrador de regla guardado para revisión.' });
+      await load();
+    } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
+  }
+
+  function editIntegrationRule(rule) {
+    setReglaEditandoId(rule.id);
+    setReglaForm({
+      codigo: rule.codigo, nombre: rule.nombre, descripcion: rule.descripcion || '', modulo_origen: rule.modulo_origen,
+      evento_origen: rule.evento_origen, cuenta_debe_id: String(rule.cuenta_debe.id), cuenta_haber_id: String(rule.cuenta_haber.id),
+    });
+    setFormError('');
   }
 
   function changeLine(index, field, value) {
@@ -181,6 +219,25 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     </div>}
   </section>;
 
+  const integrationRulesSection = canSeeIntegrationRules && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-rules-title">
+    <header className="accounting-section-heading"><div><h2 id="accounting-rules-title">Reglas de integración preliminares</h2><p>Referencias configurables para revisión; no están conectadas a eventos operativos.</p></div></header>
+    <div className="inline-info" role="note">Todas permanecen pendientes de validación profesional. No activan reglas, no crean vouchers y no contabilizan movimientos.</div>
+    {canManageIntegrationRules && <form className="accounting-inline-form" onSubmit={saveIntegrationRule}>
+      {!reglaEditandoId && <label><span>Código de referencia</span><input required maxLength="60" pattern="[A-Za-z0-9._-]+" value={reglaForm.codigo} onChange={(event) => setReglaForm((actual) => ({ ...actual, codigo: event.target.value }))} /></label>}
+      {reglaEditandoId && <p className="muted">Código {reglaForm.codigo} (estable)</p>}
+      <label><span>Nombre</span><input required maxLength="160" value={reglaForm.nombre} onChange={(event) => setReglaForm((actual) => ({ ...actual, nombre: event.target.value }))} /></label>
+      <label><span>Descripción</span><input maxLength="500" value={reglaForm.descripcion} onChange={(event) => setReglaForm((actual) => ({ ...actual, descripcion: event.target.value }))} /></label>
+      <label><span>Módulo de origen</span><select required value={reglaForm.modulo_origen} onChange={(event) => setReglaForm((actual) => ({ ...actual, modulo_origen: event.target.value }))}>{[['ventas', 'Ventas'], ['compras', 'Compras'], ['importaciones', 'Importaciones'], ['inventario', 'Inventario'], ['fabricacion', 'Fabricación'], ['tesoreria', 'Tesorería'], ['manual', 'Manual']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      <label><span>Evento de referencia</span><input required maxLength="100" pattern="[A-Za-z0-9][A-Za-z0-9._-]*" placeholder="ejemplo.documento.confirmado" value={reglaForm.evento_origen} onChange={(event) => setReglaForm((actual) => ({ ...actual, evento_origen: event.target.value }))} /></label>
+      <label><span>Cuenta de debe</span><select required value={reglaForm.cuenta_debe_id} onChange={(event) => setReglaForm((actual) => ({ ...actual, cuenta_debe_id: event.target.value }))}><option value="">Selecciona cuenta activa</option>{activeAccounts.map((account) => <option key={account.id} value={account.id}>{account.codigo} · {account.nombre}</option>)}</select></label>
+      <label><span>Cuenta de haber</span><select required value={reglaForm.cuenta_haber_id} onChange={(event) => setReglaForm((actual) => ({ ...actual, cuenta_haber_id: event.target.value }))}><option value="">Selecciona cuenta activa</option>{activeAccounts.map((account) => <option key={account.id} value={account.id}>{account.codigo} · {account.nombre}</option>)}</select></label>
+      <button type="submit" className="primary-button" disabled={saving === 'regla-integracion' || activeAccounts.length < 2}>{saving === 'regla-integracion' ? 'Guardando…' : reglaEditandoId ? 'Guardar cambios' : 'Guardar para revisión'}</button>
+      {reglaEditandoId && <button type="button" className="secondary-button" onClick={() => { setReglaEditandoId(null); setReglaForm({ codigo: '', nombre: '', descripcion: '', modulo_origen: 'ventas', evento_origen: '', cuenta_debe_id: '', cuenta_haber_id: '' }); }}>Cancelar edición</button>}
+      {activeAccounts.length < 2 && <span className="muted">Se necesitan dos cuentas activas distintas de esta empresa.</span>}
+    </form>}
+    {loading ? <div className="table-loading" role="status">Cargando reglas…</div> : integrationRules.length === 0 ? <div className="empty-state"><strong>Sin reglas preliminares</strong><p>Configura una referencia solo cuando sus cuentas y evento puedan revisarse.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Reglas de integración contable preliminares de la empresa</caption><thead><tr><th>Código</th><th>Origen</th><th>Debe</th><th>Haber</th><th>Revisión</th>{canManageIntegrationRules && <th>Acciones</th>}</tr></thead><tbody>{integrationRules.map((rule) => <tr key={rule.id}><td>{rule.codigo}<br />{rule.nombre}</td><td>{rule.modulo_origen} · {rule.evento_origen}</td><td>{rule.cuenta_debe.codigo} · {rule.cuenta_debe.nombre}</td><td>{rule.cuenta_haber.codigo} · {rule.cuenta_haber.nombre}</td><td>Pendiente profesional</td>{canManageIntegrationRules && <td><button type="button" className="action-link" onClick={() => editIntegrationRule(rule)}>Editar borrador</button></td>}</tr>)}</tbody></table></div>}
+  </section>;
+
   return <section className="content-page accounting-preliminary-page" aria-labelledby="accounting-preliminary-title">
     <header className="page-heading"><div><span className="eyebrow">CONTABILIDAD · PRELIMINAR</span><h1 id="accounting-preliminary-title">Preparación contable</h1><p>Cuentas manuales, periodos de trabajo y comprobantes en borrador para {company?.nombre_comercial || company?.razon_social || 'la empresa activa'}.</p></div><button type="button" className="icon-button refresh-button" aria-label="Actualizar contabilidad" onClick={load} disabled={loading}>↻</button></header>
     <div className="inline-info" role="note">Los comprobantes permanecen en borrador. No se publican, no contabilizan y no cambian inventario, cuentas por cobrar ni cuentas por pagar.</div>
@@ -232,5 +289,6 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       {pagination?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de comprobantes preliminares"><button type="button" className="secondary-button" disabled={loading || pagina <= 1} onClick={() => setPagina((actual) => actual - 1)}>Anterior</button><span aria-live="polite">Página {pagination.current_page} de {pagination.last_page}</span><button type="button" className="secondary-button" disabled={loading || pagina >= pagination.last_page} onClick={() => setPagina((actual) => actual + 1)}>Siguiente</button></div>}
     </section>}
     {balanceSection}
+    {integrationRulesSection}
   </section>;
 }
