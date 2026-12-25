@@ -3676,7 +3676,7 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 
 - Se completó el reporte de conteos físicos con filtros/exportación, la vista preliminar de depreciación de cartera y la presentación financiera preliminar de comprobantes en borrador. Las funciones conectan API y frontend y respetan permisos y empresa activa.
 - Validación final backend: **642 pruebas aprobadas, 8,188 aserciones** con PHP 8.3.37. Frontend: **26/26**; ESLint y build Vite aprobados; Pint y `git diff --check` aprobados.
-- E2E UI dirigidas de inventario, activos y presentación financiera: **1/1 cada una**. Integración real Laravel–React–MariaDB: 18 casos únicos aprobados a través de corridas seriales contra un esquema aislado; no fue una sola corrida final de todos los specs.
+- E2E UI dirigidas de inventario, activos y presentación financiera: **1/1 cada una**. La nueva presentación financiera también pasó **1/1 E2E real** contra Laravel y MariaDB aislada; el total verificado llega a 19 casos reales únicos en corridas seriales, no en una sola corrida final de todos los specs.
 - MariaDB local: `camdix_restoreverify_cierre_20261224_190922_2` tiene **112 migraciones aplicadas / 0 pendientes**. `camdix_erp` permanece en **97 aplicadas / 15 pendientes**; no se ejecutaron migraciones en la base principal.
 - Se conserva la etiqueta `v0.1.0-rc.1`. El bloque verificado queda pendiente de commit local; no se hizo push.
 - La programación funcional permanece por debajo del 100%. Aprobación contable profesional, validación tributaria/SUNAT, aceptación manual y preparación productiva continúan como indicadores separados.

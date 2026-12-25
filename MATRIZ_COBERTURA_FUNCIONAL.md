@@ -34,7 +34,7 @@
 - PHP oficial: D:\tools\php83\php.exe 8.3.37; MariaDB local XAMPP 10.4.32.
 - camdix_erp: **97 migraciones Ran / 15 Pending**, 145 tablas; no recibió DDL durante el cierre actual. El respaldo restaurable previo fue identificado por SHA-256; la clasificación usó conteos agregados y no reveló contenido sensible.
 - Esquemas sintéticos nuevos camdix_erp_release_test_20261224_191500 y camdix_erp_concurrency_test_20261224_193000: 97 migraciones Ran y 145 tablas cada uno. El segundo retiene fixtures ficticios de E2E y concurrencia; no limpiar ni reutilizar para datos reales.
-- E2E reales React-Laravel-MariaDB: las **18 pruebas únicas** del conjunto actual pasaron en corridas seriales dirigidas sobre el esquema aislado; no se presenta como una sola corrida final posterior a todos los cambios.
+- E2E reales React-Laravel-MariaDB: **19 pruebas únicas** pasaron en corridas seriales dirigidas sobre el esquema aislado, incluida la nueva presentación financiera preliminar; no se presenta como una sola corrida final posterior a todos los cambios.
 - SQLite verifica reglas de negocio y rollback, no concurrencia InnoDB. La evidencia InnoDB proviene de dos conexiones/procesos reales.
 - Etiqueta v0.1.0-rc.1 se conserva como histórica; no certifica el estado presente.
 
@@ -163,6 +163,6 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - Inventario físico: filtros por fechas, almacén, producto y estado y exportación CSV completa con cantidades, diferencias, responsables y snapshots. Aplica `CsvSeguro`, permisos de lectura/exportación y consulta exclusivamente desde `empresa_actual`; no modifica existencias.
 - Activos fijos: simulación paginada de depreciación de cartera por fecha usando la política aplicable más reciente; no guarda depreciación ni genera asientos.
 - Contabilidad: presentación preliminar configurable agrupa vouchers en borrador por período/cuenta, separa monedas e importes y exporta CSV. No infiere naturaleza ni saldo, no publica balances oficiales ni genera asientos.
-- Evidencia del bloque: PHPUnit **642/642, 8,188 aserciones**; frontend unitario **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados. E2E UI dirigidas: inventario, activos y presentación financiera **1/1 cada una**. Las 18 integraciones Laravel–React–MariaDB se verificaron en corridas seriales sobre un esquema aislado; no en una sola corrida final consolidada.
+- Evidencia del bloque: PHPUnit **642/642, 8,188 aserciones**; frontend unitario **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados. E2E UI dirigidas: inventario, activos y presentación financiera **1/1 cada una**. La presentación financiera pasó además **1/1 E2E real** Laravel–React–MariaDB. El conjunto total alcanza 19 pruebas reales únicas en corridas seriales aisladas, no en una sola corrida final consolidada.
 - Migraciones: `camdix_restoreverify_cierre_20261224_190922_2` quedó **112 Ran / 0 Pending**. `camdix_erp` permanece **97 Ran / 15 Pending** y no recibió migraciones en este bloque.
 - La programación funcional sigue por debajo del 100%. Persisten brechas programables en los módulos parciales, además de la aprobación profesional para posting contable, validación tributaria/SUNAT, aceptación manual y preparación productiva.
