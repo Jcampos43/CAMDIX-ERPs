@@ -307,6 +307,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/inventario/transferencias-en-transito', [TrasladoInventarioController::class, 'store']);
     Route::get('/inventario/transferencias-en-transito/{traslado}', [TrasladoInventarioController::class, 'show'])->whereNumber('traslado');
     Route::post('/inventario/transferencias-en-transito/{traslado}/recepciones', [TrasladoInventarioController::class, 'recibir'])->whereNumber('traslado');
+    Route::get('/inventario/ajustes/exportar', [InventarioController::class, 'exportarAjustes']);
     Route::get('/inventario/ajustes', [InventarioController::class, 'indexAjustes']);
     Route::post('/inventario/ajustes', [InventarioController::class, 'storeAjuste']);
     Route::get('/inventario/ajustes/{ajuste}', [InventarioController::class, 'showAjuste']);

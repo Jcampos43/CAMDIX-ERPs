@@ -29,7 +29,7 @@ async function esperarArchivo(ruta, proceso, timeoutMs = 30_000) {
 
 async function esperarContencionInnoDb({ transactionId, directorio, coordinador, timeoutMs = 20_000 }) {
   const database = process.env.DB_DATABASE || '';
-  if (!/^(camdix_erp_demo_[a-z0-9_]+|camdix_erp_concurrency_test_[a-z0-9_]+)$/i.test(database) || !/^\d+$/.test(transactionId)) {
+  if (!/^(camdix_erp_demo_[a-z0-9_]+|camdix_erp_concurrency_test_[a-z0-9_]+|camdix_restoreverify_[a-z0-9_]+)$/i.test(database) || !/^\d+$/.test(transactionId)) {
     throw new Error('El observador requiere el ID de transaccion y el esquema demo local verificados.');
   }
 

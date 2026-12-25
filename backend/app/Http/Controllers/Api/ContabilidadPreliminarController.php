@@ -28,9 +28,15 @@ class ContabilidadPreliminarController extends Controller
             'empresa_id' => ['prohibited'],
             'incluir_inactivas' => ['sometimes', 'boolean'],
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+            'buscar' => ['sometimes', 'string', 'max:100'],
         ]);
 
-        return response()->json(['cuentas_contables' => $this->contabilidad->cuentas($this->empresaActual($request), (bool) ($filtros['incluir_inactivas'] ?? false))]);
+        return response()->json(['cuentas_contables' => $this->contabilidad->cuentas(
+            $this->empresaActual($request),
+            (bool) ($filtros['incluir_inactivas'] ?? false),
+            (int) ($filtros['por_pagina'] ?? 25),
+            $filtros['buscar'] ?? null,
+        )]);
     }
 
     public function crearCuenta(Request $request): JsonResponse

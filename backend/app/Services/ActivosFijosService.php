@@ -225,6 +225,13 @@ class ActivosFijosService
         $activo = ActivoFijo::query()->where('empresa_id', $empresa->getKey())->whereKey($activoId)->firstOrFail();
         $politica = PoliticaDepreciacionActivo::query()->where('empresa_id', $empresa->getKey())
             ->where('activo_fijo_id', $activoId)->whereKey($politicaId)->firstOrFail();
+
+        return $this->calcularSimulacion($activo, $politica, $fechaCorte);
+    }
+
+    /** @return array<string, mixed> */
+    private function calcularSimulacion(ActivoFijo $activo, PoliticaDepreciacionActivo $politica, string $fechaCorte): array
+    {
         $costo = BigDecimal::of($activo->valor_adquisicion)->toScale(2, RoundingMode::HalfUp);
         $residual = BigDecimal::of($politica->valor_residual)->toScale(2, RoundingMode::HalfUp);
         $depreciable = $costo->minus($residual)->toScale(2, RoundingMode::HalfUp);
@@ -286,6 +293,36 @@ class ActivosFijosService
             'periodos' => $periodos,
             'alcance' => 'Simulación matemática en la moneda del activo. No es depreciación contable/fiscal, no genera asientos, no modifica el activo ni afecta impuestos.',
         ];
+    }
+
+    /**
+     * Simulates a paginated portfolio using each asset's latest policy effective
+     * on the cutoff date. This is a read-only preliminary report; it never posts
+     * depreciation or changes an asset's carrying amount.
+     *
+     * @return LengthAwarePaginator<int, array<string, mixed>>
+     */
+    public function simularDepreciacionPortafolio(Empresa $empresa, string $fechaCorte, int $porPagina): LengthAwarePaginator
+    {
+        $corte = CarbonImmutable::parse($fechaCorte)->startOfDay();
+
+        return ActivoFijo::query()->where('empresa_id', $empresa->getKey())->where('estado', 'activo')
+            ->with('politicasDepreciacion')
+            ->orderBy('codigo')->paginate($porPagina)
+            ->through(function (ActivoFijo $activo) use ($fechaCorte, $corte): array {
+                $politica = $activo->politicasDepreciacion
+                    ->filter(fn (PoliticaDepreciacionActivo $version): bool => $version->vigente_desde->startOfDay()->lessThanOrEqualTo($corte))
+                    ->sortByDesc(fn (PoliticaDepreciacionActivo $version): string => $version->vigente_desde->format('Y-m-d').'|'.str_pad((string) $version->version, 6, '0', STR_PAD_LEFT))
+                    ->first();
+
+                return [
+                    'activo' => ['id' => (int) $activo->getKey(), 'codigo' => $activo->codigo, 'nombre' => $activo->nombre, 'moneda' => $activo->moneda],
+                    'politica_id' => $politica === null ? null : (int) $politica->getKey(),
+                    'simulacion' => $politica === null
+                        ? null
+                        : $this->calcularSimulacion($activo, $politica, $fechaCorte),
+                ];
+            });
     }
 
     private function operacionIdempotente(Empresa $empresa, User $usuario, int $activoId, string $tipo, array $datos, callable $operacion): array

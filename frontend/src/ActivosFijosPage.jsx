@@ -46,6 +46,12 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
   const [simulation, setSimulation] = useState(null);
   const [simulationDate, setSimulationDate] = useState(hoy());
   const [simulationPolicy, setSimulationPolicy] = useState('');
+  const [portfolioDate, setPortfolioDate] = useState(hoy());
+  const [portfolioReport, setPortfolioReport] = useState(null);
+  const [portfolioCompanyId, setPortfolioCompanyId] = useState(null);
+  const [portfolioPage, setPortfolioPage] = useState(1);
+  const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioError, setPortfolioError] = useState('');
   const version = useRef(0);
   const canView = tienePermiso(permissions, 'activos_fijos.ver');
   const canCreate = !readOnly && tienePermiso(permissions, 'activos_fijos.crear');
@@ -234,6 +240,24 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
     }
   }
 
+  async function ejecutarSimulacionPortafolio(event, page = 1) {
+    event?.preventDefault();
+    setPortfolioLoading(true);
+    setPortfolioError('');
+    try {
+      const params = new URLSearchParams({ fecha_corte: portfolioDate, por_pagina: '25', page: String(page) });
+      const result = await apiRequest(`${endpoint}/depreciacion/simulacion?${params}`, { token });
+      setPortfolioReport(result.simulaciones ?? null);
+      setPortfolioCompanyId(currentCompanyId);
+      setPortfolioPage(result.simulaciones?.current_page ?? page);
+    } catch (requestError) {
+      setPortfolioError(errorLegible(requestError));
+      setPortfolioReport(null);
+    } finally {
+      setPortfolioLoading(false);
+    }
+  }
+
   function editar(asset) {
     setRecord(asset);
     setForm({ nombre: asset.nombre, descripcion: asset.descripcion ?? '', categoria: asset.categoria });
@@ -258,6 +282,23 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
           <label>Estado<select value={filters.estado} onChange={(event) => { const state = event.target.value; setFilters((current) => ({ ...current, estado: state })); load(1, filters.buscar, state); }}><option value="">Todos</option><option value="activo">Activo</option><option value="dado_baja">Dado de baja</option></select></label>
           <button className="secondary-button" type="button" onClick={() => load(1)} disabled={loading}>Buscar</button>
         </section>
+
+        {canSimulate && <section className="fixed-assets-portfolio" aria-label="Simulación de depreciación por activos">
+          <div className="fixed-assets-portfolio-heading"><div><h2>Simulación preliminar del portafolio</h2><p>Proyecta cada activo con la última política vigente a la fecha indicada. Una nueva versión no acumula el cálculo de versiones anteriores. No registra depreciación ni genera asientos.</p></div>
+            <form className="fixed-assets-portfolio-controls" onSubmit={ejecutarSimulacionPortafolio}>
+              <label>Fecha de corte<input required type="date" value={portfolioDate} onChange={(event) => setPortfolioDate(event.target.value)} /></label>
+              <button className="secondary-button" type="submit" disabled={portfolioLoading}>{portfolioLoading ? 'Simulando…' : 'Simular activos'}</button>
+            </form>
+          </div>
+          {portfolioError && <p className="form-error" role="alert">{portfolioError}</p>}
+          {portfolioCompanyId === currentCompanyId && portfolioReport && <>
+            <p className="fixed-assets-note" role="status">{portfolioReport.total ?? portfolioReport.data?.length ?? 0} activos vigentes en el resultado. Los importes permanecen en la moneda de cada activo.</p>
+            <div className="table-scroll"><table className="fixed-assets-table"><caption>Simulación de depreciación por activo</caption><thead><tr><th>Código</th><th>Activo</th><th>Moneda</th><th>Política</th><th>Depreciación acumulada preliminar</th><th>Valor en libros preliminar</th></tr></thead><tbody>
+              {(portfolioReport.data ?? []).map((item) => <tr key={item.activo.id}><td>{item.activo.codigo}</td><td>{item.activo.nombre}</td><td>{item.activo.moneda}</td><td>{item.simulacion ? `v${item.simulacion.politica.version} · ${item.simulacion.politica.metodo}` : 'Sin política vigente'}</td><td>{item.simulacion ? item.simulacion.depreciacion_acumulada_preliminar : '—'}</td><td>{item.simulacion ? item.simulacion.valor_libros_preliminar : '—'}</td></tr>)}
+            </tbody></table></div>
+            {portfolioReport.last_page > 1 && <nav className="fixed-assets-pagination" aria-label="Paginación de simulación de depreciación"><button className="secondary-button" type="button" disabled={portfolioLoading || portfolioPage <= 1} onClick={(event) => ejecutarSimulacionPortafolio(event, portfolioPage - 1)}>Anterior</button><span>Página {portfolioPage} de {portfolioReport.last_page}</span><button className="secondary-button" type="button" disabled={portfolioLoading || portfolioPage >= portfolioReport.last_page} onClick={(event) => ejecutarSimulacionPortafolio(event, portfolioPage + 1)}>Siguiente</button></nav>}
+          </>}
+        </section>}
 
         {error && !dialog && <div className="fixed-assets-error" role="alert"><span>{error}</span><button className="secondary-button" type="button" onClick={() => load(currentPagination.current_page)}>Reintentar</button></div>}
         <section className="fixed-assets-table-wrap" aria-label="Listado de activos fijos">

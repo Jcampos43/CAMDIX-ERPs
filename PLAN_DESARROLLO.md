@@ -2678,3 +2678,14 @@ La suite PHP completa paso 632/632 (7,983 aserciones). En Playwright, 197 pasaro
 - El preview refleja exactamente la política de esa versión. Tributos recuperables permanecen excluidos; tasas históricas se registran por operación. No publicar efectos financieros ni de existencias.
 - Evidencia de cierre: `PoliticaContableApiTest` + `PrevisualizacionCostosContablesTest` **14/14 (108 aserciones)**; Playwright dirigida **1/1**; PHP completo **634/634 (8,021 aserciones)**; frontend unitario **26/26**, ESLint, Vite build, Pint y diff-check aprobados.
 - Siguiente: tomar de `MATRIZ_COBERTURA_FUNCIONAL.md` una brecha operativa aún programable (no factura fiscal ni posting definitivo), completar el flujo en backend/API/UI y probarlo. Mantener aparte aprobaciones contables/tributarias, aceptación humana e infraestructura productiva.
+
+## Siguiente brecha tras el reporte de conteos - 2026-12-24
+
+La consulta/exportacion de conteos fisicos esta implementada y verificada en SQLite y E2E UI. Continuar con brechas funcionales reales de la matriz (comercial/compras/tesoreria) sin duplicar ajustes existentes. Mantener aparte los cierres de inventario valorizados y cualquier asiento definitivo, que requieren politica contable aprobada.
+## Bloque verificado: reportes preliminares de inventario, activos y contabilidad — 2026-12-24
+
+Se añadió consulta/exportación filtrada del historial de conteos, simulación paginada de depreciación de cartera por fecha y presentación financiera preliminar de vouchers no contabilizados. Las consultas empresariales se limitan al contexto validado, aplican permisos y neutralizan fórmulas en CSV. La presentación solo agrupa datos expresos por configuración: no infiere naturaleza contable, no publica estados oficiales ni genera asientos.
+
+Verificación: PHPUnit 642/642 (8,188 aserciones), frontend 26/26, ESLint, build Vite, Pint y `git diff --check`; E2E UI dirigida 1/1 por pantalla. Las 18 pruebas de integración real se aprobaron en corridas seriales separadas sobre `camdix_restoreverify_cierre_20261224_190922_2`. Ese esquema quedó 112 Ran/0 Pending; `camdix_erp` sigue 97 Ran/15 Pending y no fue migrada.
+
+Próximo paso: continuar con la siguiente función programable de la matriz sin repetir estos reportes. Mantener bloqueados el posting contable y la emisión fiscal hasta las aprobaciones pertinentes. Aceptación manual y preparación productiva continúan como indicadores separados.

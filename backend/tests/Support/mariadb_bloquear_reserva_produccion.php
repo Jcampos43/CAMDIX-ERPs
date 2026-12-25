@@ -49,7 +49,9 @@ $migracionesAplicadas = DB::table('migrations')->whereIn('migration', $migracion
 
 if (app()->environment() !== 'local' || PHP_VERSION !== '8.3.37'
     || config('database.default') !== 'mariadb'
-    || (! str_starts_with($database, 'camdix_erp_demo_') && ! str_starts_with($database, 'camdix_erp_concurrency_test_'))
+    || (! str_starts_with($database, 'camdix_erp_demo_')
+        && ! str_starts_with($database, 'camdix_erp_concurrency_test_')
+        && ! str_starts_with($database, 'camdix_restoreverify_'))
     || ! str_contains($version, '10.4.32-MariaDB')
     || $tablasInnoDb !== count($tablasRequeridas)
     || $migracionesAplicadas !== count($migracionesRequeridas)) {

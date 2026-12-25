@@ -73,6 +73,25 @@ class ActivoFijoController extends Controller
         ]);
     }
 
+    public function simularPortafolioDepreciacion(Request $request): JsonResponse
+    {
+        $this->authorize('activos_fijos.simular_depreciacion');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        return response()->json([
+            'simulaciones' => $this->activos->simularDepreciacionPortafolio(
+                $this->empresaActual($request),
+                $datos['fecha_corte'],
+                (int) ($datos['por_pagina'] ?? 25),
+            ),
+            'alcance' => 'Escenario matemático preliminar por activo y moneda. Usa la última versión vigente y no acumula depreciación de versiones anteriores. No genera asientos ni modifica saldos.',
+        ]);
+    }
+
     public function update(Request $request, string $activo): JsonResponse
     {
         $this->authorize('activos_fijos.editar');

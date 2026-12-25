@@ -157,6 +157,52 @@ class ActivosFijosApiTest extends TestCase
         $this->assertDatabaseMissing('movimientos_activos_fijos', ['tipo' => 'depreciacion']);
     }
 
+    public function test_simulacion_de_portafolio_separa_empresas_y_pagina_sin_registrar_depreciacion(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        $primerActivo = $this->solicitud($tokenA)->postJson('/api/activos-fijos', $this->datosActivo('EQ-PORT-A1', [
+            'fecha_adquisicion' => '2025-01-15', 'valor_adquisicion' => '1200.00',
+        ]))->assertCreated();
+        $this->solicitud($tokenA)->postJson('/api/activos-fijos/'.$primerActivo->json('activo_fijo.id').'/politicas-depreciacion', [
+            'metodo_depreciacion' => 'saldo_decreciente', 'vida_util_meses' => 12,
+            'tasa_periodica_porcentaje' => '10.00', 'valor_residual' => '0.00',
+            'inicio_periodo' => 'mes_siguiente', 'vigente_desde' => '2025-04-01',
+        ])->assertCreated();
+        $this->solicitud($tokenA)->postJson('/api/activos-fijos', $this->datosActivo('EQ-PORT-A2', [
+            'fecha_adquisicion' => '2025-01-15', 'valor_adquisicion' => '600.00',
+            'metodo_depreciacion' => 'sin_depreciacion', 'vida_util_meses' => 0,
+        ]))->assertCreated();
+        $this->solicitud($tokenB)->postJson('/api/activos-fijos', $this->datosActivo('EQ-PORT-B', [
+            'fecha_adquisicion' => '2025-01-15', 'valor_adquisicion' => '900.00',
+        ]))->assertCreated();
+
+        $primeraPagina = $this->solicitud($tokenA)
+            ->getJson('/api/activos-fijos/depreciacion/simulacion?fecha_corte=2025-03-31&por_pagina=1')
+            ->assertOk()
+            ->assertJsonPath('simulaciones.total', 2)
+            ->assertJsonPath('simulaciones.data.0.activo.codigo', 'EQ-PORT-A1')
+            ->assertJsonPath('simulaciones.data.0.simulacion.politica.version', 1)
+            ->assertJsonPath('simulaciones.data.0.simulacion.depreciacion_acumulada_preliminar', '200.00');
+
+        $this->assertStringNotContainsString('EQ-PORT-B', json_encode($primeraPagina->json(), JSON_THROW_ON_ERROR));
+        $this->solicitud($tokenA)
+            ->getJson('/api/activos-fijos/depreciacion/simulacion?fecha_corte=2025-03-31&por_pagina=1&page=2')
+            ->assertOk()->assertJsonPath('simulaciones.data.0.activo.codigo', 'EQ-PORT-A2')
+            ->assertJsonPath('simulaciones.data.0.simulacion.depreciacion_acumulada_preliminar', '0.00');
+
+        $this->solicitud($tokenA)
+            ->getJson('/api/activos-fijos/depreciacion/simulacion?fecha_corte=2025-03-31&empresa_id='.$empresaB->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        Auth::forgetGuards();
+        $this->flushHeaders();
+        $this->getJson('/api/activos-fijos/depreciacion/simulacion?fecha_corte=2025-03-31')->assertUnauthorized();
+        $this->assertDatabaseCount('activos_fijos', 3);
+        $this->assertDatabaseCount('politicas_depreciacion_activos', 4);
+        $this->assertDatabaseCount('movimientos_activos_fijos', 3);
+        $this->assertDatabaseHas('activos_fijos', ['empresa_id' => $empresaA->id, 'codigo' => 'EQ-PORT-A1']);
+    }
+
     public function test_simulacion_por_porcentaje_de_saldo_rechaza_tasa_ausente_fuera_de_rango_o_con_precision_excesiva(): void
     {
         [, , $token] = $this->prepararAdministrador();
@@ -219,6 +265,7 @@ class ActivosFijosApiTest extends TestCase
         $suscripcion->forceFill(['limites' => ['modulos' => ['productos']]])->save();
 
         $this->solicitud($token)->getJson('/api/activos-fijos')->assertForbidden();
+        $this->solicitud($token)->getJson('/api/activos-fijos/depreciacion/simulacion?fecha_corte=2026-12-31')->assertForbidden();
     }
 
     public function test_usuario_sin_permiso_o_sin_token_no_puede_operar_activos_fijos(): void

@@ -22,13 +22,16 @@ $app->make(Kernel::class)->bootstrap();
 
 $database = DB::connection()->getDatabaseName();
 $version = (string) DB::selectOne('SELECT VERSION() AS version')->version;
+$esquemaAislado = str_starts_with($database, 'camdix_erp_demo_')
+    || str_starts_with($database, 'camdix_erp_concurrency_test_')
+    || str_starts_with($database, 'camdix_restoreverify_');
 $engine = DB::table('information_schema.TABLES')
     ->where('TABLE_SCHEMA', $database)
     ->where('TABLE_NAME', 'empresas')
     ->value('ENGINE');
 
 if (app()->environment() !== 'local' || PHP_VERSION !== '8.3.37'
-    || (! str_starts_with($database, 'camdix_erp_demo_') && ! str_starts_with($database, 'camdix_erp_concurrency_test_'))
+    || ! $esquemaAislado
     || ! str_contains($version, '10.4.32-MariaDB') || $engine !== 'InnoDB') {
     fwrite(STDERR, "Preflight refused: only a verified local MariaDB/InnoDB demo or concurrency schema is allowed.\n");
     exit(3);

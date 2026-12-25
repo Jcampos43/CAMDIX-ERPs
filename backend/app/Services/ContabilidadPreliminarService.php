@@ -61,11 +61,15 @@ class ContabilidadPreliminarService
         });
     }
 
-    public function cuentas(Empresa $empresa, bool $incluirInactivas = false): LengthAwarePaginator
+    public function cuentas(Empresa $empresa, bool $incluirInactivas = false, int $porPagina = 25, ?string $buscar = null): LengthAwarePaginator
     {
         return CuentaContable::query()->where('empresa_id', $empresa->getKey())
             ->when(! $incluirInactivas, fn (Builder $query): Builder => $query->where('activo', true))
-            ->orderBy('codigo')->paginate(25);
+            ->when($buscar !== null && trim($buscar) !== '', fn (Builder $query): Builder => $query->where(function (Builder $subconsulta) use ($buscar): void {
+                $termino = '%'.trim($buscar).'%';
+                $subconsulta->where('codigo', 'like', $termino)->orWhere('nombre', 'like', $termino);
+            }))
+            ->orderBy('codigo')->paginate($porPagina);
     }
 
     public function crearCuenta(Empresa $empresa, User $usuario, array $datos): CuentaContable

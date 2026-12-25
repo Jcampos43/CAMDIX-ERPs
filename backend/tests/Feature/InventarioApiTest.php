@@ -339,6 +339,67 @@ class InventarioApiTest extends TestCase
         )->assertUnprocessable();
     }
 
+    public function test_exportacion_de_conteos_aplica_filtros_incluye_diferencias_y_snapshot_trazable(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$almacen, $producto] = $this->prepararArticulo($empresa, 'CONTEO-CSV');
+        $producto->forceFill(['controla_lotes' => true])->save();
+        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad' => '3.5',
+            'costo_unitario' => '1.25',
+            'lotes' => [['codigo_lote' => '=LOTE-FORMULA', 'cantidad' => '3.5']],
+        ])->assertCreated();
+        $this->solicitudConToken($token)->postJson('/api/inventario/ajustes', [
+            'almacen_id' => $almacen->id,
+            'producto_id' => $producto->id,
+            'cantidad_contada' => '2.5',
+            'observacion' => '=OBSERVACION-FORMULA',
+            'lotes' => [['codigo_lote' => '=LOTE-FORMULA', 'cantidad' => '2.5']],
+        ])->assertCreated();
+
+        $respuesta = $this->solicitudConToken($token)->get(
+            '/api/inventario/ajustes/exportar?estado=pendiente&almacen_id='.$almacen->id
+            .'&producto_id='.$producto->id.'&desde='.now()->toDateString().'&hasta='.now()->toDateString()
+        )->assertOk();
+        $contenido = $respuesta->streamedContent();
+
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $contenido);
+        $this->assertStringContainsString('conteo_id,registrado_en,almacen_codigo,almacen,producto_codigo,producto', $contenido);
+        $this->assertStringContainsString("'=OBSERVACION-FORMULA", $contenido);
+        $this->assertStringContainsString('=LOTE-FORMULA', $contenido);
+        $this->assertStringContainsString('-1.000000', $contenido);
+
+        $this->solicitudConToken($token)->getJson('/api/inventario/ajustes/exportar?empresa_id='.$empresa->id)->assertUnprocessable();
+        $this->solicitudConToken($token)->getJson('/api/inventario/ajustes/exportar?page=2')->assertUnprocessable();
+        $this->solicitudConToken($token)->getJson('/api/inventario/ajustes/exportar?desde=2026-12-20&hasta=2026-12-19')->assertUnprocessable();
+    }
+
+    public function test_exportacion_de_conteos_no_expone_otra_empresa_y_exige_permisos(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        [$almacenA, $productoA] = $this->prepararArticulo($empresaA, 'CSV-A');
+        [$almacenB, $productoB] = $this->prepararArticulo($empresaB, 'CSV-B');
+        foreach ([[$tokenA, $almacenA, $productoA, 'A-PRIVADO'], [$tokenB, $almacenB, $productoB, 'B-PRIVADO']] as [$token, $almacen, $producto, $observacion]) {
+            $this->solicitudConToken($token)->postJson('/api/inventario/ajustes', [
+                'almacen_id' => $almacen->id,
+                'producto_id' => $producto->id,
+                'cantidad_contada' => '0',
+                'observacion' => $observacion,
+            ])->assertCreated();
+        }
+
+        $contenidoA = $this->solicitudConToken($tokenA)->get('/api/inventario/ajustes/exportar')->assertOk()->streamedContent();
+        $this->assertStringContainsString('A-PRIVADO', $contenidoA);
+        $this->assertStringNotContainsString('B-PRIVADO', $contenidoA);
+
+        $lector = $this->agregarMiembroConRol($empresaA, 'consulta');
+        $tokenLector = $this->crearToken($lector, $empresaA, 'lector-sin-exportacion-conteos');
+        $this->solicitudConToken($tokenLector)->get('/api/inventario/ajustes/exportar')->assertForbidden();
+    }
+
     public function test_transferencia_es_atomica_y_conserva_costo_entre_almacenes(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador();

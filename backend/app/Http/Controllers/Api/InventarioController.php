@@ -11,6 +11,7 @@ use App\Services\InventarioService;
 use App\Support\CsvSeguro;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -457,24 +458,120 @@ class InventarioController extends Controller
     {
         $this->authorize('inventario.ver');
         $empresa = $this->empresaDelContexto($request);
-        $filtros = $request->validate([
+        $filtros = $this->validarFiltrosAjustes($request);
+        $consulta = $this->consultaAjustes($empresa, $filtros);
+
+        return response()->json(['ajustes' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+    }
+
+    public function exportarAjustes(Request $request): StreamedResponse
+    {
+        $this->authorize('reportes.exportar');
+        $this->authorize('inventario.ver');
+        $filtros = $this->validarFiltrosAjustes($request, exportacion: true);
+        $filas = $this->consultaAjustes($this->empresaDelContexto($request), $filtros)
+            ->with(['lotesContados', 'seriesContadas'])
+            ->lazyById(100);
+
+        return response()->streamDownload(static function () use ($filas): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'conteo_id', 'registrado_en', 'almacen_codigo', 'almacen', 'producto_codigo', 'producto',
+                'cantidad_sistema', 'cantidad_contada', 'diferencia', 'estado', 'solicitante', 'aprobador',
+                'observacion', 'motivo_rechazo', 'lotes_snapshot', 'series_snapshot',
+            ]);
+
+            foreach ($filas as $ajuste) {
+                $diferencia = BigDecimal::of((string) $ajuste->cantidad_contada)
+                    ->minus((string) $ajuste->cantidad_sistema)
+                    ->toScale(6, RoundingMode::Unnecessary);
+                $lotes = $ajuste->lotesContados->map(fn ($lote): array => [
+                    'codigo' => $lote->codigo_lote,
+                    'cantidad_sistema' => (string) $lote->cantidad_sistema,
+                    'cantidad_contada' => (string) $lote->cantidad_contada,
+                    'fecha_ingreso' => $lote->fecha_ingreso?->format('Y-m-d'),
+                    'fecha_vencimiento' => $lote->fecha_vencimiento?->format('Y-m-d'),
+                ])->values()->all();
+                $series = $ajuste->seriesContadas->map(fn ($serie): array => [
+                    'numero' => $serie->numero_serie,
+                    'estado_sistema' => $serie->estado_sistema,
+                    'codigo_lote_contado' => $serie->codigo_lote_contado,
+                    'contada' => (bool) $serie->contada,
+                ])->values()->all();
+
+                fputcsv($salida, [
+                    $ajuste->getKey(),
+                    CsvSeguro::texto($ajuste->created_at?->toIso8601String()),
+                    CsvSeguro::texto($ajuste->almacen?->codigo),
+                    CsvSeguro::texto($ajuste->almacen?->nombre),
+                    CsvSeguro::texto($ajuste->producto?->codigo),
+                    CsvSeguro::texto($ajuste->producto?->nombre),
+                    (string) $ajuste->cantidad_sistema,
+                    (string) $ajuste->cantidad_contada,
+                    (string) $diferencia,
+                    CsvSeguro::texto($ajuste->estado),
+                    CsvSeguro::texto($ajuste->solicitante?->name),
+                    CsvSeguro::texto($ajuste->aprobador?->name),
+                    CsvSeguro::texto($ajuste->observacion),
+                    CsvSeguro::texto($ajuste->motivo_rechazo),
+                    CsvSeguro::texto(json_encode($lotes, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)),
+                    CsvSeguro::texto(json_encode($series, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)),
+                ]);
+            }
+
+            fclose($salida);
+        }, 'conteos_inventario_'.now()->format('Ymd_His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /** @return array<string, mixed> */
+    private function validarFiltrosAjustes(Request $request, bool $exportacion = false): array
+    {
+        $reglaHasta = ['sometimes', 'date_format:Y-m-d'];
+        if ($request->filled('desde')) {
+            $reglaHasta[] = 'after_or_equal:desde';
+        }
+
+        return $request->validate([
+            'empresa_id' => ['prohibited'],
             'estado' => ['sometimes', Rule::in([
                 AjusteInventario::ESTADO_PENDIENTE,
                 AjusteInventario::ESTADO_APROBADO,
                 AjusteInventario::ESTADO_RECHAZADO,
             ])],
-            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+            'almacen_id' => ['sometimes', 'integer', 'min:1'],
+            'producto_id' => ['sometimes', 'integer', 'min:1'],
+            'desde' => ['sometimes', 'date_format:Y-m-d'],
+            'hasta' => $reglaHasta,
+            'por_pagina' => $exportacion ? ['prohibited'] : ['sometimes', 'integer', 'between:1,100'],
+            'page' => $exportacion ? ['prohibited'] : ['sometimes', 'integer', 'min:1'],
         ]);
+    }
 
+    /** @param array<string, mixed> $filtros */
+    private function consultaAjustes(Empresa $empresa, array $filtros): HasMany
+    {
         $consulta = $empresa->ajustesInventario()
             ->with(['almacen', 'producto', 'solicitante', 'aprobador', 'rechazador'])
             ->orderByDesc('id');
 
-        if (isset($filtros['estado'])) {
-            $consulta->where('estado', $filtros['estado']);
+        foreach (['estado', 'almacen_id', 'producto_id'] as $campo) {
+            if (isset($filtros[$campo])) {
+                $consulta->where($campo, $filtros[$campo]);
+            }
+        }
+        if (isset($filtros['desde'])) {
+            $consulta->whereDate('created_at', '>=', $filtros['desde']);
+        }
+        if (isset($filtros['hasta'])) {
+            $consulta->whereDate('created_at', '<=', $filtros['hasta']);
         }
 
-        return response()->json(['ajustes' => $consulta->paginate($filtros['por_pagina'] ?? 20)]);
+        return $consulta;
     }
 
     public function storeAjuste(Request $request): JsonResponse

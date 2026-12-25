@@ -1574,7 +1574,7 @@ async function prepararApiConteos(page, permisos, {
   fallarAprobacion = false,
 } = {}) {
   const api = await interceptarApi(page, permisos);
-  const state = { ajustes: [...ajustes], cuerpos: [], aprobaciones: [], rechazos: [], fallosLista, fallarCreacion, fallarAprobacion, producto, lotes, series, detalle: null };
+  const state = { ajustes: [...ajustes], cuerpos: [], aprobaciones: [], rechazos: [], exportaciones: [], fallosLista, fallarCreacion, fallarAprobacion, producto, lotes, series, detalle: null };
   const ajusteDetalle = (cuerpo, id) => ({
     id, almacen_id: cuerpo?.almacen_id ?? 11, producto_id: cuerpo?.producto_id ?? producto.id,
     cantidad_sistema: '2.000000', cantidad_contada: cuerpo?.cantidad_contada ?? '0.000000', estado: 'pendiente',
@@ -1591,6 +1591,10 @@ async function prepararApiConteos(page, permisos, {
     const detalleMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)$/);
     const aprobarMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)\/aprobar$/);
     const rechazarMatch = path.match(/\/api\/inventario\/ajustes\/(\d+)\/rechazar$/);
+    if (path === '/api/inventario/ajustes/exportar' && request.method() === 'GET') {
+      state.exportaciones.push(Object.fromEntries(url.searchParams.entries()));
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFconteo_id,estado\n911,pendiente\n' });
+    }
     if (path === '/api/inventario/ajustes' && request.method() === 'GET') {
       if (state.fallosLista > 0) {
         state.fallosLista -= 1;
@@ -7937,6 +7941,24 @@ test('el menú oculta los módulos que no están habilitados en el plan activo',
   await expect(enlaceNavegacionEnArbol(page, 'Ventas')).toHaveCount(0);
   await expect(page.locator('.quick-links').getByRole('button', { name: /Productos y servicios/ })).toBeVisible();
   await expect(page.locator('.quick-links').getByRole('button', { name: 'Ventas' })).toHaveCount(0);
+});
+
+test('filtra y exporta el historial de conteos solo con permisos de consulta y exportación', async ({ page }) => {
+  const producto = { id: 719, codigo: 'SKU-CSV', nombre: 'Producto exportable', tipo: 'producto', controla_existencias: true, controla_lotes: false, controla_vencimientos: false, controla_series: false };
+  const ajuste = { id: 911, almacen_id: 11, producto_id: 719, cantidad_sistema: '5.000000', cantidad_contada: '4.000000', estado: 'pendiente', created_at: '2026-12-20T10:00:00Z', almacen: { id: 11, codigo: 'ALM-01', nombre: 'Almacén principal' }, producto, solicitante: { id: 41, name: 'Jorge Campos' } };
+  const { state } = await prepararApiConteos(page, ['inventario.ver', 'reportes.exportar'], { producto, ajustes: [ajuste] });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Conteos y ajustes');
+
+  await expect(page.getByRole('button', { name: 'Exportar conteos CSV' })).toBeVisible();
+  await page.getByLabel('Filtrar conteos desde').fill('2026-12-20');
+  await page.getByLabel('Filtrar conteos hasta').fill('2026-12-24');
+  await page.getByLabel('Filtrar conteos por estado').selectOption('pendiente');
+  const descarga = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Exportar conteos CSV' }).click();
+  expect((await descarga).suggestedFilename()).toBe('conteos_inventario.csv');
+  expect(state.exportaciones).toEqual([{ estado: 'pendiente', desde: '2026-12-20', hasta: '2026-12-24' }]);
+  expect(page.url()).not.toContain('empresa_id');
 });
 
 test('registra un conteo con lotes existentes y nuevos e incluye fechas trazables en el contrato mockeado', async ({ page }) => {

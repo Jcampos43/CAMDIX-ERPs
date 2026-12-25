@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\ContabilidadPreliminarController;
+use App\Http\Controllers\Api\PresentacionFinancieraPreliminarController;
 use App\Http\Controllers\Api\SimulacionIntegracionContablePreliminarController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,11 @@ return static function (): void {
         Route::get('/reglas-integracion/{regla}/simulaciones', [SimulacionIntegracionContablePreliminarController::class, 'index'])->whereNumber('regla')->name('contabilidad.reglas-integracion.simulaciones.index');
         Route::get('/reportes/balanza-preliminar', [ContabilidadPreliminarController::class, 'balanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar');
         Route::get('/reportes/balanza-preliminar/exportar', [ContabilidadPreliminarController::class, 'exportarBalanzaPreliminar'])->name('contabilidad.reportes.balanza-preliminar.exportar');
+        Route::get('/presentacion-financiera-preliminar/cuentas', [PresentacionFinancieraPreliminarController::class, 'buscarCuentas'])->name('contabilidad.presentacion-preliminar.cuentas');
+        Route::get('/presentacion-financiera-preliminar', [PresentacionFinancieraPreliminarController::class, 'mostrar'])->name('contabilidad.presentacion-preliminar.show');
+        Route::post('/presentacion-financiera-preliminar', [PresentacionFinancieraPreliminarController::class, 'guardar'])->middleware('suscripcion.escritura')->name('contabilidad.presentacion-preliminar.store');
+        Route::get('/reportes/presentacion-financiera-preliminar', [PresentacionFinancieraPreliminarController::class, 'simular'])->name('contabilidad.reportes.presentacion-preliminar');
+        Route::get('/reportes/presentacion-financiera-preliminar/exportar', [PresentacionFinancieraPreliminarController::class, 'exportar'])->name('contabilidad.reportes.presentacion-preliminar.exportar');
         Route::middleware('suscripcion.escritura')->group(function (): void {
             Route::post('/cuentas', [ContabilidadPreliminarController::class, 'crearCuenta'])->name('contabilidad.cuentas.store');
             Route::patch('/cuentas/{cuenta}', [ContabilidadPreliminarController::class, 'actualizarCuenta'])->whereNumber('cuenta')->name('contabilidad.cuentas.update');

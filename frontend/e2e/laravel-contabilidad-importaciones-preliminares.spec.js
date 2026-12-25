@@ -53,6 +53,53 @@ test('Laravel real: regla contable preliminar e importación con documento priva
   expect(contexto.empresa.razon_social).toBe(nombreEmpresa);
   expect(contexto.empresa.id).toBeTruthy();
 
+  const politicaRespuesta = await request.put(`${apiBase}/configuracion/politica-contable`, {
+    headers: authorization,
+    data: { configuracion: { importaciones: {
+      base_distribucion_por_defecto: 'cantidad',
+      bases_distribucion_disponibles: ['cantidad', 'valor'],
+      tributo_no_recuperable: 'excluir_solo_analisis',
+      costos_directamente_atribuibles: ['flete'],
+      almacenamiento_necesario_proceso: false,
+      otros_costos: 'excluir_solo_analisis',
+    } } },
+  });
+  expect(politicaRespuesta.status(), 'guardar escenario de importación').toBe(201);
+  expect((await politicaRespuesta.json()).politica_contable.configuracion.importaciones).toMatchObject({
+    base_distribucion_por_defecto: 'cantidad',
+    bases_distribucion_disponibles: ['cantidad', 'valor'],
+    tributo_no_recuperable: 'excluir_solo_analisis',
+    costos_directamente_atribuibles: ['flete'],
+    tributo_recuperable: 'excluir',
+    tipo_cambio: 'snapshot_historico_en_fecha_de_reconocimiento',
+  });
+  const politicaLeida = await getJson('/configuracion/politica-contable');
+  expect(politicaLeida.politica_contable.version).toBe(1);
+
+  const previsualizacionRespuesta = await request.post(`${apiBase}/compras/costos-importacion/previsualizar`, {
+    headers: authorization,
+    data: {
+      lineas_destino: [{ referencia: `ITEM-${suffix}`, base_valor: '8.00', base_cantidad: '2' }],
+      conceptos_costos: [
+        { tipo: 'flete', importe: '18.75', moneda: 'PEN', fecha_reconocimiento: fecha, base_distribucion: 'cantidad', directamente_atribuible: true },
+        { tipo: 'tributo_no_recuperable', importe: '8.00', moneda: 'PEN', fecha_reconocimiento: fecha, base_distribucion: 'cantidad', directamente_atribuible: true },
+        { tipo: 'tributo_recuperable', importe: '4.00', moneda: 'PEN', fecha_reconocimiento: fecha, base_distribucion: 'cantidad', directamente_atribuible: true },
+      ],
+    },
+  });
+  expect(previsualizacionRespuesta.status(), 'previsualización de importación configurada').toBe(200);
+  const previsualizacionImportacion = (await previsualizacionRespuesta.json()).previsualizacion;
+  expect(previsualizacionImportacion.total_capitalizable_preliminar).toBe('18.7500000000');
+  expect(previsualizacionImportacion.costos_incluidos).toHaveLength(1);
+  expect(previsualizacionImportacion.costos_excluidos).toHaveLength(2);
+  expect(previsualizacionImportacion).toMatchObject({
+    contabilizacion_definitiva_habilitada: false,
+    factura_cxp_creada: false,
+    inventario_actualizado: false,
+    asiento_generado: false,
+    politica: { version: 1, configuracion_importaciones_snapshot: { tributo_recuperable: 'excluir' } },
+  });
+
   const codigoDebe = `E2E-${suffix}-D`;
   const codigoHaber = `E2E-${suffix}-H`;
   const cuentaDebe = await postJson('/contabilidad/cuentas', {

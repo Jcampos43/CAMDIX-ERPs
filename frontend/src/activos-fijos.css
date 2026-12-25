@@ -6,6 +6,13 @@
 .fixed-assets-toolbar label, .fixed-assets-form-grid label, .fixed-assets-inline-fields label, .fixed-assets-description { display: grid; gap: .35rem; min-width: 0; font-size: .86rem; font-weight: 600; }
 .fixed-assets-toolbar label:first-child { flex: 1 1 22rem; }
 .fixed-assets-toolbar input, .fixed-assets-toolbar select, .fixed-assets-modal input, .fixed-assets-modal select, .fixed-assets-modal textarea { width: 100%; min-width: 0; }
+.fixed-assets-portfolio { display: grid; gap: .7rem; min-width: 0; padding: .85rem; border: 1px solid var(--border-color, #dbe2ea); border-radius: .75rem; background: var(--surface, #fff); }
+.fixed-assets-portfolio-heading { display: flex; align-items: end; justify-content: space-between; gap: 1rem; }
+.fixed-assets-portfolio-heading h2 { margin: 0 0 .25rem; font-size: 1rem; }
+.fixed-assets-portfolio-heading p { margin: 0; color: var(--text-muted, #526174); font-size: .84rem; }
+.fixed-assets-portfolio-controls { display: flex; align-items: end; gap: .65rem; }
+.fixed-assets-portfolio-controls label { display: grid; gap: .35rem; min-width: 11rem; font-size: .86rem; font-weight: 600; }
+.fixed-assets-portfolio .fixed-assets-table { min-width: 780px; }
 .fixed-assets-table-wrap { min-width: 0; padding: .75rem; border: 1px solid var(--border-color, #dbe2ea); border-radius: .75rem; background: var(--surface, #fff); }
 .fixed-assets-page .table-scroll { width: 100%; max-width: 100%; min-width: 0; }
 .fixed-assets-table { width: 100%; border-collapse: collapse; }
@@ -52,6 +59,8 @@
   .fixed-assets-heading { align-items: stretch; flex-direction: column; }
   .fixed-assets-heading > .primary-button { align-self: flex-start; }
   .fixed-assets-toolbar { align-items: stretch; flex-direction: column; }
+  .fixed-assets-portfolio-heading, .fixed-assets-portfolio-controls { align-items: stretch; flex-direction: column; }
+  .fixed-assets-portfolio-controls label { min-width: 0; }
   .fixed-assets-form-grid, .fixed-assets-detail-grid, .fixed-assets-inline-fields { grid-template-columns: 1fr; }
   .fixed-assets-backdrop { padding: 0; }
   .fixed-assets-modal { width: 100vw; max-width: none; max-height: 100dvh; height: 100dvh; border-radius: 0; }

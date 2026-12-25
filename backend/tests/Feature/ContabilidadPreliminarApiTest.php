@@ -253,6 +253,184 @@ class ContabilidadPreliminarApiTest extends TestCase
         $this->assertStringContainsString('USD', $csv);
     }
 
+    public function test_presentacion_financiera_agrupa_solo_borradores_por_configuracion_y_moneda(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuentaDebePen = $this->crearCuenta($token, 'PRES-D-PEN', 'Cuenta débito PEN');
+        $cuentaHaberPen = $this->crearCuenta($token, 'PRES-H-PEN', 'Cuenta crédito PEN');
+        $cuentaDebeUsd = $this->crearCuenta($token, 'PRES-D-USD', 'Cuenta débito USD');
+        $cuentaHaberUsd = $this->crearCuenta($token, 'PRES-H-USD', 'Cuenta crédito USD');
+        $periodo = $this->crearPeriodo($token);
+        foreach ([
+            ['key' => 'presentacion-pen-1', 'currency' => 'PEN', 'debit' => $cuentaDebePen, 'credit' => $cuentaHaberPen, 'amount' => '10.25'],
+            ['key' => 'presentacion-pen-2', 'currency' => 'PEN', 'debit' => $cuentaDebePen, 'credit' => $cuentaHaberPen, 'amount' => '2.25'],
+            ['key' => 'presentacion-usd-1', 'currency' => 'USD', 'debit' => $cuentaDebeUsd, 'credit' => $cuentaHaberUsd, 'amount' => '5.50'],
+        ] as $line) {
+            $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodo}/comprobantes-borrador", [
+                'fecha' => '2026-12-23', 'codigo_moneda' => $line['currency'], 'glosa' => 'Escenario preliminar '.$line['key'],
+                'clave_idempotencia' => $line['key'], 'lineas' => [
+                    ['cuenta_contable_id' => $line['debit'], 'debe' => $line['amount'], 'haber' => '0'],
+                    ['cuenta_contable_id' => $line['credit'], 'debe' => '0', 'haber' => $line['amount']],
+                ],
+            ])->assertCreated();
+        }
+
+        $payload = [
+            'clave_idempotencia' => 'presentacion-v1',
+            'grupos' => [
+                ['codigo' => 'oper', 'nombre' => 'Operación', 'descripcion' => 'Grupo configurado para la empresa.', 'orden' => 10, 'cuenta_ids' => [$cuentaDebePen]],
+                ['codigo' => 'ingresos', 'nombre' => 'Ingresos de referencia', 'descripcion' => null, 'orden' => 20, 'cuenta_ids' => [$cuentaHaberPen]],
+            ],
+        ];
+        $presentacion = $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $payload)
+            ->assertCreated()->assertJsonPath('presentacion_financiera_preliminar.version', 1)
+            ->assertJsonPath('presentacion_financiera_preliminar.configuracion.grupos.0.codigo', 'OPER')
+            ->assertJsonPath('presentacion_financiera_preliminar.publicable', false)
+            ->json('presentacion_financiera_preliminar');
+        $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $payload)
+            ->assertOk()->assertJsonPath('repetida', true)
+            ->assertJsonPath('presentacion_financiera_preliminar.id', $presentacion['id']);
+
+        $respuesta = $this->solicitud($token)->getJson('/api/contabilidad/reportes/presentacion-financiera-preliminar?periodo_contable_id='.$periodo)
+            ->assertOk()->assertJsonPath('presentacion_financiera_preliminar.oficial', false)
+            ->assertJsonPath('presentacion_financiera_preliminar.publicable', false)
+            ->assertJsonPath('presentacion_financiera_preliminar.asiento_generado', false)
+            ->assertJsonPath('presentacion_financiera_preliminar.saldos_modificados', false)
+            ->assertJsonPath('presentacion_financiera_preliminar.inventario_modificado', false)
+            ->json('presentacion_financiera_preliminar');
+        $monedas = collect($respuesta['monedas'])->keyBy('codigo_moneda');
+        $pen = $monedas['PEN'];
+        $seccionesPen = collect($pen['secciones'])->keyBy('codigo');
+        $this->assertSame('12.50', $seccionesPen['OPER']['cuentas'][0]['debe']);
+        $this->assertSame('0.00', $seccionesPen['OPER']['cuentas'][0]['haber']);
+        $this->assertSame('12.50', $seccionesPen['INGRESOS']['cuentas'][0]['haber']);
+        $this->assertSame('12.50', $pen['total_debe']);
+        $this->assertSame('12.50', $pen['total_haber']);
+        $this->assertSame([], $pen['sin_clasificar']);
+        $this->assertSame('5.50', $monedas['USD']['total_debe']);
+        $this->assertSame('5.50', $monedas['USD']['total_haber']);
+        $this->assertCount(2, $monedas['USD']['sin_clasificar']);
+        $this->assertArrayNotHasKey('saldo_neto', $pen['secciones'][0]['cuentas'][0]);
+        $this->assertDatabaseHas('presentaciones_financieras_preliminares', [
+            'id' => $presentacion['id'], 'empresa_id' => $empresa->getKey(), 'version' => 1,
+        ]);
+        $this->assertDatabaseCount('presentaciones_financieras_preliminares', 1);
+        $this->assertDatabaseCount('comprobantes_contables_borrador', 3);
+    }
+
+    public function test_presentacion_financiera_rechaza_cuentas_ajenas_y_mantiene_configuraciones_por_empresa(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $cuentaA = $this->crearCuenta($tokenA, 'PRESA-1', 'Cuenta empresa A');
+        $cuentaB = $this->crearCuenta($tokenB, 'PRESB-1', 'Cuenta empresa B');
+        $periodoA = $this->crearPeriodo($tokenA);
+        $periodoB = $this->crearPeriodo($tokenB);
+        $payloadA = ['clave_idempotencia' => 'presentacion-empresa-a', 'grupos' => [
+            ['codigo' => 'A', 'nombre' => 'Sección A', 'orden' => 10, 'cuenta_ids' => [$cuentaA]],
+        ]];
+        $this->solicitud($tokenA)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $payloadA)->assertCreated();
+        $payloadB = ['clave_idempotencia' => 'presentacion-empresa-b', 'grupos' => [
+            ['codigo' => 'B', 'nombre' => 'Sección B privada', 'orden' => 10, 'cuenta_ids' => [$cuentaB]],
+        ]];
+        $this->solicitud($tokenB)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $payloadB)->assertCreated();
+
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/presentacion-financiera-preliminar')
+            ->assertOk()->assertJsonPath('presentacion_financiera_preliminar.configuracion.grupos.0.codigo', 'A')
+            ->assertJsonMissing(['nombre' => 'Sección B privada']);
+        $this->solicitud($tokenA)->postJson('/api/contabilidad/presentacion-financiera-preliminar', [
+            'clave_idempotencia' => 'presentacion-ajena', 'grupos' => [
+                ['codigo' => 'AJENA', 'nombre' => 'No permitida', 'orden' => 10, 'cuenta_ids' => [$cuentaB]],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['grupos']);
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/reportes/presentacion-financiera-preliminar?periodo_contable_id='.$periodoB)->assertNotFound();
+        $this->solicitud($tokenA)->getJson('/api/contabilidad/reportes/presentacion-financiera-preliminar?periodo_contable_id='.$periodoA)->assertOk()
+            ->assertJsonMissing(['codigo' => 'PRESB-1']);
+
+        $this->assertDatabaseCount('presentaciones_financieras_preliminares', 2);
+        $this->assertDatabaseHas('presentaciones_financieras_preliminares', ['empresa_id' => $empresaA->getKey(), 'version' => 1]);
+        $this->assertDatabaseHas('presentaciones_financieras_preliminares', ['empresa_id' => $empresaB->getKey(), 'version' => 1]);
+    }
+
+    public function test_presentacion_financiera_rechaza_mapeos_duplicados_campos_de_publicacion_y_usuarios_sin_permiso(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuenta = $this->crearCuenta($token, 'PRES-VALIDA', 'Cuenta disponible');
+        $base = ['clave_idempotencia' => 'presentacion-invalida', 'grupos' => [
+            ['codigo' => 'DUP', 'nombre' => 'Primera', 'orden' => 10, 'cuenta_ids' => [$cuenta]],
+            ['codigo' => 'DUP', 'nombre' => 'Segunda', 'orden' => 20, 'cuenta_ids' => [$cuenta]],
+        ]];
+        $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $base)
+            ->assertUnprocessable()->assertJsonValidationErrors(['grupos.1.codigo']);
+        $base['grupos'][1]['codigo'] = 'OTRO';
+        $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $base)
+            ->assertUnprocessable()->assertJsonValidationErrors(['grupos']);
+        $base['grupos'][1]['cuenta_ids'] = [$cuenta + 90000];
+        $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $base)
+            ->assertUnprocessable()->assertJsonValidationErrors(['grupos']);
+        $base['grupos'][1]['cuenta_ids'] = [$cuenta];
+        $base['publicar'] = true;
+        $this->solicitud($token)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $base)
+            ->assertUnprocessable()->assertJsonValidationErrors(['publicar']);
+
+        $miembro = User::factory()->create();
+        $empresa->usuarios()->attach($miembro->getKey(), ['rol' => 'lector', 'activo' => true]);
+        $tokenLector = $this->token($miembro, $empresa, 'lector-presentacion');
+        $this->solicitud($tokenLector)->getJson('/api/contabilidad/presentacion-financiera-preliminar')->assertForbidden();
+        $this->solicitud($tokenLector)->postJson('/api/contabilidad/presentacion-financiera-preliminar', $base)->assertForbidden();
+        $this->assertDatabaseCount('presentaciones_financieras_preliminares', 0);
+    }
+
+    public function test_gestor_de_cuentas_puede_cargar_configuracion_y_buscar_cuentas_sin_permiso_de_lectura_de_reportes(): void
+    {
+        [$empresa, $tokenAdministrador] = $this->prepararAdministrador();
+        $cuenta = $this->crearCuenta($tokenAdministrador, 'GESTOR-001', 'Cuenta editable');
+        $periodo = $this->crearPeriodo($tokenAdministrador);
+        [, $tokenGestor] = $this->crearUsuarioConPermisos($empresa, 'gestor-cuentas-sin-lectura', ['contabilidad.cuentas.gestionar']);
+        $this->solicitud($tokenGestor)->getJson('/api/contabilidad/presentacion-financiera-preliminar')->assertOk();
+        $this->solicitud($tokenGestor)->getJson('/api/contabilidad/presentacion-financiera-preliminar/cuentas?buscar=GESTOR-001')
+            ->assertOk()->assertJsonPath('cuentas_contables.data.0.id', $cuenta);
+        $this->solicitud($tokenGestor)->getJson('/api/contabilidad/cuentas?buscar=GESTOR-001')->assertForbidden();
+        $this->solicitud($tokenGestor)->postJson('/api/contabilidad/presentacion-financiera-preliminar', [
+            'clave_idempotencia' => 'gestor-configura-sin-lectura',
+            'grupos' => [['codigo' => 'EDITABLE', 'nombre' => 'Sección editable', 'orden' => 10, 'cuenta_ids' => [$cuenta]]],
+        ])->assertCreated();
+        $this->solicitud($tokenGestor)->getJson('/api/contabilidad/reportes/presentacion-financiera-preliminar?periodo_contable_id='.$periodo)
+            ->assertForbidden();
+    }
+
+    public function test_exporta_presentacion_csv_con_permisos_aislamiento_y_neutralizacion_de_formulas(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $cuentaA = $this->crearCuenta($tokenA, 'EXPORT-A-01', '=Account formula');
+        $periodoA = $this->crearPeriodo($tokenA);
+        $this->crearBorrador($tokenA, $periodoA, $cuentaA, 'presentacion-export-a', '15.00', '15.00');
+        $this->solicitud($tokenA)->postJson('/api/contabilidad/presentacion-financiera-preliminar', [
+            'clave_idempotencia' => 'presentacion-export-config-a',
+            'grupos' => [['codigo' => 'REF', 'nombre' => '=Section formula', 'orden' => 10, 'cuenta_ids' => [$cuentaA]]],
+        ])->assertCreated();
+
+        $csv = $this->solicitud($tokenA)->get('/api/contabilidad/reportes/presentacion-financiera-preliminar/exportar?periodo_contable_id='.$periodoA)
+            ->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8')->streamedContent();
+        $this->assertStringContainsString("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("'=Section formula", $csv);
+        $this->assertStringContainsString("'=Account formula", $csv);
+        $this->assertStringContainsString('15.00', $csv);
+        $this->assertStringNotContainsString('=Section formula', str_replace("'=Section formula", '', $csv));
+
+        [, $tokenSoloLectura] = $this->crearUsuarioConPermisos($empresaA, 'lector-sin-exportacion', ['contabilidad.comprobantes.ver']);
+        $this->solicitud($tokenSoloLectura)->get('/api/contabilidad/reportes/presentacion-financiera-preliminar/exportar?periodo_contable_id='.$periodoA)->assertForbidden();
+        [, $tokenSoloExportacion] = $this->crearUsuarioConPermisos($empresaA, 'exportador-sin-lectura', ['reportes.exportar']);
+        $this->solicitud($tokenSoloExportacion)->get('/api/contabilidad/reportes/presentacion-financiera-preliminar/exportar?periodo_contable_id='.$periodoA)->assertForbidden();
+
+        $cuentaB = $this->crearCuenta($tokenB, 'EXPORT-B-01', 'Cuenta privada empresa B');
+        $periodoB = $this->crearPeriodo($tokenB);
+        $this->crearBorrador($tokenB, $periodoB, $cuentaB, 'presentacion-export-b', '99.00', '99.00');
+        $this->solicitud($tokenA)->get('/api/contabilidad/reportes/presentacion-financiera-preliminar/exportar?periodo_contable_id='.$periodoB)->assertNotFound();
+        $this->assertDatabaseHas('cuentas_contables', ['id' => $cuentaB, 'empresa_id' => $empresaB->getKey()]);
+    }
+
     public function test_reglas_de_integracion_se_guardan_solo_para_revision_y_protegen_sus_cuentas(): void
     {
         [$empresa, $token] = $this->prepararAdministrador();
@@ -512,6 +690,30 @@ class ContabilidadPreliminarApiTest extends TestCase
         app(ProvisionarRolesInicialesService::class)->paraEmpresaNueva($empresa, $usuario);
 
         return [$empresa, $this->token($usuario, $empresa, 'administrador')];
+    }
+
+    /** @param list<string> $nombresPermisos @return array{User,string} */
+    private function crearUsuarioConPermisos(Empresa $empresa, string $nombreRol, array $nombresPermisos): array
+    {
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->getKey(), ['rol' => 'lector', 'activo' => true]);
+        $rol = Role::query()->create([
+            'name' => $nombreRol.'-'.$empresa->getKey(),
+            'guard_name' => 'web',
+            'empresa_id' => $empresa->getKey(),
+        ]);
+        $permisos = Permission::query()->where('guard_name', 'web')->whereIn('name', $nombresPermisos)->get();
+        $this->assertCount(count($nombresPermisos), $permisos);
+        $registrar = app(PermissionRegistrar::class);
+        $registrar->setPermissionsTeamId($empresa->getKey());
+        try {
+            $rol->givePermissionTo($permisos);
+            $usuario->assignRole($rol);
+        } finally {
+            $registrar->setPermissionsTeamId(null);
+        }
+
+        return [$usuario, $this->token($usuario, $empresa, $nombreRol)];
     }
 
     private function token(User $usuario, Empresa $empresa, string $nombre): string

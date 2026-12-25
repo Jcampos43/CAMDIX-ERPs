@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
+import PresentacionFinancieraPreliminarPanel from './PresentacionFinancieraPreliminarPanel.jsx';
 
 const LINEA_VACIA = { cuenta_contable_id: '', centro_costo_id: '', glosa: '', lado: 'debe', importe: '' };
 
@@ -411,6 +412,14 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       {pagination?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de comprobantes preliminares"><button type="button" className="secondary-button" disabled={loading || pagina <= 1} onClick={() => setPagina((actual) => actual - 1)}>Anterior</button><span aria-live="polite">Página {pagination.current_page} de {pagination.last_page}</span><button type="button" className="secondary-button" disabled={loading || pagina >= pagination.last_page} onClick={() => setPagina((actual) => actual + 1)}>Siguiente</button></div>}
     </section>}
     {balanceSection}
+    {(canSeeAccounts || canManageAccounts) && (canSeeDrafts || canManageAccounts) && <PresentacionFinancieraPreliminarPanel
+      token={token}
+      periods={periods}
+      canView={canSeeDrafts}
+      canManage={canManageAccounts}
+      canExport={canExport && canSeeDrafts}
+      onNotice={onNotice}
+    />}
     {integrationRulesSection}
   </section>;
 }

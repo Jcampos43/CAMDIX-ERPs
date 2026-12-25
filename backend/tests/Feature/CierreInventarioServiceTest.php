@@ -74,8 +74,7 @@ class CierreInventarioServiceTest extends TestCase
             'cantidad' => '2.0000',
             'costo_unitario' => '4.0000000000',
         ]);
-        $fin = CarbonImmutable::now()->subDay()->toDateString();
-        $inicio = CarbonImmutable::parse($fin)->startOfMonth()->toDateString();
+        [$inicio, $fin] = $this->periodoFinalizado($empresa);
         DB::table('movimientos_inventario')->where('id', $operacion->movimientos()->firstOrFail()->id)->update([
             'created_at' => $fin.' 12:00:00',
         ]);
@@ -102,8 +101,7 @@ class CierreInventarioServiceTest extends TestCase
     {
         [$usuarioA, $empresaA] = $this->prepararEmpresa('CIERRE-C');
         [$usuarioB, $empresaB] = $this->prepararEmpresa('CIERRE-D');
-        $fin = CarbonImmutable::now()->subDay()->toDateString();
-        $inicio = CarbonImmutable::parse($fin)->startOfMonth()->toDateString();
+        [$inicio, $fin] = $this->periodoFinalizado($empresaB);
         $cierreB = app(CierreInventarioService::class)->cerrar($empresaB, $usuarioB, $inicio, $fin)['cierre'];
 
         try {
@@ -139,54 +137,61 @@ class CierreInventarioServiceTest extends TestCase
     public function test_bloquea_movimiento_en_periodo_cerrado_y_reapertura_lo_habilita(): void
     {
         [$usuario, $empresa, $almacen, $producto] = $this->prepararEmpresaConArticulo('CIERRE-F');
-        $hoy = CarbonImmutable::now($empresa->zona_horaria ?: config('app.timezone'))->toDateString();
-        $cierre = CierreInventario::query()->create([
-            'empresa_id' => $empresa->id,
-            'periodo_inicio' => $hoy,
-            'periodo_fin' => $hoy,
-            'version' => 1,
-            'estado' => 'cerrado',
-            'cerrado_at' => now(),
-            'snapshot_sha256' => hash('sha256', 'snapshot ficticio'),
-        ]);
+        $zona = $empresa->zona_horaria ?: config('app.timezone', 'UTC');
+        $ahora = CarbonImmutable::parse('2026-12-20 12:00:00', $zona);
+        CarbonImmutable::setTestNow($ahora);
 
         try {
+            $hoy = CarbonImmutable::now($zona)->toDateString();
+            $cierre = CierreInventario::query()->create([
+                'empresa_id' => $empresa->id,
+                'periodo_inicio' => $hoy,
+                'periodo_fin' => $hoy,
+                'version' => 1,
+                'estado' => 'cerrado',
+                'cerrado_at' => $ahora,
+                'snapshot_sha256' => hash('sha256', 'snapshot ficticio'),
+            ]);
+
+            try {
+                app(InventarioService::class)->registrarEntrada($empresa, $usuario, [
+                    'almacen_id' => $almacen->id,
+                    'producto_id' => $producto->id,
+                    'cantidad' => '1',
+                    'costo_unitario' => '2',
+                ]);
+                $this->fail('El periodo cerrado debe impedir el movimiento y revertir la transacción.');
+            } catch (HttpException $exception) {
+                $this->assertSame(409, $exception->getStatusCode());
+            }
+
+            $this->assertDatabaseCount('movimientos_inventario', 0);
+            $this->assertDatabaseCount('operaciones_inventario', 0);
+            $this->assertDatabaseCount('existencias_almacen', 0);
+
+            app(CierreInventarioService::class)->reabrir($empresa, $usuario, $cierre->id, 'Reapertura autorizada para corregir inventario.');
             app(InventarioService::class)->registrarEntrada($empresa, $usuario, [
                 'almacen_id' => $almacen->id,
                 'producto_id' => $producto->id,
                 'cantidad' => '1',
                 'costo_unitario' => '2',
             ]);
-            $this->fail('El periodo cerrado debe impedir el movimiento y revertir la transacción.');
-        } catch (HttpException $exception) {
-            $this->assertSame(409, $exception->getStatusCode());
+
+            $this->assertDatabaseCount('movimientos_inventario', 1);
+            $this->assertDatabaseHas('cierres_inventario_eventos', [
+                'cierre_id' => $cierre->id,
+                'evento' => 'reabierto',
+                'motivo' => 'Reapertura autorizada para corregir inventario.',
+            ]);
+        } finally {
+            CarbonImmutable::setTestNow();
         }
-
-        $this->assertDatabaseCount('movimientos_inventario', 0);
-        $this->assertDatabaseCount('operaciones_inventario', 0);
-        $this->assertDatabaseCount('existencias_almacen', 0);
-
-        app(CierreInventarioService::class)->reabrir($empresa, $usuario, $cierre->id, 'Reapertura autorizada para corregir inventario.');
-        app(InventarioService::class)->registrarEntrada($empresa, $usuario, [
-            'almacen_id' => $almacen->id,
-            'producto_id' => $producto->id,
-            'cantidad' => '1',
-            'costo_unitario' => '2',
-        ]);
-
-        $this->assertDatabaseCount('movimientos_inventario', 1);
-        $this->assertDatabaseHas('cierres_inventario_eventos', [
-            'cierre_id' => $cierre->id,
-            'evento' => 'reabierto',
-            'motivo' => 'Reapertura autorizada para corregir inventario.',
-        ]);
     }
 
     public function test_guard_rechaza_fecha_efectiva_retroactiva_dentro_de_periodo_cerrado(): void
     {
         [$usuario, $empresa] = $this->prepararEmpresa('CIERRE-G');
-        $fin = CarbonImmutable::now()->subDays(3)->toDateString();
-        $inicio = CarbonImmutable::parse($fin)->subDays(4)->toDateString();
+        [$inicio, $fin] = $this->periodoFinalizado($empresa, 3, 4);
         $cierre = app(CierreInventarioService::class)->cerrar($empresa, $usuario, $inicio, $fin)['cierre'];
 
         try {
@@ -237,5 +242,16 @@ class CierreInventarioServiceTest extends TestCase
         app(ProvisionarAdministradorInicialService::class)->ejecutar($empresa, $usuario);
 
         return [$usuario, $empresa];
+    }
+
+    /** @return array{string, string} */
+    private function periodoFinalizado(Empresa $empresa, int $diasHastaElFin = 1, int $diasDeDuracion = 0): array
+    {
+        $zonaPersistida = Empresa::query()->whereKey($empresa->getKey())->value('zona_horaria');
+        $zona = $zonaPersistida ?: $empresa->zona_horaria ?: config('app.timezone', 'UTC');
+        $fin = CarbonImmutable::now($zona)->subDays($diasHastaElFin)->toDateString();
+        $inicio = CarbonImmutable::parse($fin, $zona)->subDays($diasDeDuracion)->startOfMonth()->toDateString();
+
+        return [$inicio, $fin];
     }
 }

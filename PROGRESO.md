@@ -3663,3 +3663,20 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Pruebas dirigidas: **14 pruebas / 108 aserciones**. Playwright dirigida: **1/1**. Suite completa: **634/634 pruebas / 8,021 aserciones**. Frontend: **26/26**; ESLint, Vite build, Pint y `git diff --check` pasaron.
 - No se añadieron migraciones. Continúan pendientes la decisión contable profesional sobre importaciones, la capitalización y su conexión definitiva con factura/CxP e inventario, además de las otras brechas de la matriz.
 - Próxima tarea: escoger una brecha programable restante de la matriz y completarla con API, permisos, frontend y pruebas, sin duplicar flujos existentes.
+
+## Reporte y exportacion del historial de conteos - 2026-12-24
+
+- La brecha encontrada en inventario fisico era de consulta: el registro/aprobacion/conciliacion ya existian, pero el historial solo filtraba por estado y no tenia descarga completa.
+- La API ahora filtra conteos por estado, almacen, producto y rango de fechas; el CSV incluye cantidades de sistema/contadas, diferencia decimal exacta, estado, responsables, observacion y snapshots de lotes/series.
+- Exportacion autorizada por `inventario.ver` y `reportes.exportar`. Se valida que el cliente no envie empresa_id ni paginacion para evitar contexto arbitrario o descargas parciales. La consulta parte de la relacion de `empresa_actual`; los campos textuales pasan por `CsvSeguro`.
+- La UI agrega filtros accesibles de fecha y exportacion con estado de carga/error. No cambia stock ni reglas de aprobacion.
+- Pruebas: `InventarioApiTest` 26 aprobadas/219 aserciones; `ConteoTrazableInventarioTest` 9/77; Playwright dirigida 1/1; ESLint y Vite build aprobados. No se requirio migracion.
+- La cobertura de inventario queda en 94%; valorizacion del cierre, fecha efectiva retroactiva y transicion de existencias historicas siguen pendientes/bloqueadas segun matriz.
+## Cierre verificado — 2026-12-24
+
+- Se completó el reporte de conteos físicos con filtros/exportación, la vista preliminar de depreciación de cartera y la presentación financiera preliminar de comprobantes en borrador. Las funciones conectan API y frontend y respetan permisos y empresa activa.
+- Validación final backend: **642 pruebas aprobadas, 8,188 aserciones** con PHP 8.3.37. Frontend: **26/26**; ESLint y build Vite aprobados; Pint y `git diff --check` aprobados.
+- E2E UI dirigidas de inventario, activos y presentación financiera: **1/1 cada una**. Integración real Laravel–React–MariaDB: 18 casos únicos aprobados a través de corridas seriales contra un esquema aislado; no fue una sola corrida final de todos los specs.
+- MariaDB local: `camdix_restoreverify_cierre_20261224_190922_2` tiene **112 migraciones aplicadas / 0 pendientes**. `camdix_erp` permanece en **97 aplicadas / 15 pendientes**; no se ejecutaron migraciones en la base principal.
+- Se conserva la etiqueta `v0.1.0-rc.1`. El bloque verificado queda pendiente de commit local; no se hizo push.
+- La programación funcional permanece por debajo del 100%. Aprobación contable profesional, validación tributaria/SUNAT, aceptación manual y preparación productiva continúan como indicadores separados.

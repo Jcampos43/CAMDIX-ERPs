@@ -49,7 +49,11 @@ async function cancelarConContencionInnoDb({ request, headers, ordenId, empresaI
   let solicitudes;
 
   try {
-    await esperarArchivo(path.join(tempRoot, 'locked'), coordinador);
+    try {
+      await esperarArchivo(path.join(tempRoot, 'locked'), coordinador);
+    } catch (error) {
+      throw new Error(`${error.message} ${coordinatorOutput}${coordinatorError}`);
+    }
     solicitudes = Promise.all([
       request.post(apiA, { headers, data: { motivo: `Cancelación concurrente A ${suffix}` }, timeout: 30_000 }),
       request.post(apiB, { headers, data: { motivo: `Cancelación concurrente B ${suffix}` }, timeout: 30_000 }),

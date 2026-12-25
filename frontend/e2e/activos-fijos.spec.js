@@ -36,6 +36,14 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
       state.asset = present(501);
       return respond(route, 201, { politica_depreciacion: state.policy });
     }
+    if (path === '/api/activos-fijos/depreciacion/simulacion' && request.method() === 'GET') {
+      return respond(route, 200, { alcance: 'Escenario matemático preliminar. No genera asientos.', simulaciones: {
+        data: [{ activo: { id: 501, codigo: 'EQ-01', nombre: 'Equipo de prueba', moneda: 'PEN' }, politica_id: state.policy.id, simulacion: {
+          activo: { id: 501, codigo: 'EQ-01', moneda: 'PEN' }, politica: state.policy,
+          depreciacion_acumulada_preliminar: '200.00', valor_libros_preliminar: '1000.00',
+        } }], current_page: Number(url.searchParams.get('page') || 1), last_page: 1, total: 1,
+      } });
+    }
     if (path === '/api/activos-fijos/501/depreciacion/simulacion') {
       const decreasing = url.searchParams.get('politica_id') === '82';
       const selectedPolicy = decreasing ? state.policy : { ...state.policy, id: 81, version: 1, metodo: 'lineal', tasa_periodica_porcentaje: null };
@@ -80,6 +88,12 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
   await expect(page.getByText('Equipo de prueba')).toBeVisible();
   expect(state.created.empresa_id).toBeUndefined();
   expect(state.created.metodo_depreciacion).toBe('lineal');
+
+  const portfolio = page.getByRole('region', { name: 'Simulación de depreciación por activos' });
+  await portfolio.getByLabel('Fecha de corte').fill('2025-03-31');
+  await portfolio.getByRole('button', { name: 'Simular activos' }).click();
+  await expect(portfolio.getByRole('cell', { name: 'EQ-01' })).toBeVisible();
+  await expect(portfolio.getByRole('cell', { name: '200.00' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Ver detalle' }).click();
   const detail = page.getByRole('dialog', { name: 'Activo EQ-01' });

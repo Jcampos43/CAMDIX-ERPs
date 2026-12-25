@@ -15,10 +15,10 @@
 | Fabricación | **Parcial; valuación definitiva bloqueada** | Fórmulas versionadas, órdenes, reservas, consumo real, mermas, avances/reversiones y snapshots versionados de simulación de costo/WIP con entradas, hash e idempotencia; `SimulacionCostoProduccionServiceTest`, `OrdenesProduccionPlanificacionApiTest`, `fabricacion-ordenes.spec.js`. | Recepción valorizada, WIP liquidado, costo y variaciones no se contabilizan hasta aprobación profesional de política, capacidad y reglas. La nueva migración de snapshots sigue pendiente en MariaDB. |
 | Importaciones | **Parcial; capitalización definitiva bloqueada** | Expedientes, enlaces a órdenes/recepciones, eventos, gastos y adjuntos privados; reparto preliminar por cantidad, valor, peso y volumen. Peso/volumen usan kg/m³ explícitos por producto y snapshots de cada línea. La política versionada configura bases permitidas, costos directamente atribuibles, escenarios de tributo no recuperable, almacenamiento necesario y otros costos; la vista previa conserva el snapshot sin alterar CxP/inventario/asientos. `SeguimientoImportacionApiTest`, `PoliticaContableApiTest`, `PrevisualizacionCostosContablesTest`, `importaciones.spec.js`. | Tributos, tipo de cambio capitalizable y CxP definitiva requieren fuentes verificables y reglas aprobadas. La nueva migración de métricas físicas sigue pendiente en MariaDB aislada. |
 | Tesorería, CxC y CxP | **Parcial, cobertura operativa extensa** | Cuotas, cobros/pagos parciales y multdocumento, anticipos, reembolsos, caja, bancos, conciliación, transferencias FX, reporte operativo de diferencias por fuente y letras vinculadas a cuotas; `ReporteDiferenciasCambioOperativoTest`. | Diferencias cambiarias operativas no se publican en un mayor general; integración contable final requiere aprobación profesional. |
-| Contabilidad | **Preliminar; posting definitivo bloqueado** | Cuentas manuales, períodos, vouchers en borrador, reglas de integración preliminares, balanza, centros de costo por empresa, simulaciones hipotéticas versionadas/idempotentes con snapshots balanceados y políticas editables para escenarios preliminares de producción/importación; `ContabilidadPreliminarApiTest`, `SimulacionIntegracionContablePreliminarTest`, `PoliticaContableApiTest`, `PrevisualizacionCostosContablesTest`, E2E mock de simulación. | PCGE completo verificado, asientos automáticos activos, mayor, cierres y estados financieros definitivos. Requiere aprobación contable. Nueva tabla de simulaciones pendiente de aplicar en MariaDB. |
-| Activos fijos | **Implementado como registro y simulación preliminar** | Alta, consulta, edición descriptiva, transferencias, baja/reversión auditadas, políticas versionadas y depreciación lineal o por porcentaje configurable del saldo restante; `ActivosFijosApiTest`, `activos-fijos.spec.js` y E2E existente. | No contabiliza depreciación, baja ni compra, y no altera inventario. Falta aprobación profesional de vidas útiles, método y tratamiento contable/tributario. Nueva columna de tasa pendiente de aplicar en MariaDB. |
+| Contabilidad | **Preliminar; posting definitivo bloqueado** | Cuentas manuales, períodos, vouchers en borrador, reglas preliminares, balanza y centros de costo; presentación financiera agrupada configurable de vouchers en borrador por período/cuenta, separada por moneda y exportable a CSV; `ContabilidadPreliminarApiTest`, `PresentacionFinancieraPreliminarController`, simulación contable y E2E UI dirigida. | PCGE completo verificado, asientos automáticos activos, mayor, cierres y estados financieros definitivos. Requiere aprobación contable. La migración de presentación está pendiente en la base principal y aplicada en el esquema aislado de verificación. |
+| Activos fijos | **Implementado como registro y simulación preliminar** | Alta, consulta, edición descriptiva, transferencias, baja/reversión auditadas, políticas versionadas, depreciación lineal/saldo decreciente configurable y simulación paginada de cartera por fecha con política vigente; `ActivosFijosApiTest` y `activos-fijos.spec.js`. | No contabiliza depreciación, baja ni compra, y no altera inventario. Falta aprobación profesional de vidas útiles, método y tratamiento contable/tributario. La migración de tasa está pendiente en la base principal y aplicada en el esquema aislado. |
 | Facturación electrónica | **Preparación parcial; emisión bloqueada** | Preflight comercial no fiscal y separación explícita de documentos internos. | XML oficial completo, firma, adaptador SEE/OSE, CDR, reintentos, comunicaciones de baja, QR/PDF fiscal y guías fiscales no están verificados. No habilitar hasta validar artefactos y reglas oficiales vigentes de SUNAT. |
-| Reportes y exportaciones | **Parcial** | CSV de inventario, servicios, documentos comerciales, compras, saldos, antigüedad, fabricación y diferencias de cambio operativas; permisos de fuente y aislamiento empresarial. | Analítica de margen/estados definitivos y reportes consolidados dependen de descuentos, valoraciones y ledger final. Las cifras preliminares no son estados oficiales. |
+| Reportes y exportaciones | **Parcial** | CSV de inventario/Kardex y conteos físicos, servicios, documentos comerciales, compras, saldos, antigüedad, fabricación, diferencias cambiarias operativas y presentación financiera preliminar; permisos de fuente y aislamiento empresarial. | Analítica de margen/estados definitivos y reportes consolidados dependen de valoraciones y ledger final. Las cifras preliminares no son estados oficiales. |
 | Administración SaaS | **Implementada para gestión manual; parcial como servicio comercial** | Portal plataforma, planes, trial, activación/renovación manual, límites en backend, lectura al vencer, auditoría e invitaciones de empresa; PlataformaApiTest, SuscripcionesSaasTest, InvitacionesEmpresaTest, E2E real de plataforma. | Pasarela y cobros automáticos requieren proveedor/credenciales. No se elimina información por vencimiento. |
 | Seguridad, rendimiento y producción | **Base técnica implementada; operación productiva pendiente** | Aislamiento por empresa, Sanctum, Teams, políticas/permisos, protección último administrador, throttling, migraciones y CI. 14 E2E reales previas + 2 nuevas de solicitudes/activos + 1 del portal SaaS: 17 aprobadas en tres corridas. | Aceptación del propietario, lector de pantalla, E2E de invitación con proveedor/buzón de prueba, revisión de privacidad/retención, TLS/dominio/secretos, monitoreo, RPO/RTO, respaldo/restauración cifrados y despliegue externo. |
 
@@ -32,9 +32,9 @@
 ## Integración y bases
 
 - PHP oficial: D:\tools\php83\php.exe 8.3.37; MariaDB local XAMPP 10.4.32.
-- camdix_erp: **97 migraciones Ran / 0 Pending**, 145 tablas. Antes del DDL, el backup fue identificado por SHA-256 y su restauración cotejó los conteos exactos de cada tabla. Los datos previos se clasificaron por conteos agregados: cero usuarios, PAT, empresas y terceros; filas solo en migraciones, permisos, planes/configuración.
+- camdix_erp: **97 migraciones Ran / 15 Pending**, 145 tablas; no recibió DDL durante el cierre actual. El respaldo restaurable previo fue identificado por SHA-256; la clasificación usó conteos agregados y no reveló contenido sensible.
 - Esquemas sintéticos nuevos camdix_erp_release_test_20261224_191500 y camdix_erp_concurrency_test_20261224_193000: 97 migraciones Ran y 145 tablas cada uno. El segundo retiene fixtures ficticios de E2E y concurrencia; no limpiar ni reutilizar para datos reales.
-- E2E reales React-Laravel-MariaDB: 14 pruebas previas, 2 nuevas de activos/solicitudes y 1 del portal SaaS pasaron en tres corridas seriales (17 en total).
+- E2E reales React-Laravel-MariaDB: las **18 pruebas únicas** del conjunto actual pasaron en corridas seriales dirigidas sobre el esquema aislado; no se presenta como una sola corrida final posterior a todos los cambios.
 - SQLite verifica reglas de negocio y rollback, no concurrencia InnoDB. La evidencia InnoDB proviene de dos conexiones/procesos reales.
 - Etiqueta v0.1.0-rc.1 se conserva como histórica; no certifica el estado presente.
 
@@ -63,10 +63,10 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Fabricación | 72% |
 | Importaciones | 92% |
 | Tesorería, CxC y CxP | 88% |
-| Contabilidad | 71% |
-| Activos fijos | 82% |
+| Contabilidad | 73% |
+| Activos fijos | 84% |
 | Facturación electrónica | 35% |
-| Reportes y exportaciones | 74% |
+| Reportes y exportaciones | 76% |
 | Administración SaaS | 80% |
 | Seguridad, rendimiento y producción | 75% |
 
@@ -150,3 +150,19 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - En `auth-company-dashboard.spec.js`, 197 casos pasaron en la corrida amplia; tres casos con selector ambiguo fallaron y, tras volver el selector exacto, esos mismos tres pasaron. La cobertura del archivo quedo en 200/200 casos verificados, aunque no se repitio el archivo entero.
 - Frontend unitario 26/26, ESLint, build Vite, Pint y `git diff --check` pasaron.
 - Ninguna migracion nueva para la politica; posting definitivo y recepcion valorizada siguen bloqueados.
+
+## Evidencia adicional de inventario fisico - 2026-12-24
+
+- Conteos y ajustes ya estaban implementados con captura separada de aprobacion, snapshots de lotes/series, stale-snapshot checks, aislamiento por empresa y guardas de stock/reservas. Esta etapa no los duplica.
+- Se completo la consulta por estado, almacen, producto y fechas, mas exportacion CSV integral del historial. El archivo incluye diferencia exacta, responsables y snapshots trazables; exige `inventario.ver` y `reportes.exportar`, usa exclusivamente `empresa_actual` y neutraliza formulas en campos de texto.
+- No se eleva el porcentaje de Almacenes e inventario desde 94%: siguen pendientes las brechas de fecha retroactiva, cierres valorizados/contables sujetos a aprobacion y transicion controlada de saldos historicos sin trazabilidad.
+- Evidencia de esta ampliacion: `InventarioApiTest` 26/26 (219 aserciones), `ConteoTrazableInventarioTest` 9/9 (77 aserciones), E2E UI dirigida de filtros/exportacion 1/1, ESLint y build Vite aprobados.
+
+## Cierre de reportes preliminares e inventario/activos — 2026-12-24
+
+- Inventario físico: filtros por fechas, almacén, producto y estado y exportación CSV completa con cantidades, diferencias, responsables y snapshots. Aplica `CsvSeguro`, permisos de lectura/exportación y consulta exclusivamente desde `empresa_actual`; no modifica existencias.
+- Activos fijos: simulación paginada de depreciación de cartera por fecha usando la política aplicable más reciente; no guarda depreciación ni genera asientos.
+- Contabilidad: presentación preliminar configurable agrupa vouchers en borrador por período/cuenta, separa monedas e importes y exporta CSV. No infiere naturaleza ni saldo, no publica balances oficiales ni genera asientos.
+- Evidencia del bloque: PHPUnit **642/642, 8,188 aserciones**; frontend unitario **26/26**; ESLint, Vite build, Pint y `git diff --check` aprobados. E2E UI dirigidas: inventario, activos y presentación financiera **1/1 cada una**. Las 18 integraciones Laravel–React–MariaDB se verificaron en corridas seriales sobre un esquema aislado; no en una sola corrida final consolidada.
+- Migraciones: `camdix_restoreverify_cierre_20261224_190922_2` quedó **112 Ran / 0 Pending**. `camdix_erp` permanece **97 Ran / 15 Pending** y no recibió migraciones en este bloque.
+- La programación funcional sigue por debajo del 100%. Persisten brechas programables en los módulos parciales, además de la aprobación profesional para posting contable, validación tributaria/SUNAT, aceptación manual y preparación productiva.

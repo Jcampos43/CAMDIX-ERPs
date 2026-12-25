@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest, collectionFrom, paginationFrom } from './api.js';
+import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './inventario-ajustes.css';
+import './inventario-ajustes-export.css';
 
 const FORMULARIO_VACIO = { almacen_id: '', producto_id: '', cantidad_contada: '', observacion: '' };
 const FORMATO_CANTIDAD = /^\d{1,16}(?:\.\d{1,6})?$/;
@@ -54,11 +55,16 @@ function mensajeDeAjuste(ajuste) {
 export default function InventarioAjustesPage({ token, company, permissions, readOnly = false, onNotice }) {
   const puedeContar = !readOnly && permissions?.includes('inventario.contar');
   const puedeResolver = !readOnly && permissions?.includes('inventario.ajustar') && permissions?.includes('inventario.aprobar_ajustes');
+  const puedeExportar = permissions?.includes('inventario.ver') && permissions?.includes('reportes.exportar');
   const [filtro, setFiltro] = useState('');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
   const [pagina, setPagina] = useState(1);
   const [resultado, setResultado] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
+  const [errorExportacion, setErrorExportacion] = useState('');
+  const [exportando, setExportando] = useState(false);
   const [formularioAbierto, setFormularioAbierto] = useState(false);
   const [formulario, setFormulario] = useState(FORMULARIO_VACIO);
   const [producto, setProducto] = useState(null);
@@ -91,6 +97,8 @@ export default function InventarioAjustesPage({ token, company, permissions, rea
     try {
       const parametros = new URLSearchParams({ page: String(pagina), por_pagina: '25' });
       if (filtro) parametros.set('estado', filtro);
+      if (desde) parametros.set('desde', desde);
+      if (hasta) parametros.set('hasta', hasta);
       const respuesta = await apiRequest(`/inventario/ajustes?${parametros}`, { token });
       if (solicitud === secuenciaLista.current) setResultado(respuesta);
     } catch (fallo) {
@@ -98,7 +106,7 @@ export default function InventarioAjustesPage({ token, company, permissions, rea
     } finally {
       if (solicitud === secuenciaLista.current) setCargando(false);
     }
-  }, [filtro, pagina, token]);
+  }, [desde, hasta, filtro, pagina, token]);
 
   useEffect(() => {
     // La lista se sincroniza con la API cuando cambian filtros, empresa o página.
@@ -106,6 +114,30 @@ export default function InventarioAjustesPage({ token, company, permissions, rea
     cargar();
     return () => { secuenciaLista.current += 1; };
   }, [cargar, company?.id]);
+
+  async function exportarConteos() {
+    if (!puedeExportar || exportando) return;
+    setExportando(true);
+    setErrorExportacion('');
+    try {
+      const parametros = new URLSearchParams();
+      if (filtro) parametros.set('estado', filtro);
+      if (desde) parametros.set('desde', desde);
+      if (hasta) parametros.set('hasta', hasta);
+      const sufijo = parametros.size > 0 ? `?${parametros.toString()}` : '';
+      const archivo = await apiBlob(`/inventario/ajustes/exportar${sufijo}`, { token });
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = 'conteos_inventario.csv';
+      enlace.click();
+      URL.revokeObjectURL(url);
+    } catch (fallo) {
+      setErrorExportacion(fallo.message || 'No se pudo exportar el historial de conteos.');
+    } finally {
+      setExportando(false);
+    }
+  }
 
   async function cargarFuentes(almacenId, productoId) {
     const solicitud = ++secuenciaFuentes.current;
@@ -377,6 +409,7 @@ export default function InventarioAjustesPage({ token, company, permissions, rea
 
   return <section className="content-page inventory-adjustments-page" aria-labelledby="inventory-adjustments-title">
     <header className="page-heading"><div><span className="eyebrow">ALMACENES</span><h1 id="inventory-adjustments-title">Conteos y ajustes</h1><p>Registra el conteo físico por almacén. El inventario solo cambia cuando otra persona autorizada aprueba el ajuste.</p></div>{puedeContar && <button type="button" className="primary-button" onClick={abrirFormulario}>Registrar conteo</button>}</header>
+    {puedeExportar && <div className="inventory-adjustments-export"><button type="button" className="secondary-button" onClick={exportarConteos} disabled={exportando} aria-busy={exportando}>{exportando ? 'Exportando…' : 'Exportar conteos CSV'}</button>{errorExportacion && <p role="alert">{errorExportacion}</p>}</div>}
     {!puedeContar && <div className="inline-info" role="status">Tienes permiso de consulta, pero no `inventario.contar`; por eso no puedes registrar conteos.</div>}
     {!puedeResolver && <div className="inline-info" role="status">Para resolver conteos se requieren `inventario.ajustar` e `inventario.aprobar_ajustes`. La API vuelve a validar ambos permisos.</div>}
 
@@ -425,6 +458,7 @@ export default function InventarioAjustesPage({ token, company, permissions, rea
     </section>}
 
     {errorCarga ? <div className="empty-state error-state" role="alert"><strong>No se pudieron cargar los conteos</strong><p>{errorCarga}</p><button type="button" className="secondary-button" onClick={cargar} disabled={cargando}>Reintentar</button></div> : <section className="table-card" aria-label="Conteos y ajustes de inventario">
+      <div className="inventory-adjustments-filters"><label><span>Desde</span><input aria-label="Filtrar conteos desde" type="date" value={desde} max={hasta || undefined} onChange={(event) => { setPagina(1); setDesde(event.target.value); }} disabled={cargando} /></label><label><span>Hasta</span><input aria-label="Filtrar conteos hasta" type="date" value={hasta} min={desde || undefined} onChange={(event) => { setPagina(1); setHasta(event.target.value); }} disabled={cargando} /></label></div>
       <div className="table-toolbar"><div><strong>{paginacion?.total ?? ajustes.length} conteos</strong><small>{cargando ? 'Actualizando…' : 'Datos sincronizados con la API'}</small></div><div className="inventory-adjustments-toolbar"><label><span>Filtrar por estado</span><select aria-label="Filtrar conteos por estado" value={filtro} onChange={(event) => { setPagina(1); setFiltro(event.target.value); }} disabled={cargando}><option value="">Todos</option><option value="pendiente">Pendientes</option><option value="aprobado">Aprobados</option><option value="rechazado">Rechazados</option></select></label><button className="icon-button refresh-button" type="button" aria-label="Actualizar conteos" onClick={cargar} disabled={cargando}>↻</button></div></div>
       {cargando ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Consultando conteos…</div>
         : ajustes.length === 0 ? <div className="empty-state"><strong>No hay conteos para este filtro</strong><p>Los conteos aprobados registran cambios trazables; los rechazados conservan su historial.</p></div>
