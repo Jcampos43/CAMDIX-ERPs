@@ -1,6 +1,6 @@
 # Matriz funcional de CAMDIX ERP
 
-**Corte técnico:** 2026-12-25. La base principal `camdix_erp` tiene 115 migraciones aplicadas y 2 pendientes: `2026_12_25_040000_create_anulaciones_facturas_proveedor_table.php` y `2026_12_25_050000_grant_borrador_cancellation_permissions.php`. Las 15 migraciones históricas solicitadas ya están aplicadas. Ambas migraciones nuevas son aditivas y están aplicadas en el esquema aislado existente. La matriz separa programación, integración, validación profesional, aceptación manual y producción. “Implementado” requiere backend/API; se indica por separado si la UI y pruebas tienen evidencia. Ninguna E2E reemplaza la aceptación del usuario.
+**Corte tecnico:** 2026-12-25. `camdix_erp` esta en **117 Ran / 0 Pending** en MariaDB 10.4.32. Las dos migraciones aditivas de anulacion de factura de proveedor y permisos se aplicaron tras clasificar la base como catalogo/configuracion no sensible, respaldar y restaurar en un esquema independiente. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion; ninguna E2E reemplaza la aceptacion del usuario.
 
 ## Cobertura por módulo
 
@@ -32,10 +32,10 @@
 ## Integración y bases
 
 - PHP oficial: D:\tools\php83\php.exe 8.3.37; MariaDB local XAMPP 10.4.32.
-- `camdix_erp`: **115 Ran / 2 Pending** (tabla de anulaciones de facturas de proveedor y concesión de permisos nuevos); MariaDB 10.4.32. El respaldo DPAPI anterior no se reutilizó para inferir autorización ni cobertura de estas migraciones nuevas.
-- Esquemas sintéticos nuevos camdix_erp_release_test_20261224_191500 y camdix_erp_concurrency_test_20261224_193000: 97 migraciones Ran y 145 tablas cada uno. El segundo retiene fixtures ficticios de E2E y concurrencia; no limpiar ni reutilizar para datos reales.
-- E2E reales React-Laravel-MariaDB: en este bloque se intentó corrida consolidada de 20 casos, con 18 aprobados; los dos fallos fueron esperas/selectores y pasaron en sus reejecuciones dirigidas. La E2E de integración comercial actualizada pasó 1/1 y la carrera de caja pasó 1/1 con dos conexiones InnoDB. No hubo una corrida consolidada final 20/20.
-- PHP 8.3.37: suite completa final **659/659, 8,432 aserciones** (incluye el test nuevo de grants). Frontend unitario **26/26**, ESLint, Vite build y Pint pasan. Playwright completo tuvo **241 aprobados, 20 E2E opt-in omitidos y 1 fallo de login** que pasó al repetir aislado. SQLite no comprueba concurrencia InnoDB.
+- `camdix_erp`: **117 Ran / 0 Pending**. Copia pre-migracion restaurable: `D:\CAMDIX-ERP\backups\camdix_erp_pre_anulaciones_20261225_3837eaa5.sql`; SHA-256 `25CC0941F680A17150243DD0E33294976D72BB11F66F818845BA2282F18932CF`. Verificada en `camdix_restoreverify_anulaciones_20261225_3837eaa5`.
+- Esquemas locales aislados conservados: `camdix_restoreverify_anulaciones_20261225_3837eaa5` (restauracion pre-migracion, 115 Ran); `camdix_erp_e2e_20261225_a917c2e4` (117 Ran); `camdix_erp_concurrency_test_20261225_a917c2e4` (117 Ran, fixtures ficticios y E2E). No limpiar ni reutilizar con datos reales.
+- E2E reales React-Laravel-MariaDB: **20/20 casos aprobados** en ocho tandas seriales contra `camdix_erp_concurrency_test_20261225_a917c2e4`, por el throttle real de registro; se usaron dos servidores para los casos concurrentes y `--trace=off`. No se altero el throttle ni se apunto a `camdix_erp`.
+- PHP 8.3.37: suite backend completa **664/664 (8,500 aserciones)**; frontend unitario **26/26**. Playwright UI general previo **241 aprobados / 20 opt-in omitidos / 1 flaky que paso al repetir**; ademas los 20 casos reales de MariaDB opt-in aprobaron 20/20 en ocho tandas seriales. No se modifico codigo fuente en esta validacion; `git diff --check` pasa.
 - Etiqueta v0.1.0-rc.1 se conserva como histórica; no certifica el estado presente.
 
 ## Indicadores separados
@@ -43,7 +43,7 @@
 | Indicador | Estado actual |
 |---|---|
 | A. Programación funcional | Amplia cobertura. **No está al 100%**: las brechas por módulo arriba aún incluyen código faltante además de validaciones. |
-| B. Integración técnica | MariaDB principal: **115 Ran / 2 Pending**, esquema aislado: **117 Ran / 0 Pending**. PHP 8.3.37: **659/659 y 8,432 aserciones**; frontend 26/26, ESLint/build/Pint y diff-check aprobados. E2E real consolidado 18/20 inicialmente, ambos fallos aprobados al repetir dirigidos; no se registra una tanda final 20/20. |
+| B. Integracion tecnica | MariaDB principal: **117 Ran / 0 Pending**, esquema E2E aislado: **117 Ran / 0 Pending**. PHP 8.3.37: **664/664 y 8,500 aserciones**; frontend 26/26; E2E MariaDB **20/20 en ocho tandas**. No se informa una corrida unica de 20.
 | C. Validación contable/tributaria | Pendiente para PCGE/mapeos, WIP, recepción valorizada, liquidaciones y comprobantes fiscales. |
 | D. Aceptación del usuario | Pendiente; queda para el recorrido paso a paso con el usuario. |
 | E. Preparación para producción | Pendiente; este trabajo es local y no se desplegó. |

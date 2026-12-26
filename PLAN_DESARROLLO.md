@@ -1,26 +1,26 @@
 # Plan maestro de finalización de CAMDIX ERP
 ## Estado vigente del plan — 2026-12-25
 
-- Rama activa: `main`. Se conserva intacta la etiqueta histórica `v0.1.0-rc.1`; no se realizó push. Los cambios funcionales de esta continuación todavía no están comprometidos.
-- `camdix_erp` en MariaDB 10.4.32 tiene **115 Ran / 2 Pending**. Las 15 migraciones históricas de la tarea anterior se aplicaron después de respaldo/restauración. Las dos migraciones nuevas de anulación de factura proveedor y concesión de permisos se probaron con `migrate --pretend` y se aplicaron solo al esquema aislado existente (117 Ran / 0 Pending). No se ejecutaron migraciones destructivas ni se aplicaron estas migraciones nuevas a la base principal.
+- Rama activa: `main`; ultimo commit funcional `b6b3c91 feat(facturacion): validar estructura UBL Invoice local`. Se conserva intacta la etiqueta historica `v0.1.0-rc.1`; no se realizo push. El arbol estaba limpio antes de actualizar esta documentacion.
+- `camdix_erp` en MariaDB 10.4.32 quedo en **117 Ran / 0 Pending** despues de preflight de contenido y respaldo restaurable. Las dos migraciones aditivas se aplicaron una por una; el respaldo se restauro y cotejo en `camdix_restoreverify_anulaciones_20261225_3837eaa5`. No se ejecuto una migracion destructiva.
 - Cobertura física de inventario: trazabilidad, FEFO/FIFO, reservas, conteos, ajustes y cierres/reaperturas operativos verificados. Falta el flujo retroactivo; requiere especificación de revaluación/reversión bajo promedio ponderado y período cerrado.
 - Fabricación: fórmulas, órdenes, consumo, mermas y simulaciones preliminares versionadas están implementadas. Recepción valorizada, WIP liquidado y costo definitivo permanecen deshabilitados hasta aprobación contable.
 - Importaciones: adjuntos privados de gastos y expedientes, eventos, reparto y escenarios preliminares; migración general aplicada en MariaDB aislada y principal.
 - Contabilidad: edición/cancelación auditada e idempotente de borradores y reapertura auditada de períodos preliminares, sin posting. PCGE, ledger y estados definitivos siguen sujetos a aprobación profesional.
-- E2E real: la corrida consolidada actual intentó **20 casos** en `camdix_restoreverify_cierre_20261224_190922_2` y tuvo 18 aprobados; dos casos con esperas/selectores se corrigieron y ambos pasaron dirigidos. La E2E comercial ampliada y la carrera de desactivación de caja pasaron 1/1 cada una; no hubo una corrida final consolidada 20/20. No apunta a `camdix_erp`.
-- Cierre backend final: **659/659 pruebas y 8,432 aserciones** con `D:\tools\php83\php.exe`. Frontend unitario **26/26**, ESLint, Vite build y Pint pasan. Playwright amplio tuvo 241 aprobados, 20 integraciones opt-in omitidas y un login flaky que aprobó al repetirse aislado.
+- E2E real: **20/20 casos React-Laravel-MariaDB** aprobados en ocho lotes seriales en `camdix_erp_concurrency_test_20261225_a917c2e4`; las pruebas de contencion utilizaron dos servidores PHP y tablas InnoDB. La limitacion de registro publica permanecio sin cambios.
+- Cierre backend final: **664/664 pruebas, 8,500 aserciones** con `D:\tools\php83\php.exe`; frontend unitario **26/26**. No se habilito contabilizacion definitiva ni emision fiscal.
 - Emisión fiscal, firma y envío real siguen bloqueados hasta verificar XSD/reglas/catalogación oficiales vigentes de SUNAT. Aceptación manual accesible y preparación productiva también permanecen pendientes.
-- La página oficial SUNAT lista UBL 2.1 para los CPE principales, XSL de 2026-11-17, XSD de 2022-02-28 y reglas CPE de 2026-12-17; los cambios anunciados para 2027 requieren versionar reglas por vigencia. Los binarios no están aún descargados, checksum-verificados ni probados dentro del ERP. Fuentes exactas quedan en la matriz funcional.
+- SUNAT publico artefactos con versiones/fechas que deben verificarse antes de usarse. El XSD Invoice local procede del paquete SFS 2.8 y tiene hashes fijados; el ZIP XSL enlazado respondio HTTP 403, por lo que no se incorporo. Reglas/catalogos vigentes, firma y protocolo SEE/OSE siguen pendientes de verificacion.
 - Porcentajes de programación se informan en `MATRIZ_COBERTURA_FUNCIONAL.md` por cobertura del alcance, no por cantidad de pruebas. No declarar el 100% mientras existan las brechas programables indicadas allí.
 
 ### Continuación prioritaria
 
-1. Completar y registrar la repetición de PHPUnit después de corregir la expectativa textual; repetir `git diff --check`/Pint después de documentación.
-2. Mantener la migración nueva de anulación de facturas de proveedor pendiente en `camdix_erp` hasta hacer su propio preflight, clasificación, respaldo y restauración verificable. La aplicación a esquema aislado no autoriza inferir el estado de la base principal.
-3. Clasificar los pendientes de la matriz en código sin bloqueo, definición de negocio, aprobación profesional, validación oficial o aceptación manual; no declarar 100% por contar pruebas.
-4. Mantener sin efectos definitivos el ledger, valoración/capitalización de producción/importación y emisión fiscal.
-5. Consolidar en commits locales solo los bloques verificados, conservar `v0.1.0-rc.1` y actualizar los documentos de seguimiento.
-6. Siguiente brecha técnica fiscal: registrar artefactos oficiales por versión/fecha/checksum y preparar una validación local XML/XSD/XSL determinista usando los paquetes oficiales fijados; mantener simulación separada y sin endpoint de emisión, firma real, OSE ni envío mientras no se definan sistema, credenciales y revisión tributaria.
+1. Implementar replay/versionado de inventario efectivo como bloque integral: fecha canonica, recalculo de costo promedio, lotes/series, cierres, snapshots y lectores/escritores; no agregar solo una columna ni permitir una operacion historica inconsistente.
+2. Mantener camdix_erp en 117 Ran / 0 Pending. Conservar el respaldo y esquemas de verificacion/E2E; no limpiar fixtures ni esquemas y no volver a migrar la base sin una migracion pendiente real.
+3. Verificar los artefactos oficiales SUNAT por descarga, version, checksum y casos controlados. El XSL enlazado respondio 403; no inventar reglas, firma ni protocolo, y dejar emision deshabilitada.
+4. Mantener bloqueados posting, liquidacion valorizada de WIP e importaciones hasta aprobacion profesional. Completar componentes configurables/simulacion solo si no se duplican flujos ni crean ledger oficial.
+5. Preparar recorridos de aceptacion paso a paso, accesibilidad manual y preparacion productiva como indicadores separados; una suite aprobada no equivale a aceptacion.
+6. Crear una nueva candidata local solo al cerrar brechas de programacion verificables. Conservar v0.1.0-rc.1 y no hacer push.
 
 Actualizado: 2026-12-25. Este estado vigente supersede los registros históricos. La integración técnica, la aceptación manual y la preparación productiva son indicadores separados.
 
