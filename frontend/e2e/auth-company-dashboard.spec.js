@@ -1102,11 +1102,15 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
     }
 
     if (path === '/api/documentos-financieros-venta/321/preparacion-electronica/validar-xml' && metodo === 'POST') {
+      const cuerpo = request.postDataBuffer()?.toString('utf8') ?? '';
+      const tipoDocumento = cuerpo.includes('debitnote.xml') ? 'DebitNote' : cuerpo.includes('creditnote.xml') ? 'CreditNote' : 'Invoice';
       return responder(200, {
         validacion_estructural: {
           valido: true,
-          tipo_documento: 'Invoice',
-          esquema: 'UBL 2.1 Invoice · esquema local de referencia',
+          tipo_documento: tipoDocumento,
+          esquema: tipoDocumento === 'Invoice'
+            ? 'UBL 2.1 Invoice · esquema local del paquete SUNAT SFS 2.8'
+            : `UBL 2.1 ${tipoDocumento} · XSD normativo local OASIS`,
           emision_fiscal_habilitada: false,
           xml_persistido: false,
           documento_financiero_id: 321,
@@ -7096,7 +7100,22 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
   });
   await page.getByRole('button', { name: 'Validar XML localmente' }).click();
   await expect(page.getByText('Estructura UBL 2.1 válida')).toBeVisible();
+  await expect(page.getByText(/Invoice · esquema local del paquete SUNAT SFS 2.8/)).toBeVisible();
   await expect(page.getByText(/emisión fiscal: no habilitada · XML persistido: no/)).toBeVisible();
+
+  for (const documento of [
+    { nombre: 'creditnote.xml', xml: '<CreditNote/>', esquema: /CreditNote · XSD normativo local OASIS/ },
+    { nombre: 'debitnote.xml', xml: '<DebitNote/>', esquema: /DebitNote · XSD normativo local OASIS/ },
+  ]) {
+    await page.getByLabel('Archivo XML para validar').setInputFiles({
+      name: documento.nombre,
+      mimeType: 'application/xml',
+      buffer: Buffer.from(documento.xml),
+    });
+    await page.getByRole('button', { name: 'Validar XML localmente' }).click();
+    await expect(page.getByText(documento.esquema)).toBeVisible();
+    await expect(page.getByText(/emisión fiscal: no habilitada · XML persistido: no/)).toBeVisible();
+  }
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica' && metodo === 'GET')).toBe(true);
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica/validar-xml' && metodo === 'POST')).toBe(true);
   expect(api.solicitudes.some(({ path, metodo }) => path.includes('/preparacion-electronica') && metodo !== 'GET' && !path.endsWith('/validar-xml'))).toBe(false);

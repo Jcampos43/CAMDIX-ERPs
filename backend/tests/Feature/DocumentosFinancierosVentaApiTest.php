@@ -63,6 +63,65 @@ class DocumentosFinancierosVentaApiTest extends TestCase
         $this->assertSame((int) $empresa->getKey(), (int) $documento->empresa_id);
     }
 
+    public function test_validacion_local_acepta_credit_note_y_debit_note_ubl_21_con_xsd_oasis(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+
+        foreach ([
+            ['CreditNote', $this->creditNoteUblMinima()],
+            ['DebitNote', $this->debitNoteUblMinima()],
+        ] as [$tipo, $xml]) {
+            $respuesta = $this->subirXml($token, (int) $documento->getKey(), $xml)
+                ->assertOk()
+                ->assertJsonPath('validacion_estructural.valido', true)
+                ->assertJsonPath('validacion_estructural.tipo_documento', $tipo)
+                ->assertJsonPath('validacion_estructural.emision_fiscal_habilitada', false)
+                ->assertJsonPath('validacion_estructural.xml_persistido', false)
+                ->assertJsonPath('validacion_estructural.esquema', 'UBL 2.1 '.$tipo.' · XSD normativo local OASIS');
+
+            $this->assertSame([], $respuesta->json('validacion_estructural.hallazgos'));
+        }
+
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+    }
+
+    public function test_validacion_ubl_21_rechaza_credit_note_y_debit_note_incompletas(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+
+        foreach ([
+            ['CreditNote', '<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"/>'],
+            ['DebitNote', '<DebitNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2"/>'],
+        ] as [$tipo, $xml]) {
+            $this->subirXml($token, (int) $documento->getKey(), $xml)
+                ->assertOk()
+                ->assertJsonPath('validacion_estructural.valido', false)
+                ->assertJsonPath('validacion_estructural.tipo_documento', $tipo)
+                ->assertJsonPath('validacion_estructural.hallazgos.0.codigo', 'estructura_xsd_invalida')
+                ->assertJsonPath('validacion_estructural.emision_fiscal_habilitada', false);
+        }
+    }
+
+    public function test_validacion_oasis_falla_cerrado_si_una_dependencia_xsd_no_coincide(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+        $directorioTemporal = storage_path('framework/testing/ubl21-oasis-'.Str::uuid());
+        $this->assertTrue(File::copyDirectory(resource_path('ubl21/oasis'), $directorioTemporal));
+
+        try {
+            $ruta = $directorioTemporal.DIRECTORY_SEPARATOR.'common'.DIRECTORY_SEPARATOR.'UBL-CommonBasicComponents-2.1.xsd';
+            $original = file_get_contents($ruta);
+            $this->assertIsString($original);
+            $this->assertNotFalse(file_put_contents($ruta, $original."\n<!-- checksum test -->\n"));
+            $this->app->instance(ValidacionXmlUblVentaService::class, new ValidacionXmlUblVentaService(null, $directorioTemporal));
+
+            $this->subirXml($token, (int) $documento->getKey(), $this->creditNoteUblMinima())
+                ->assertServiceUnavailable();
+        } finally {
+            File::deleteDirectory($directorioTemporal);
+        }
+    }
+
     public function test_validacion_local_reporta_xml_malformado_raiz_invalida_y_rechaza_doctype_xxe(): void
     {
         [, $token, $documento] = $this->prepararDocumentoXml();
@@ -924,6 +983,20 @@ class DocumentosFinancierosVentaApiTest extends TestCase
   <cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="PEN">1.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="PEN">1.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="PEN">1.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
   <cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="NIU">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount><cac:Item><cbc:Description>Artículo de prueba</cbc:Description></cac:Item><cac:Price><cbc:PriceAmount currencyID="PEN">1.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
 </Invoice>
+XML;
+    }
+
+    private function creditNoteUblMinima(): string
+    {
+        return <<<'XML'
+<CreditNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:ID>CN-TEST-1</cbc:ID><cbc:IssueDate>2026-12-26</cbc:IssueDate><cac:AccountingSupplierParty><cac:Party/></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party/></cac:AccountingCustomerParty><cac:LegalMonetaryTotal><cbc:PayableAmount currencyID="PEN">1.00</cbc:PayableAmount></cac:LegalMonetaryTotal><cac:CreditNoteLine><cbc:ID>1</cbc:ID></cac:CreditNoteLine></CreditNote>
+XML;
+    }
+
+    private function debitNoteUblMinima(): string
+    {
+        return <<<'XML'
+<DebitNote xmlns="urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"><cbc:ID>DN-TEST-1</cbc:ID><cbc:IssueDate>2026-12-26</cbc:IssueDate><cac:AccountingSupplierParty><cac:Party/></cac:AccountingSupplierParty><cac:AccountingCustomerParty><cac:Party/></cac:AccountingCustomerParty><cac:RequestedMonetaryTotal><cbc:PayableAmount currencyID="PEN">1.00</cbc:PayableAmount></cac:RequestedMonetaryTotal><cac:DebitNoteLine><cbc:ID>1</cbc:ID><cbc:DebitedQuantity unitCode="NIU">1</cbc:DebitedQuantity><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount></cac:DebitNoteLine></DebitNote>
 XML;
     }
 

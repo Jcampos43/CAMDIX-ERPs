@@ -3759,3 +3759,17 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - camdix_erp permanece **117 Ran / 2 Pending**, ambas migraciones del replay. El esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1 está **119 Ran / 0 Pending**. No se ejecutó DDL en la base principal.
 - El replay de inventario queda cubierto por el flujo y su consulta histórica; no actualiza contabilidad definitiva ni snapshots de fabricación. La aceptación funcional manual y los bloqueos profesionales/fiscales siguen separados del cierre de programación.
 - Siguiente: continuar con brechas programables verificables de la matriz; no declarar el ERP 100% mientras permanezcan filas parciales.
+
+## Validación estructural de notas UBL 2.1 - 2026-12-26
+
+- El validador de preparación electrónica ahora admite Invoice, CreditNote y DebitNote por raíz y namespace. Invoice usa su set local SFS 2.8; CreditNote y DebitNote usan los XSD normativos UBL 2.1 de OASIS. Las dependencias se retienen localmente con manifiesto/checksum y la validación no necesita red.
+- La API conserva el límite de 5 MB, rechazo DTD/ENTITY y manejo en memoria. No almacena XML, no altera CxC/documentos, no firma ni transmite, y reporta emisión fiscal deshabilitada.
+- Pruebas dirigidas: DocumentosFinancierosVentaApiTest **20/20 (380 aserciones)**; Playwright del panel **1/1**. Aún falta cerrar la suite backend/frontend consolidada posterior a este bloque.
+- El catálogo completo de reglas SUNAT, XSL, firmas/certificados, CDR y transmisión continúa bloqueado por validación tributaria y artefactos/proveedores; XSD OASIS no se presenta como validación SUNAT.
+
+## Regresión integrada posterior a UBL de notas - 2026-12-26
+
+- Suite backend con PHP 8.3.37: **691 aprobadas, 8,695 aserciones**.
+- Frontend unitario: **26/26**; Playwright: **244 aprobadas / 21 omitidas** (integraciones opt-in que requieren entornos aislados); ESLint, build Vite, Pint y `git diff --check` aprobados.
+- No se ejecutaron migraciones en MariaDB principal: `camdix_erp` continúa **117 Ran / 2 Pending**, ambas migraciones aditivas del replay. El esquema aislado del replay conserva **119 Ran / 0 Pending**.
+- Estado: validación XSD estructural de Invoice/CreditNote/DebitNote implementada, sin almacenamiento ni emisión. No implica conformidad SUNAT. El ERP conserva pendientes funcionales y profesionales de la matriz; no se declara 100%.

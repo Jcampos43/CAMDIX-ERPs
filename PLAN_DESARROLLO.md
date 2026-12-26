@@ -2712,6 +2712,12 @@ Validaciones actuales: PHP 685/685 (8,614), frontend 26/26, Vite build y Pint ap
 
 Continuacion: concluir Playwright/calidad, revisar la matriz funcional completa y retomar brechas programables independientes. La aplicacion de migraciones a la base principal requiere el preflight y respaldo restaurable; no usar comandos destructivos. No declarar 100% ni crear candidata mientras queden brechas programables, integracion o aceptacion pendientes.
 
+## Validación estructural local de notas UBL - 2026-12-26
+
+CreditNote y DebitNote ya se verifican contra los XSD normativos OASIS UBL 2.1 fijados localmente por manifiesto y checksum. Invoice conserva su set estructural SUNAT SFS 2.8. La API/UX no guardan XML, no firman ni transmiten; esto no valida el perfil fiscal peruano. Regresión: backend 691/691 (8,695 aserciones), frontend 26/26, Playwright 244 aprobadas / 21 opt-in omitidas, Pint, ESLint, Vite build y diff-check aprobados.
+
+Pendiente de infraestructura: `camdix_erp` continúa 117 Ran / 2 Pending (migraciones aditivas del replay). No ejecutar hasta clasificar datos y realizar/verificar un respaldo previo restaurable específico. No hay push ni nueva etiqueta candidata; permanecen brechas funcionales en la matriz.
+
 ## Historial de versiones del replay de inventario - 2026-12-26
 
 La etapa posterior al motor añadió consulta segura del historial de recálculos y de sus líneas. El API ofrece filtros por producto, almacén y fecha efectiva, paginación y detalles de snapshots/impactos; rechaza acceso cruzado con 404. React separa las consultas de candidatos y del historial, conserva filtros/páginas y descarta respuestas tardías. No se altera la versión vigente al consultar.
@@ -2719,3 +2725,9 @@ La etapa posterior al motor añadió consulta segura del historial de recálculo
 Verificación de integración: PHPUnit 688/688 (8,651 aserciones), frontend 26/26, Playwright 244 aprobadas / 21 omitidas, E2E real del historial 1/1 y prueba de carrera InnoDB con dos procesos aprobada. ESLint, build Vite, Pint y validación Git pasaron. camdix_erp sigue en 117 Ran / 2 Pending; el esquema aislado de fixtures del replay tiene 119 Ran / 0 Pending. No se ejecutó migración contra la base principal.
 
 Continuación: volver a las filas parciales de MATRIZ_COBERTURA_FUNCIONAL.md y separar trabajo programable de aprobación contable, validación tributaria, aceptación del usuario y preparación productiva. Las migraciones del replay requieren el procedimiento de seguridad antes de instalarse en la base principal.
+
+## Validación estructural de CreditNote y DebitNote UBL 2.1 - 2026-12-26
+
+Se amplió el endpoint de inspección XML sin crear documentos ni tocar obligaciones financieras. Invoice sigue usando el asset oficial SUNAT SFS 2.8 fijado anteriormente; CreditNote y DebitNote usan los XSD normativos del release UBL 2.1 OS de OASIS. Las 13 dependencias XSD compartidas fueron cotejadas por checksum con ese release y se retuvieron con un manifest local verificable. LIBXML_NONET, límite de carga, DTD/ENTITY denial y la falta de persistencia siguen vigentes.
+
+Verificación dirigida: DocumentosFinancierosVentaApiTest 20/20 y 380 aserciones; Playwright UI 1/1. La interfaz diferencia fuente SUNAT de fuente OASIS y advierte que no valida el perfil SUNAT. Emisión y transmisión fiscal siguen apagadas. La regresión completa se ejecutará al cerrar el bloque.
