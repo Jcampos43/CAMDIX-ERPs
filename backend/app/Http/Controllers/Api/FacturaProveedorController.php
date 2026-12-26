@@ -21,7 +21,7 @@ class FacturaProveedorController extends Controller
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
             'proveedor_id' => ['sometimes', 'integer', 'min:1'],
-            'estado' => ['sometimes', Rule::in([FacturaProveedor::ESTADO_BORRADOR, FacturaProveedor::ESTADO_CONFIRMADA])],
+            'estado' => ['sometimes', Rule::in([FacturaProveedor::ESTADO_BORRADOR, FacturaProveedor::ESTADO_CONFIRMADA, FacturaProveedor::ESTADO_ANULADA])],
             'moneda' => ['sometimes', Rule::in(['PEN', 'USD'])],
             'desde' => ['sometimes', 'date_format:Y-m-d'],
             'hasta' => ['sometimes', 'date_format:Y-m-d', 'after_or_equal:desde'],
@@ -30,7 +30,7 @@ class FacturaProveedorController extends Controller
 
         $consulta = FacturaProveedor::query()
             ->where('empresa_id', $empresa->getKey())
-            ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'cuotas', 'cuentaPorPagar.cuotas'])
+            ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'cuotas', 'cuentaPorPagar.cuotas', 'anulacion.usuario'])
             ->orderByDesc('fecha_documento')
             ->orderByDesc('id');
 
@@ -68,7 +68,7 @@ class FacturaProveedorController extends Controller
         return response()->json([
             'factura_proveedor' => FacturaProveedor::query()
                 ->where('empresa_id', $this->empresaDelContexto($request)->getKey())
-                ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'detalles.detalleCompra', 'cuotas', 'cuentaPorPagar.cuotas'])
+                ->with(['proveedor', 'ordenCompra', 'usuarioRegistra', 'usuarioConfirma', 'detalles.recepcion.ordenCompra', 'detalles.detalleCompra', 'cuotas', 'cuentaPorPagar.cuotas', 'anulacion.usuario'])
                 ->whereKey($factura)
                 ->firstOrFail(),
         ]);
@@ -102,6 +102,29 @@ class FacturaProveedorController extends Controller
             'message' => 'Factura de proveedor confirmada y cuenta por pagar reconocida.',
             'cuenta_por_pagar' => $cuenta,
         ], $cuenta->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function anular(Request $request, string $factura): JsonResponse
+    {
+        $this->authorize('compras.facturas.anular');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'motivo' => ['required', 'string', 'max:500'],
+            'clave_idempotencia' => ['required', 'uuid'],
+        ]);
+
+        $resultado = $this->facturas->anularBorrador(
+            $this->empresaDelContexto($request),
+            $request->user(),
+            (int) $factura,
+            $datos['motivo'],
+            $datos['clave_idempotencia'],
+        );
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La solicitud de anulación ya había sido procesada.' : 'Borrador de factura de proveedor anulado.',
+            'anulacion' => $resultado['anulacion'],
+        ], $resultado['repetida'] ? 200 : 201);
     }
 
     private function empresaDelContexto(Request $request): Empresa

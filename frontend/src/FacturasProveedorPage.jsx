@@ -80,6 +80,9 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmingId, setConfirmingId] = useState(null);
+  const [anulandoId, setAnulandoId] = useState(null);
+  const [anulacionPendiente, setAnulacionPendiente] = useState(null);
+  const [motivoAnulacion, setMotivoAnulacion] = useState('');
   const [error, setError] = useState('');
   const [erroresCampos, setErroresCampos] = useState({});
   const [estadoFiltro, setEstadoFiltro] = useState('');
@@ -118,6 +121,7 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
 
   const puedeRegistrar = permissions === null || Boolean(permissions?.includes('compras.facturas.registrar'));
   const puedeConfirmar = permissions === null || Boolean(permissions?.includes('compras.facturas.confirmar'));
+  const puedeAnular = permissions === null || Boolean(permissions?.includes('compras.facturas.anular'));
   const puedeVer = permissions === null || Boolean(permissions?.includes('compras.facturas.ver'));
 
   function buscarErrorCampo(...campos) {
@@ -543,6 +547,36 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     }
   }
 
+  function abrirAnulacion(factura) {
+    const claveIdempotencia = globalThis.crypto?.randomUUID?.()
+      ?? `${Date.now()}-${Math.random().toString(36).slice(2)}-${factura.id}`;
+    setAnulacionPendiente({ factura, claveIdempotencia });
+    setMotivoAnulacion('');
+  }
+
+  async function anularBorrador(event) {
+    event.preventDefault();
+    if (!anulacionPendiente || !motivoAnulacion.trim()) return;
+    const { factura, claveIdempotencia } = anulacionPendiente;
+    setAnulandoId(factura.id);
+    setError('');
+    try {
+      const resultado = await apiRequest(`/facturas-proveedor/${factura.id}/anular`, {
+        token,
+        method: 'POST',
+        body: { motivo: motivoAnulacion.trim(), clave_idempotencia: claveIdempotencia },
+      });
+      setAnulacionPendiente(null);
+      setMotivoAnulacion('');
+      await cargarFacturas(pagina);
+      onNotice?.({ type: 'success', text: resultado?.message || 'Borrador anulado.' });
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setAnulandoId(null);
+    }
+  }
+
   if (!puedeVer) {
     return <section className="content-page"><div className="empty-state"><span>◇</span><strong>Acceso de consulta no disponible</strong><p>Esta sección requiere el permiso de lectura de facturas de proveedor.</p></div></section>;
   }
@@ -616,9 +650,9 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
     </div>}
 
     <div className="table-card invoice-table-card">
-      <div className="table-toolbar"><div><strong>{busqueda.trim() ? `${facturasVisibles.length} coincidencias en esta página` : `${paginacion?.total ?? facturas.length} facturas`}</strong><small>{loading ? 'Actualizando…' : 'Datos de la empresa activa'}</small></div><div className="toolbar-controls"><label className="quote-filter"><span>Estado</span><select aria-label="Filtrar facturas por estado" value={estadoFiltro} onChange={(event) => { setEstadoFiltro(event.target.value); setPagina(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="confirmada">Confirmada</option></select></label><label className="quote-filter"><span>Desde</span><input type="date" aria-label="Fecha desde" value={rangoFechas.desde} max={rangoFechas.hasta || undefined} onChange={(event) => { const desde = event.target.value; setRangoFechas((actual) => ({ desde, hasta: actual.hasta && actual.hasta < desde ? '' : actual.hasta })); setPagina(1); }} /></label><label className="quote-filter"><span>Hasta</span><input type="date" aria-label="Fecha hasta" value={rangoFechas.hasta} min={rangoFechas.desde || undefined} onChange={(event) => { setRangoFechas((actual) => ({ ...actual, hasta: event.target.value })); setPagina(1); }} /></label><label className="search-box"><span className="sr-only">Buscar facturas de esta página</span><span aria-hidden="true">⌕</span><input value={busqueda} onChange={(event) => setBusqueda(event.target.value)} placeholder="Buscar en la página…" /></label><button className="icon-button refresh-button" aria-label="Actualizar facturas" onClick={() => cargarFacturas(pagina)} disabled={loading}>↻</button></div></div>
+      <div className="table-toolbar"><div><strong>{busqueda.trim() ? `${facturasVisibles.length} coincidencias en esta página` : `${paginacion?.total ?? facturas.length} facturas`}</strong><small>{loading ? 'Actualizando…' : 'Datos de la empresa activa'}</small></div><div className="toolbar-controls"><label className="quote-filter"><span>Estado</span><select aria-label="Filtrar facturas por estado" value={estadoFiltro} onChange={(event) => { setEstadoFiltro(event.target.value); setPagina(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="confirmada">Confirmada</option><option value="anulada">Anulada</option></select></label><label className="quote-filter"><span>Desde</span><input type="date" aria-label="Fecha desde" value={rangoFechas.desde} max={rangoFechas.hasta || undefined} onChange={(event) => { const desde = event.target.value; setRangoFechas((actual) => ({ desde, hasta: actual.hasta && actual.hasta < desde ? '' : actual.hasta })); setPagina(1); }} /></label><label className="quote-filter"><span>Hasta</span><input type="date" aria-label="Fecha hasta" value={rangoFechas.hasta} min={rangoFechas.desde || undefined} onChange={(event) => { setRangoFechas((actual) => ({ ...actual, hasta: event.target.value })); setPagina(1); }} /></label><label className="search-box"><span className="sr-only">Buscar facturas de esta página</span><span aria-hidden="true">⌕</span><input value={busqueda} onChange={(event) => setBusqueda(event.target.value)} placeholder="Buscar en la página…" /></label><button className="icon-button refresh-button" aria-label="Actualizar facturas" onClick={() => cargarFacturas(pagina)} disabled={loading}>↻</button></div></div>
       {loading ? <div className="table-loading"><span className="spinner" /> Cargando facturas…</div> : facturasVisibles.length === 0 ? <div className="empty-state"><span>▤</span><strong>No hay facturas de proveedor</strong><p>Registra un borrador para una compra que tenga recepciones.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Facturas de proveedor registradas</caption><thead><tr><th>Comprobante</th><th>Fecha</th><th>Proveedor</th><th>Orden</th><th>Pago</th><th>Moneda</th><th>Total</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{facturasVisibles.map((factura) => <tr key={factura.id}>
-        <td>{factura.documento_tipo}-{factura.documento_serie}-{factura.documento_numero}</td><td>{factura.fecha_documento}</td><td>{factura.proveedor?.razon_social ?? '—'}</td><td>{[...new Set((factura.detalles ?? []).map((linea) => linea.recepcion?.orden_compra?.numero).filter(Boolean))].join(', ') || factura.orden_compra?.numero || '—'}</td><td>{factura.condicion_pago}</td><td>{factura.moneda}</td><td>{factura.total}</td><td><span className={`badge ${factura.estado === 'confirmada' ? 'badge-positive' : 'badge-neutral'}`}>{factura.estado}</span></td><td><div className="row-actions"><button className="action-link" aria-label={`Ver detalle de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => setDetalleFactura(factura)}>Detalle</button>{factura.estado === 'borrador' && puedeRegistrar && <button className="action-link" aria-label={`Editar borrador de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => abrirFormulario(factura)}>Editar</button>}{factura.estado === 'borrador' && puedeConfirmar && <button className="action-link" aria-label={`${confirmingId === factura.id ? 'Confirmando' : 'Confirmar'} factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => confirmar(factura)} disabled={confirmingId === factura.id}>{confirmingId === factura.id ? 'Confirmando…' : 'Confirmar'}</button>}</div></td>
+        <td>{factura.documento_tipo}-{factura.documento_serie}-{factura.documento_numero}</td><td>{factura.fecha_documento}</td><td>{factura.proveedor?.razon_social ?? '—'}</td><td>{[...new Set((factura.detalles ?? []).map((linea) => linea.recepcion?.orden_compra?.numero).filter(Boolean))].join(', ') || factura.orden_compra?.numero || '—'}</td><td>{factura.condicion_pago}</td><td>{factura.moneda}</td><td>{factura.total}</td><td><span className={`badge ${factura.estado === 'confirmada' ? 'badge-positive' : 'badge-neutral'}`}>{factura.estado}</span></td><td><div className="row-actions"><button className="action-link" aria-label={`Ver detalle de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => setDetalleFactura(factura)}>Detalle</button>{factura.estado === 'borrador' && puedeRegistrar && <button className="action-link" aria-label={`Editar borrador de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => abrirFormulario(factura)}>Editar</button>}{factura.estado === 'borrador' && puedeConfirmar && <button className="action-link" aria-label={`${confirmingId === factura.id ? 'Confirmando' : 'Confirmar'} factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => confirmar(factura)} disabled={confirmingId === factura.id}>{confirmingId === factura.id ? 'Confirmando…' : 'Confirmar'}</button>}{factura.estado === 'borrador' && puedeAnular && <button className="action-link danger-link" aria-label={`Anular borrador de factura ${factura.documento_tipo}-${factura.documento_serie}-${factura.documento_numero}`} onClick={() => abrirAnulacion(factura)} disabled={anulandoId === factura.id}>{anulandoId === factura.id ? 'Anulando&hellip;' : 'Anular borrador'}</button>}</div></td>
       </tr>)}</tbody></table></div>}
       {paginacion?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de facturas"><button className="secondary-button" disabled={loading || pagina <= 1} onClick={() => cargarFacturas(pagina - 1)}>Anterior</button><span aria-live="polite">Página {paginacion.current_page} de {paginacion.last_page} · {paginacion.total} facturas</span><button className="secondary-button" disabled={loading || pagina >= paginacion.last_page} onClick={() => cargarFacturas(pagina + 1)}>Siguiente</button></div>}
     </div>
@@ -630,5 +664,6 @@ export function FacturasProveedorPage({ token, permissions, company, onNotice })
       {(detalleFactura.cuotas ?? []).length > 0 && <><h3 className="treasury-section-title">Vencimientos</h3><div className="table-scroll"><table><caption className="sr-only">Cronograma de vencimientos de la factura del proveedor</caption><thead><tr><th>Cuota</th><th>Vence</th><th>Porcentaje</th><th>Importe</th></tr></thead><tbody>{detalleFactura.cuotas.map((cuota) => <tr key={cuota.id}><td>{cuota.numero}</td><td>{String(cuota.fecha_vencimiento).slice(0, 10)}</td><td>{cuota.porcentaje}%</td><td>{detalleFactura.moneda} {cuota.importe}</td></tr>)}</tbody></table></div></>}
       <div className="form-actions print-screen-only"><button className="secondary-button" onClick={() => window.print()}>Imprimir registro</button><button className="secondary-button" onClick={() => setDetalleFactura(null)}>Cerrar</button>{detalleFactura.estado === 'borrador' && puedeRegistrar && <button className="primary-button" onClick={() => { setDetalleFactura(null); abrirFormulario(detalleFactura); }}>Editar borrador</button>}</div>
     </section></div>}
+    {anulacionPendiente && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !anulandoId) setAnulacionPendiente(null); }}><section className="modal-card treasury-modal" role="dialog" aria-modal="true" aria-labelledby="supplier-invoice-cancel-title"><header className="modal-head"><div><span className="eyebrow">COMPRAS - BORRADOR</span><h2 id="supplier-invoice-cancel-title">Anular borrador de factura</h2></div><button type="button" className="icon-button" aria-label="Cerrar anulaci&oacute;n" onClick={() => setAnulacionPendiente(null)} disabled={Boolean(anulandoId)}>&times;</button></header><p>La anulaci&oacute;n conserva el documento y su motivo. No crea una cuenta por pagar ni modifica existencias.</p><form onSubmit={anularBorrador}><label className="form-field"><span>Motivo <b>*</b></span><textarea value={motivoAnulacion} onChange={(event) => setMotivoAnulacion(event.target.value)} rows="4" maxLength="500" required autoFocus /></label><div className="form-actions"><button type="button" className="secondary-button" onClick={() => setAnulacionPendiente(null)} disabled={Boolean(anulandoId)}>Cancelar</button><button type="submit" className="primary-button danger-button" disabled={Boolean(anulandoId) || !motivoAnulacion.trim()}>{anulandoId ? 'Anulando...' : 'Confirmar anulaci\u00f3n'}</button></div></form></section></div>}
   </section>;
 }

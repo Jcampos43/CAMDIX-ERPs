@@ -14,6 +14,8 @@ class FacturaProveedor extends Model
 
     public const ESTADO_CONFIRMADA = 'confirmada';
 
+    public const ESTADO_ANULADA = 'anulada';
+
     protected $table = 'facturas_proveedor';
 
     protected $fillable = [
@@ -57,8 +59,8 @@ class FacturaProveedor extends Model
     protected static function booted(): void
     {
         static::updating(function (FacturaProveedor $factura): void {
-            if ($factura->getOriginal('estado') === self::ESTADO_CONFIRMADA) {
-                throw new LogicException('Las facturas de proveedor confirmadas son inmutables.');
+            if (in_array($factura->getOriginal('estado'), [self::ESTADO_CONFIRMADA, self::ESTADO_ANULADA], true)) {
+                throw new LogicException('Las facturas de proveedor confirmadas o anuladas son inmutables.');
             }
         });
 
@@ -98,5 +100,10 @@ class FacturaProveedor extends Model
     public function cuentaPorPagar(): HasOne
     {
         return $this->hasOne(CuentaPorPagar::class, 'factura_proveedor_id');
+    }
+
+    public function anulacion(): HasOne
+    {
+        return $this->hasOne(AnulacionFacturaProveedor::class, 'factura_proveedor_id');
     }
 }

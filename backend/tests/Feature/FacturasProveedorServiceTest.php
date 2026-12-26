@@ -362,7 +362,7 @@ class FacturasProveedorServiceTest extends TestCase
             $factura->forceFill(['documento_numero' => '999'])->save();
             $this->fail('La factura confirmada debe ser inmutable.');
         } catch (LogicException $exception) {
-            $this->assertSame('Las facturas de proveedor confirmadas son inmutables.', $exception->getMessage());
+            $this->assertSame('Las facturas de proveedor confirmadas o anuladas son inmutables.', $exception->getMessage());
         }
 
         try {

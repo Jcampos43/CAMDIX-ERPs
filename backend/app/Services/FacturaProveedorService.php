@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AnulacionFacturaProveedor;
 use App\Models\CuentaPorPagar;
 use App\Models\CuentaPorPagarCuota;
 use App\Models\Empresa;
@@ -204,6 +205,61 @@ class FacturaProveedorService
             }
 
             return $cuenta->load('cuotas');
+        });
+    }
+
+    /**
+     * Anula un borrador sin crear deuda ni borrar sus líneas; la huella y el evento
+     * append-only permiten reintentar la misma solicitud con la misma clave.
+     *
+     * @return array{anulacion: AnulacionFacturaProveedor, repetida: bool}
+     */
+    public function anularBorrador(Empresa $empresa, User $usuario, int $facturaId, string $motivo, string $claveIdempotencia): array
+    {
+        $motivo = trim($motivo);
+        $huella = hash('sha256', json_encode([
+            'factura_proveedor_id' => $facturaId,
+            'motivo' => $motivo,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $empresaBloqueada) use ($usuario, $facturaId, $motivo, $claveIdempotencia, $huella): array {
+            $factura = FacturaProveedor::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->whereKey($facturaId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $porClave = AnulacionFacturaProveedor::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->first();
+            if ($porClave !== null) {
+                abort_unless(
+                    (int) $porClave->factura_proveedor_id === $facturaId && hash_equals($porClave->huella_solicitud, $huella),
+                    409,
+                    'La clave de idempotencia ya se utilizó con otra solicitud.'
+                );
+
+                return ['anulacion' => $porClave->load(['factura', 'usuario']), 'repetida' => true];
+            }
+
+            $existente = $factura->anulacion()->first();
+            abort_if($existente !== null || $factura->estado === FacturaProveedor::ESTADO_ANULADA, 409, 'La factura ya fue anulada con otra solicitud.');
+            abort_unless($factura->estado === FacturaProveedor::ESTADO_BORRADOR, 409, 'Solo se pueden anular facturas de proveedor en borrador.');
+
+            $anulacion = new AnulacionFacturaProveedor;
+            $anulacion->forceFill([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'factura_proveedor_id' => $factura->getKey(),
+                'usuario_id' => $usuario->getKey(),
+                'motivo' => $motivo,
+                'clave_idempotencia' => $claveIdempotencia,
+                'huella_solicitud' => $huella,
+            ])->save();
+
+            $factura->forceFill(['estado' => FacturaProveedor::ESTADO_ANULADA])->save();
+
+            return ['anulacion' => $anulacion->load(['factura', 'usuario']), 'repetida' => false];
         });
     }
 

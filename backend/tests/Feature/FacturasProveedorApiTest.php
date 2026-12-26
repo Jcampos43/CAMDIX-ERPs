@@ -12,6 +12,7 @@ use App\Services\CompraService;
 use App\Services\ProvisionarAdministradorInicialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -85,6 +86,100 @@ class FacturasProveedorApiTest extends TestCase
             'empresa_id' => $empresa->getKey(),
             'factura_proveedor_id' => $facturaId,
         ]);
+    }
+
+    public function test_anula_borrador_de_factura_de_proveedor_de_forma_idempotente_sin_crear_deuda(): void
+    {
+        [, $token, $proveedor, $orden, $recepcion, $detalle] = $this->prepararCompra('ANULAR-BORRADOR');
+        $factura = $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor', $this->datosFactura($proveedor, $orden, $recepcion, $detalle, '2', '40.00'))
+            ->assertCreated();
+        $facturaId = $factura->json('factura.id');
+        $solicitud = [
+            'motivo' => 'El proveedor reemplazó el documento antes de confirmarlo.',
+            'clave_idempotencia' => '9ec6f040-c035-4d72-a64a-e9963c38e765',
+        ];
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor/'.$facturaId.'/anular', $solicitud)
+            ->assertCreated()
+            ->assertJsonPath('anulacion.factura.estado', FacturaProveedor::ESTADO_ANULADA)
+            ->assertJsonPath('anulacion.motivo', $solicitud['motivo']);
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor/'.$facturaId.'/anular', $solicitud)
+            ->assertOk();
+
+        $this->solicitudConToken($token)
+            ->postJson('/api/facturas-proveedor/'.$facturaId.'/confirmar')
+            ->assertStatus(409);
+
+        $this->assertDatabaseCount('anulaciones_facturas_proveedor', 1);
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+        $this->assertDatabaseHas('facturas_proveedor', ['id' => $facturaId, 'estado' => FacturaProveedor::ESTADO_ANULADA]);
+    }
+
+    public function test_migracion_concede_permisos_nuevos_a_roles_existentes_de_forma_idempotente(): void
+    {
+        [$empresaA] = $this->prepararAdministrador('PERMISOS-MIG-A');
+        [$empresaB] = $this->prepararAdministrador('PERMISOS-MIG-B');
+        $rolesAdministrador = Role::query()
+            ->whereIn('empresa_id', [$empresaA->getKey(), $empresaB->getKey()])
+            ->where('codigo_sistema', 'administrador')
+            ->get();
+        $rolesContabilidad = Role::query()
+            ->whereIn('empresa_id', [$empresaA->getKey(), $empresaB->getKey()])
+            ->where('codigo_sistema', 'contabilidad')
+            ->get();
+
+        foreach ($rolesAdministrador as $rol) {
+            $rol->revokePermissionTo([
+                'compras.facturas.anular',
+                'contabilidad.comprobantes.borrador.cancelar',
+            ]);
+        }
+        foreach ($rolesContabilidad as $rol) {
+            $rol->revokePermissionTo('contabilidad.comprobantes.borrador.cancelar');
+        }
+
+        $migracion = require database_path('migrations/2026_12_25_050000_grant_borrador_cancellation_permissions.php');
+        $migracion->up();
+        $migracion->up();
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        foreach ($rolesAdministrador as $rol) {
+            $rol->unsetRelation('permissions');
+            $this->assertTrue($rol->permissions()->where('name', 'compras.facturas.anular')->exists());
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.comprobantes.borrador.cancelar')->exists());
+        }
+        foreach ($rolesContabilidad as $rol) {
+            $rol->unsetRelation('permissions');
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.comprobantes.borrador.cancelar')->exists());
+            $this->assertFalse($rol->permissions()->where('name', 'compras.facturas.anular')->exists());
+        }
+    }
+
+    public function test_no_puede_anular_factura_confirmada_ni_consultar_o_anular_documento_de_otra_empresa(): void
+    {
+        [, $tokenA, $proveedorA, $ordenA, $recepcionA, $detalleA] = $this->prepararCompra('ANULAR-A');
+        [, $tokenB, $proveedorB, $ordenB, $recepcionB, $detalleB] = $this->prepararCompra('ANULAR-B');
+        $facturaA = $this->solicitudConToken($tokenA)->postJson('/api/facturas-proveedor', $this->datosFactura($proveedorA, $ordenA, $recepcionA, $detalleA, '1', '20.00'))->assertCreated();
+        $facturaB = $this->solicitudConToken($tokenB)->postJson('/api/facturas-proveedor', $this->datosFactura($proveedorB, $ordenB, $recepcionB, $detalleB, '1', '20.00'))->assertCreated();
+        $idA = $facturaA->json('factura.id');
+        $idB = $facturaB->json('factura.id');
+
+        $this->solicitudConToken($tokenA)->postJson('/api/facturas-proveedor/'.$idA.'/confirmar')->assertCreated();
+        $this->solicitudConToken($tokenA)->postJson('/api/facturas-proveedor/'.$idA.'/anular', [
+            'motivo' => 'No se puede cancelar un documento confirmado.',
+            'clave_idempotencia' => 'e9ff11bf-dd22-4979-99e0-c2bef9ab4a96',
+        ])->assertStatus(409);
+        $this->solicitudConToken($tokenA)->postJson('/api/facturas-proveedor/'.$idB.'/anular', [
+            'motivo' => 'Identificador de otra empresa.',
+            'clave_idempotencia' => '4805b2ca-9c54-4471-9ba5-8765d5e27f73',
+        ])->assertNotFound();
+
+        $this->assertDatabaseCount('anulaciones_facturas_proveedor', 0);
+        $this->assertDatabaseCount('cuentas_por_pagar', 1);
     }
 
     public function test_no_permite_duplicar_comprobante_del_mismo_proveedor(): void
