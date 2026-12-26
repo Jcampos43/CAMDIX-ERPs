@@ -136,6 +136,28 @@ class TesoreriaCatalogosApiTest extends TestCase
         $this->assertDatabaseHas('cajas', ['id' => $cajaB->id, 'empresa_id' => $empresaB->id]);
     }
 
+    public function test_no_se_puede_desactivar_una_caja_con_una_sesion_abierta(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('94622222223');
+        $caja = $this->crearCaja($empresa, 'ABIERTA');
+
+        $this->solicitudConToken($token)->postJson('/api/cajas/'.$caja->id.'/sesiones', [
+            'importe_apertura' => '50.00',
+            'tipo_cambio' => '1',
+        ])->assertCreated();
+
+        $this->solicitudConToken($token)->patchJson('/api/cajas/'.$caja->id, ['activo' => false])
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Cierra la sesión de caja antes de desactivar esta caja.');
+
+        $this->assertDatabaseHas('cajas', ['id' => $caja->id, 'empresa_id' => $empresa->id, 'activo' => true]);
+        $this->assertDatabaseHas('sesiones_caja', [
+            'empresa_id' => $empresa->id,
+            'caja_id' => $caja->id,
+            'estado' => 'abierta',
+        ]);
+    }
+
     public function test_codigos_son_unicos_dentro_de_la_empresa_y_repetibles_entre_empresas(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador('94633333331');

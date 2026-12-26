@@ -282,6 +282,90 @@ class TesoreriaOperacionesApiTest extends TestCase
             ->assertJsonPath('sesiones_caja.data.0.importe_esperado_cierre_actual', '100.00');
     }
 
+    public function test_anticipo_a_proveedor_no_crea_cxp_y_se_aplica_idempotentemente_tras_confirmar_factura(): void
+    {
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('ANTICIPO-PROVEEDOR');
+        $proveedor = $empresa->terceros()->create([
+            'tipo_documento' => 'RUC',
+            'numero_documento' => 'CXP-'.$this->documento++,
+            'razon_social' => 'Proveedor ANTICIPO-PROVEEDOR',
+            'es_proveedor' => true,
+            'activo' => true,
+        ]);
+        $banco = $empresa->cuentasBancarias()->create([
+            'codigo' => 'BCO-ANTICIPO-PROVEEDOR',
+            'nombre' => 'Banco de anticipos',
+            'entidad_financiera' => 'Banco de prueba',
+            'moneda' => 'PEN',
+            'activo' => true,
+        ]);
+        $medio = $empresa->mediosPago()->create([
+            'codigo' => 'TRF-ANTICIPO-PROVEEDOR',
+            'nombre' => 'Transferencia',
+            'tipo' => 'transferencia',
+            'activo' => true,
+        ]);
+        $this->solicitudConToken($token)->postJson('/api/tesoreria/movimientos/ingresos', [
+            'origen_tipo' => 'banco',
+            'cuenta_bancaria_id' => $banco->getKey(),
+            'fecha' => '2026-12-07',
+            'tipo_cambio' => '1',
+            'importe' => '150.00',
+            'clave_idempotencia' => 'saldo-banco-anticipo-prov',
+            'descripcion' => 'Fondos ficticios para anticipos de proveedor.',
+        ])->assertCreated();
+
+        $pago = $this->solicitudConToken($token)->postJson('/api/pagos', [
+            'proveedor_id' => $proveedor->getKey(),
+            'origen_tipo' => 'banco',
+            'cuenta_bancaria_id' => $banco->getKey(),
+            'medio_pago_id' => $medio->getKey(),
+            'fecha' => '2026-12-07',
+            'moneda' => 'PEN',
+            'tipo_cambio' => '1',
+            'importe_total' => '120.00',
+            'clave_idempotencia' => 'anticipo-proveedor-inicial',
+        ])->assertCreated()
+            ->assertJsonPath('pago.proveedor_id', $proveedor->getKey())
+            ->assertJsonPath('pago.saldo_no_aplicado', '120.00')
+            ->assertJsonCount(0, 'pago.aplicaciones')
+            ->json('pago');
+
+        $this->assertDatabaseCount('cuentas_por_pagar', 0);
+        $this->solicitudConToken($token)->getJson('/api/reportes/saldos-favor')
+            ->assertOk()
+            ->assertJsonPath('reporte.por_tipo_y_moneda.0.tipo_saldo', 'anticipo_proveedor')
+            ->assertJsonPath('reporte.por_tipo_y_moneda.0.saldo_disponible', '120.00');
+
+        [$cuenta, $cuota, $proveedor] = $this->prepararCuentaPorPagar(
+            $empresa,
+            $usuario,
+            $token,
+            'ANTICIPO-PROV-FACTURA',
+            '100.00',
+            $proveedor,
+        );
+        $datosAplicacion = [
+            'clave_idempotencia' => 'anticipo-proveedor-aplica-001',
+            'aplicaciones' => [[
+                'cuenta_id' => $cuenta->getKey(),
+                'cuota_id' => $cuota->getKey(),
+                'importe_operacion' => '80.00',
+                'importe_cuenta' => '80.00',
+            ]],
+        ];
+        $this->solicitudConToken($token)->postJson('/api/pagos/'.$pago['id'].'/aplicaciones', $datosAplicacion)
+            ->assertOk()->assertJsonCount(1, 'aplicaciones');
+        $this->solicitudConToken($token)->postJson('/api/pagos/'.$pago['id'].'/aplicaciones', $datosAplicacion)
+            ->assertOk()->assertJsonCount(1, 'aplicaciones');
+
+        $this->assertDatabaseCount('pago_aplicaciones', 1);
+        $this->solicitudConToken($token)->getJson('/api/pagos/'.$pago['id'])
+            ->assertOk()->assertJsonPath('pago.saldo_no_aplicado', '40.00');
+        $this->solicitudConToken($token)->getJson('/api/cuentas-por-pagar/'.$cuenta->getKey())
+            ->assertOk()->assertJsonPath('cuenta_por_pagar.saldo_pendiente', '20.00');
+    }
+
     public function test_cobros_y_pagos_revierten_toda_la_operacion_si_falla_una_aplicacion_posterior(): void
     {
         [$empresa, $usuario, $token] = $this->prepararAdministrador('ROLLBACK-LIQ');

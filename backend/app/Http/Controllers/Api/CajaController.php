@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Caja;
 use App\Models\Empresa;
+use App\Models\SesionCaja;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -65,7 +67,25 @@ class CajaController extends Controller
         $datos = $request->validate($this->reglas($empresa, $actual));
 
         try {
-            $actual->fill($datos)->save();
+            $actual = DB::transaction(function () use ($empresa, $caja, $datos): Caja {
+                // Session opening locks the company and then the cash register.
+                // Keep the same order so deactivation cannot race with opening.
+                $empresaBloqueada = Empresa::query()->whereKey($empresa->getKey())->lockForUpdate()->firstOrFail();
+                $cajaBloqueada = $empresaBloqueada->cajas()->whereKey($caja)->lockForUpdate()->firstOrFail();
+
+                if (($datos['activo'] ?? true) === false
+                    && $cajaBloqueada->activo
+                    && $empresaBloqueada->sesionesCaja()
+                        ->where('caja_id', $cajaBloqueada->getKey())
+                        ->where('estado', SesionCaja::ESTADO_ABIERTA)
+                        ->exists()) {
+                    abort(409, 'Cierra la sesión de caja antes de desactivar esta caja.');
+                }
+
+                $cajaBloqueada->fill($datos)->save();
+
+                return $cajaBloqueada->refresh();
+            }, 3);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['codigo' => 'El código ya está registrado en esta empresa.']);
         }
