@@ -1,5 +1,28 @@
 # Progreso de CAMDIX ERP
 
+## Continuación de cobertura funcional — 2026-12-25
+
+- Importaciones: se agregó documentación privada asociada al expediente, con descarga autorizada y restringida; conserva hashes/rutas fuera de las respuestas, límite de archivo, deduplicación y aislamiento empresa/expediente. La tabla `documentos_seguimientos_importacion` quedó aplicada tanto en MariaDB aislada como en la base local.
+- Contabilidad preliminar: se añadió historial append-only e idempotente de reaperturas de período; los vouchers en borrador ahora se pueden editar y cancelar con motivo, permiso específico, evento inmutable y protección de concurrencia por fila de empresa. Los comprobantes cancelados salen de la balanza preliminar; el historial y sus líneas se conservan. No se publica ningún asiento.
+- Tesorería: se añadió una regresión para anticipos de proveedor que comprueba que no crean CxP antes de la factura y que su aplicación parcial posterior se conserva idempotentemente.
+- Migración nueva de cancelación: aplicada individualmente en MariaDB 10.4.32. La tabla de auditoría es InnoDB y conserva FKs/índices únicos; la migración contempla `migrate --pretend` sin asumir el ID de un insert simulado.
+- Antes de aplicar esa migración, `camdix_erp` se clasificó con conteos agregados: users, PAT, empresas, membresías, cuentas de plataforma, sesiones y tokens de recuperación quedaron en 0; se mantuvo cifrado porque el contenido de caché no se inspecciona. Respaldo DPAPI CurrentUser: `D:\CAMDIX-ERP\backups\camdix_erp_pre_cancelacion_contable_20261225_100227_3f20deb9.sql.dpapi`, SHA-256 del artefacto `B08293CE1649BC2AA6B6FDE5DEC9CEC042198C5E306F8CD8D689B7E67101483D`. El roundtrip en memoria y la restauración de conteos de las 159 tablas coincidieron en `camdix_restoreverify_precancel_20261225_100227_3f20deb9`; se conserva fuera del repositorio.
+- Estado MariaDB principal después de la migración: **115 Ran / 0 Pending**. La base principal no se usó para E2E.
+- PHPUnit completo: **655/655, 8.395 aserciones**. `ContabilidadPreliminarApiTest` dirigido: **29/29, 452 aserciones**. Frontend unitario: **26/26**; ESLint, Vite build, Pint y `git diff --check` pasaron.
+- E2E real: la corrida serial consolidada de 19 escenarios en el esquema aislado restaurado estaba en curso; al último registro habían aprobado 12/19, incluidas reapertura/cancelación concurrentes. La E2E contable dirigida pasó **1/1** contra dos procesos Laravel y MariaDB/InnoDB. Actualizar esta línea al terminar la corrida completa.
+- Queda separado: aceptación manual, lector de pantalla, proveedor/buzón de correo de prueba, aprobación contable, validación oficial SUNAT y preparación productiva. La programación funcional no se declara al 100%.
+
+## Cierre de migraciones locales e integración continua — 2026-12-24
+
+- Se verificó `camdix_erp` como MariaDB 10.4.32. Antes de migrar, el origen tenía 97 migraciones aplicadas y 15 pendientes. Los conteos agregados no mostraron usuarios, PAT, empresas, membresías ni datos comerciales; una fila de caché no se clasificó leyendo su contenido, así que el respaldo se cifró.
+- Respaldo completo con cifrado DPAPI CurrentUser fuera del repositorio: `D:\CAMDIX-ERP\backups\camdix_erp_pre_15_migrations_20261225_013927_187.sql.dpapi` (303.374 bytes; SHA-256 `C49DEFEC43FBF722A46A51DE95E9599184DAB7852013B4599D3942A1F5A2927E`). Se verificó el roundtrip y restauración en `camdix_restoreverify_pre15_20261225_013927`; conteos de control coincidieron en las 145 tablas. El dump descifrado no se guardó en disco.
+- Se ejecutaron las 15 migraciones aditivas autorizadas en la base local principal. `migrate:status`: **112 Ran / 0 Pending**; tablas: **154**. No se usó rollback ni comando destructivo. La caché mantuvo el mismo conteo de filas y su contenido no se inspeccionó.
+- Nueva regresión de anticipos a proveedor: el pago no aplicado no crea CxP antes de factura y puede aplicarse parcialmente/idempotentemente después. `TesoreriaOperacionesApiTest` pasó **35/35, 760 aserciones**. Suite backend después del test: **643/643, 8.208 aserciones**.
+- Importaciones: se agregó gestión de documentos privados generales del expediente, con categorías operativas, hash SHA-256, validación tenant, UI y Feature tests **27/27, 365 aserciones**. Migración nueva `2026_12_24_235600_create_documentos_seguimientos_importacion_table.php` aún no se ejecutó. E2E mock de importaciones y ESLint/Pint del bloque pasaron; se verificará E2E real en MariaDB aislada tras revisar/aplicar esa migración solo en el destino aislado.
+- Brechas identificadas sin inventar reglas: Comercial no tiene una brecha interna adicional segura; emisión fiscal depende de verificación oficial. Almacenes necesita especificación para movimientos retroactivos y su recálculo de costo promedio. Contabilidad puede incorporar reapertura auditada de períodos preliminares sin posting; agente especializado lo está implementando.
+- La corrida de 19 E2E reales está en curso sobre `camdix_restoreverify_cierre_20261224_190922_2`, con caché nula solo en los procesos locales de integración para no compartir el limitador entre fixtures sintéticos. Una primera corrida evidenció 429 por rate limit y un error de persistencia de artefactos Playwright; se detuvo para ajustar el harness. No se registrará como aprobada hasta obtener salida final completa.
+- No se tocó `v0.1.0-rc.1`, no se hizo push ni commit en este bloque. Las actualizaciones de matriz/plan registran los pendientes reales. Posting definitivo, recepción/capitalización valorizada y emisión fiscal permanecen bloqueados; la aceptación manual y producción están pendientes.
+
 ## Límites de documentos SaaS y horario de verano — 2026-12-18
 
 - Se corrigió el corte de `documentos_mensuales`: inicio y fin exclusivo del mes se calculan en la zona horaria de la empresa y luego se convierten a UTC. Antes, sumar un mes al instante UTC podía adelantar o atrasar el límite una hora alrededor de DST.
@@ -3680,3 +3703,14 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - MariaDB local: `camdix_restoreverify_cierre_20261224_190922_2` tiene **112 migraciones aplicadas / 0 pendientes**. `camdix_erp` permanece en **97 aplicadas / 15 pendientes**; no se ejecutaron migraciones en la base principal.
 - Se conserva la etiqueta `v0.1.0-rc.1`. El bloque quedó en commits locales `97c8626` y `cafa031`; el árbol de trabajo está limpio y no se hizo push.
 - La programación funcional permanece por debajo del 100%. Aprobación contable profesional, validación tributaria/SUNAT, aceptación manual y preparación productiva continúan como indicadores separados.
+
+## Bloques funcionales locales — 2026-12-25
+
+- Compras: anulación con motivo e idempotencia para factura proveedor en borrador; no permite anular facturas confirmadas ni genera CxP/stock.
+- Importaciones: documentos y adjuntos privados para expedientes, con eventos de seguimiento inmutables y vínculos acotados a la empresa activa.
+- Contabilidad preliminar: cancelación auditada de voucher borrador y reapertura auditada de período, sin posting definitivo.
+- Fabricación: reportes de consumos comparan diferencias por material/unidad. Tesorería: una caja con sesión abierta no se puede desactivar; la carrera apertura/desactivación se probó con dos conexiones InnoDB.
+- Migraciones: `camdix_erp` quedó **115 Ran / 2 Pending**: tabla de anulaciones y concesión de permisos nuevos. Ambas se aplicaron en el esquema aislado verificado (**117 Ran / 0 Pending**). No se ejecutó DDL en la base principal; falta preflight y respaldo restaurable específicos de esos cambios.
+- Evidencia PHP final: **659/659, 8,432 aserciones**; `FacturasProveedorApiTest` **13/13 (96 aserciones)**. E2E real comercial, contabilidad, caja concurrencia, cierres y fabricación pasaron en repeticiones dirigidas. Playwright completo: **241 pass / 20 opt-in skip / 1 fallo flaky**; el caso pasó aislado. La tanda real consolidada fue 18/20 y los dos fallos pasaron al repetirse dirigidos; no se registra 20/20 como corrida consolidada.
+- Estimación de programación por módulo y bloqueos: consultar `MATRIZ_COBERTURA_FUNCIONAL.md`. La aceptación manual, aprobación contable, validación fiscal oficial y preparación productiva son indicadores separados.
+- Siguiente: cerrar la suite PHP y calidad de este bloque, revisar staging y crear commits locales. Mantener pendiente la migración de la base principal hasta completar el preflight específico. No declarar 100% si quedan brechas programables en la matriz.

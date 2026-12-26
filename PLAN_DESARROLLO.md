@@ -1,23 +1,28 @@
 # Plan maestro de finalización de CAMDIX ERP
-## Estado vigente del plan — 2026-12-21
+## Estado vigente del plan — 2026-12-25
 
-- Rama activa: `feature/umbrales-inventario`; bloque funcional `65619d0 feat(fabricacion): exportar resultados preliminares` y bloque de E2E/documentación posterior verificado localmente. Se conserva la etiqueta candidata `v0.1.0-rc.1` y no se realiza push.
-- Inventario trazable, reservas, conteos y traslados permanecen cerrados según pruebas dirigidas, E2E y carreras InnoDB documentadas; reabrir solo ante cambios o fallo reproducible.
-- Fabricación operativa disponible: fórmulas/versiones, planificación, consumos y mermas trazables, resultados preliminares no contabilizados e historial de mermas. Los historiales de mermas y resultados preliminares por orden se pueden exportar a CSV bajo sus permisos. La producción valorizada, el cierre de órdenes y los asientos permanecen bloqueados por política contable pendiente.
-- Compras incluye órdenes/recepciones y seguimiento de embarques con exportación; no reconoce costos de importación. Capitalización aduanera requiere documentación y aprobación contable.
-- Verificación del bloque actual: PHPUnit **512/512 (6.329 aserciones)** con PHP 8.3.37; frontend **26/26**, E2E dirigida de exportación de resultados **1/1**, ESLint, Vite build, Pint y `git diff --check` aprobados. No se ejecutaron migraciones ni se modificó una base MariaDB.
-- No inferir el estado de migraciones entre `camdix_erp`, demo, esquemas de concurrencia o restauraciones. Los recuentos registrados para la base principal el 2026-12-18 son históricos y deben volver a comprobarse solo contra el destino exacto antes de cualquier migración.
-- La emisión fiscal real sigue apagada hasta validar artefactos oficiales SUNAT vigentes. Contabilidad definitiva, WIP, costos indirectos, capitalización, variaciones y tratamiento de mermas requieren validación profesional.
-- Porcentaje vigente comunicado: ERP **79%** / MVP navegable **98%**. Mantenerlos hasta acumular evidencia adicional; no equivalen a aceptación manual ni preparación productiva.
+- Rama activa: `main`. Se conserva intacta la etiqueta histórica `v0.1.0-rc.1`; no se realizó push. Los cambios funcionales de esta continuación todavía no están comprometidos.
+- `camdix_erp` en MariaDB 10.4.32 tiene **115 Ran / 2 Pending**. Las 15 migraciones históricas de la tarea anterior se aplicaron después de respaldo/restauración. Las dos migraciones nuevas de anulación de factura proveedor y concesión de permisos se probaron con `migrate --pretend` y se aplicaron solo al esquema aislado existente (117 Ran / 0 Pending). No se ejecutaron migraciones destructivas ni se aplicaron estas migraciones nuevas a la base principal.
+- Cobertura física de inventario: trazabilidad, FEFO/FIFO, reservas, conteos, ajustes y cierres/reaperturas operativos verificados. Falta el flujo retroactivo; requiere especificación de revaluación/reversión bajo promedio ponderado y período cerrado.
+- Fabricación: fórmulas, órdenes, consumo, mermas y simulaciones preliminares versionadas están implementadas. Recepción valorizada, WIP liquidado y costo definitivo permanecen deshabilitados hasta aprobación contable.
+- Importaciones: adjuntos privados de gastos y expedientes, eventos, reparto y escenarios preliminares; migración general aplicada en MariaDB aislada y principal.
+- Contabilidad: edición/cancelación auditada e idempotente de borradores y reapertura auditada de períodos preliminares, sin posting. PCGE, ledger y estados definitivos siguen sujetos a aprobación profesional.
+- E2E real: la corrida consolidada actual intentó **20 casos** en `camdix_restoreverify_cierre_20261224_190922_2` y tuvo 18 aprobados; dos casos con esperas/selectores se corrigieron y ambos pasaron dirigidos. La E2E comercial ampliada y la carrera de desactivación de caja pasaron 1/1 cada una; no hubo una corrida final consolidada 20/20. No apunta a `camdix_erp`.
+- Cierre backend final: **659/659 pruebas y 8,432 aserciones** con `D:\tools\php83\php.exe`. Frontend unitario **26/26**, ESLint, Vite build y Pint pasan. Playwright amplio tuvo 241 aprobados, 20 integraciones opt-in omitidas y un login flaky que aprobó al repetirse aislado.
+- Emisión fiscal, firma y envío real siguen bloqueados hasta verificar XSD/reglas/catalogación oficiales vigentes de SUNAT. Aceptación manual accesible y preparación productiva también permanecen pendientes.
+- La página oficial SUNAT lista UBL 2.1 para los CPE principales, XSL de 2026-11-17, XSD de 2022-02-28 y reglas CPE de 2026-12-17; los cambios anunciados para 2027 requieren versionar reglas por vigencia. Los binarios no están aún descargados, checksum-verificados ni probados dentro del ERP. Fuentes exactas quedan en la matriz funcional.
+- Porcentajes de programación se informan en `MATRIZ_COBERTURA_FUNCIONAL.md` por cobertura del alcance, no por cantidad de pruebas. No declarar el 100% mientras existan las brechas programables indicadas allí.
 
 ### Continuación prioritaria
 
-1. El CSV de resultados preliminares por orden ya está implementado y verificado. Continuar con una brecha de integración React/API o exportación operativa que aparezca en el código y cubra un flujo real pendiente.
-2. Verificar integraciones Laravel/MariaDB únicamente en esquemas aislados existentes, autorizados y con estructura compatible; no tocar la base principal ni aplicar migraciones a destinos inciertos.
-3. Preparación técnica local, seguridad y documentación operativa sin desplegar. Mantener pruebas de concurrencia MariaDB como evidencia distinta de SQLite.
-4. Mantener bloqueadas contabilización definitiva, costos finales de producción/importación y emisión fiscal hasta obtener validaciones especializadas/oficiales; la revisión manual accesible, aceptación del usuario y ensayo productivo también siguen pendientes.
+1. Completar y registrar la repetición de PHPUnit después de corregir la expectativa textual; repetir `git diff --check`/Pint después de documentación.
+2. Mantener la migración nueva de anulación de facturas de proveedor pendiente en `camdix_erp` hasta hacer su propio preflight, clasificación, respaldo y restauración verificable. La aplicación a esquema aislado no autoriza inferir el estado de la base principal.
+3. Clasificar los pendientes de la matriz en código sin bloqueo, definición de negocio, aprobación profesional, validación oficial o aceptación manual; no declarar 100% por contar pruebas.
+4. Mantener sin efectos definitivos el ledger, valoración/capitalización de producción/importación y emisión fiscal.
+5. Consolidar en commits locales solo los bloques verificados, conservar `v0.1.0-rc.1` y actualizar los documentos de seguimiento.
+6. Siguiente brecha técnica fiscal: registrar artefactos oficiales por versión/fecha/checksum y preparar una validación local XML/XSD/XSL determinista usando los paquetes oficiales fijados; mantener simulación separada y sin endpoint de emisión, firma real, OSE ni envío mientras no se definan sistema, credenciales y revisión tributaria.
 
-Actualizado: 2026-12-21. El encabezado «Estado vigente» registra el estado actual y supersede las notas históricas de fases anteriores. Este plan ordena el trabajo restante según el código, las pruebas y los bloqueos documentados. El porcentaje funcional no representa aceptación manual ni preparación para producción.
+Actualizado: 2026-12-25. Este estado vigente supersede los registros históricos. La integración técnica, la aceptación manual y la preparación productiva son indicadores separados.
 
 ## Exportación del historial de resultados preliminares — 2026-12-21
 

@@ -115,13 +115,17 @@ Para el entorno estrictamente local se permite guardar un dump SQL sin cifrar so
 
 El preflight de clasificación debe ocurrir **antes** de ejecutar `mysqldump`, nunca después. Comprueba por nombre exacto el esquema conectado y realiza consultas agregadas, sin seleccionar valores, para contar `personal_access_tokens`, `sessions` (si existe), usuarios, operadores/cuentas de plataforma y registros con datos personales. Revisa también nombres de tablas que almacenen claves, hashes de credenciales, PAT, sesiones o perfiles. El nombre `demo` no demuestra por sí mismo que el contenido sea ficticio. Cualquier token o su hash, sesión, credencial de plataforma, dato personal real o duda impide crear un dump sin cifrar, aunque el resto de filas sean fixtures. Si hace falta respaldo en ese caso, usa cifrado aprobado antes de escribir el archivo y verifica el descifrado en memoria/entorno restringido mediante checksum; de lo contrario usa una base vacía de pruebas autorizada y datos sintéticos sin copiar credenciales. No selecciones ni imprimas contenido de esas tablas para clasificar.
 
-El esquema de restauración hereda la clasificación del dump: también puede contener hashes PAT, sesiones y PII. No lo uses para E2E ni lo compartas hasta confirmar que su origen era seguro; al terminar, elimina solo el artefacto exacto con autorización, comprueba el nombre y checksum y verifica su ausencia. No uses `DROP DATABASE` sobre ningún otro esquema.
+El esquema de restauración hereda la clasificación del dump: también puede contener hashes PAT, sesiones y PII. No lo uses para E2E ni lo compartas hasta confirmar que su origen era seguro. Consérvalo; no lo limpies ni lo elimines salvo autorización explícita con nombre exacto. No uses `DROP DATABASE` sobre ningún otro esquema.
 
-Usa `mysqldump` con `--single-transaction` para las tablas InnoDB, crea un nombre único sin sobrescribir respaldos previos y valida tamaño y SHA-256. Para comprobar que puede restaurarse, confirma que un esquema local de verificación con nombre único no existe, créalo como destino aislado y restaura allí. Contrasta de solo lectura tablas y conteos esperados. Conserva el esquema de restauración; no lo limpies ni lo reutilices como base del producto. Nunca restaures sobre `camdix_erp`, una base compartida o producción.
+Usa `mysqldump` con `--single-transaction` para las tablas InnoDB, crea un nombre único sin sobrescribir respaldos previos y valida tamaño y SHA-256. Si la clasificación no demuestra que todo es ficticio/no sensible, cifra el artefacto antes de escribirlo usando DPAPI `CurrentUser` u otro mecanismo local aprobado; nunca escribas un dump claro temporal. Comprueba integridad mediante descifrado en memoria y checksum. Para comprobar restauración, confirma que un esquema local de verificación con nombre único no existe, créalo como destino aislado y restaura desde memoria o un canal restringido, sin dejar dump claro en disco. Contrasta de solo lectura tablas y conteos esperados. Conserva el esquema de restauración; no lo limpies ni lo reutilices como base del producto. Nunca restaures sobre `camdix_erp`, una base compartida o producción.
 
 Antes de aplicar DDL en desarrollo local, revisa `migrate:status`, la conexión exacta y `migrate --pretend`. Con respaldo y restauración verificados, aplica únicamente la migración aditiva pendiente y vuelve a verificar el estado, el esquema y las pruebas. No ejecutes `migrate:fresh`, `migrate:refresh`, `db:wipe` ni limpiezas automáticas sobre la base existente.
 
 En producción se mantienen los requisitos estrictos: almacenamiento cifrado aprobado, acceso restringido, retención y RPO/RTO definidos, restauración ensayada en un entorno aislado y autorización específica antes de migrar. El respaldo local sin cifrar descrito arriba no es aceptable para producción.
+
+### Evidencia local de las 15 migraciones — 2026-12-24
+
+`camdix_erp` estaba en 97 Ran / 15 Pending. Se generó el respaldo cifrado DPAPI `D:\CAMDIX-ERP\backups\camdix_erp_pre_15_migrations_20261225_013927_187.sql.dpapi` (SHA-256 `C49DEFEC43FBF722A46A51DE95E9599184DAB7852013B4599D3942A1F5A2927E`) y se verificó una restauración separada con conteos coincidentes. Las 15 migraciones aditivas autorizadas se aplicaron en `camdix_erp`; Artisan confirmó 112 Ran / 0 Pending y 154 tablas. Las migraciones nuevas que aparezcan después de esa verificación requieren revisión independiente; no se consideran parte de ese lote.
 
 ## Persistencia, recuperacion y releases
 
@@ -176,4 +180,17 @@ No se eliminaron esquemas, incluidos el esquema vacío literal `$restoredatabase
 
 ## Candidata técnica local
 
-La versión candidata local se identifica como 0.1.0-rc.1; sus commits permanecen únicamente en este repositorio y no se publicaron. La aceptación manual con teclado/lector de pantalla sigue pendiente. Esta etiqueta no declara aceptación del usuario, preparación productiva ni habilitación fiscal.
+La versión candidata histórica local se identifica como `v0.1.0-rc.1`; sus commits permanecen únicamente en este repositorio y no se publicaron. La aceptación manual con teclado/lector de pantalla sigue pendiente. Esta etiqueta no declara aceptación del usuario, preparación productiva ni habilitación fiscal.
+
+## Estado local verificado — 2026-12-25
+
+- `camdix_erp` se comprobó en MariaDB 10.4.32. `migrate:status` final: 115 Ran / 0 Pending. La migración `2026_12_25_030000_add_auditoria_cancelacion_a_comprobantes_borrador.php` se revisó con `migrate --pretend` y se aplicó solo por ruta después de respaldo/restauración.
+- El respaldo de ese cambio se cifró antes de persistirlo con DPAPI `CurrentUser`: `D:\CAMDIX-ERP\backups\camdix_erp_pre_cancelacion_contable_20261225_100227_3f20deb9.sql.dpapi`. SHA-256 del artefacto cifrado: `B08293CE1649BC2AA6B6FDE5DEC9CEC042198C5E306F8CD8D689B7E67101483D`. El hash SQL tras descifrar solo en memoria coincidió en el roundtrip. La restauración de lectura se verificó en `camdix_restoreverify_precancel_20261225_100227_3f20deb9`; conteos por tabla coincidieron para 159 tablas. No se dejó dump SQL descifrado en disco.
+- La clasificación previa usó solo conteos: `users`, PAT, membresías, empresas, operadores de plataforma, sesiones y tokens de recuperación estaban en cero. No se leyó el contenido de la caché; por esa incertidumbre se mantuvo el respaldo cifrado. El esquema restaurado queda conservado y no se usa para E2E.
+- La E2E real se ejecuta aparte en `camdix_restoreverify_cierre_20261224_190922_2`, nunca sobre la base principal ni el esquema de restauración del respaldo. SQLite y las pruebas de navegador mock no sustituyen dos conexiones MariaDB/InnoDB en concurrencia.
+
+## Migración nueva de anulación de factura proveedor — 2026-12-25
+
+- `migrate:status` comprobó `camdix_erp`: 115 Ran / 2 Pending. Las migraciones exactas son `2026_12_25_040000_create_anulaciones_facturas_proveedor_table.php` y `2026_12_25_050000_grant_borrador_cancellation_permissions.php`, ambas posteriores al respaldo documentado arriba. No se ejecutaron en la base principal porque cada migración nueva requiere su preflight, clasificación y respaldo restaurable independientes.
+- `migrate --pretend` y la aplicación real de ambas se verificaron únicamente en `camdix_restoreverify_cierre_20261224_190922_2`, esquema local aislado ya existente. Allí el esquema reporta 117 Ran / 0 Pending; la tabla conserva sus FKs/indexes y los grants son idempotentes.
+- No cambiar el esquema principal ni reusar el respaldo anterior como supuesto de cobertura. Las migraciones nuevas requieren revisar conteos/clasificación de datos sensibles, generar artefacto protegido con DPAPI si algo es sensible o incierto, cotejar hash/restore y luego aplicarlas por ruta solamente después de confirmar destino.

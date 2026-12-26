@@ -43,6 +43,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Registrar recepción parcial y luego otra recepción. Revisar saldos y Kardex; reintentar una clave idempotente sin duplicar cantidades.
 - [ ] Crear borrador de factura de proveedor vinculado a recepciones y cuotas. Intentar duplicar el mismo comprobante del proveedor: debe rechazarse.
 - [ ] Confirmar factura. Resultado: CxP nace aquí, con vencimientos; el importe/cantidades no pueden superar lo recibido.
+- [ ] Anular factura de proveedor en borrador con motivo; el evento queda en historial y el reintento con la misma clave no duplica la anulación. Intentar hacerlo con una factura confirmada: debe rechazarse sin cambiar CxP.
 - [ ] Registrar devolución parcial y reversión con trazabilidad. Comprobar que no se borra el movimiento histórico.
 - [ ] Crear solicitud de compra en borrador, añadir líneas de productos/servicios y validar códigos, cantidades y autorización; el borrador no debe reservar inventario ni crear CxP.
 - [ ] Enviar, aprobar/rechazar una solicitud y convertir una aprobada a orden de compra en borrador; reintentar la conversión no debe crear una segunda orden.
@@ -59,7 +60,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Probar FEFO/FIFO para la selección física y revisar que el costo sigue siendo promedio ponderado móvil; no inferir que el orden de picking cambió el método de costo.
 - [ ] Crear ajuste como borrador, aprobar con usuario autorizado y comprobar que solo entonces cambia saldo y Kardex.
 - [ ] Intentar una salida superior a existencias. Resultado: 409/validación, sin saldo negativo ni movimiento parcial.
-- [ ] Confirmar que no existe cierre de inventario implementado si no aparece una pantalla/endpoint habilitado.
+- [ ] Cerrar un período terminado, consultar el snapshot y reabrirlo con motivo/permisos; verificar que se conserva la versión anterior y que no se altera el Kardex.
 
 ## 6. Fabricación
 
@@ -72,6 +73,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 ## 7. Importaciones
 
 - [ ] Crear expediente, vincular órdenes/recepciones del mismo proveedor/empresa, registrar ETA/eventos y exportar lista filtrada.
+- [ ] Adjuntar un documento privado al expediente y registrar seguimiento; comprobar descarga autorizada en la empresa y denegación desde otra empresa, sin URL pública.
 - [ ] Registrar gasto de referencia en una moneda y adjuntar un PDF/JPEG/PNG sintético menor de 10 MB. Intentar duplicar el archivo: debe reconocer hash repetido.
 - [ ] Intentar descargar desde otra empresa o con rol sin lectura: acceso denegado; el archivo no debe tener URL pública.
 - [ ] Previsualizar distribución por cantidad solo cuando la fuente/unidad sea verificable. Confirmar moneda separada y que no se creen CxP, inventario o costo capitalizado.
@@ -80,17 +82,19 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 ## 8. Tesorería
 
 - [ ] Abrir caja, registrar ingreso y egreso, consultar movimientos, realizar arqueo y cerrar. Reintentar operación idempotente.
+- [ ] Intentar desactivar una caja con sesión abierta: debe responder conflicto y conservar la caja activa. Repetir con caja sin sesión abierta y confirmar el resultado permitido.
 - [ ] Registrar cobro parcial de cuota CxC y pago parcial de factura CxP; aplicar un pago a varias facturas del mismo proveedor. El saldo no puede quedar negativo.
 - [ ] Registrar anticipo/saldo no aplicado y aplicar luego a obligación válida del mismo tercero/empresa/moneda.
 - [ ] Registrar transferencia PEN/USD con tasa histórica por lado; comprobar equivalente y diferencia cambiaria operativa. Revertir y revisar compensaciones.
 - [ ] Registrar extracto CSV sintético, revisar líneas, conciliar 1:1 con operación compatible y cerrar. Cambiar periodo/cuenta/contenido no debe duplicar conciliación.
 - [ ] Hacer reembolso parcial y total solo hasta lo efectivamente cobrado/pagado, enlazado al original y con reversión trazable. Verificar reapertura de deuda sin confundir reembolso con devolución de mercadería.
-- [ ] Confirmar que no existe módulo de letras si no hay endpoint/UI habilitado.
+- [ ] Registrar letra vinculada al saldo exacto de una cuota, aceptar/protestar/anular y consultar eventos; no debe crear una obligación ni reemplazar la cuota.
 
 ## 9. Contabilidad preliminar
 
 - [ ] Registrar cuentas y periodo, crear regla de integración preliminar por empresa con cuentas válidas distintas y simular un voucher balanceado.
 - [ ] Guardar voucher en borrador, editarlo dentro de periodo abierto y descargar balanza CSV. Revisar debe/haber, moneda y posibles descuadres.
+- [ ] Cancelar un voucher borrador con motivo y reabrir un período preliminar con motivo/clave idempotente; confirmar actor, trazabilidad y que no se publica ningún asiento definitivo.
 - [ ] Confirmar en pantalla y API que ninguna regla se activa ni ningún borrador se publica automáticamente; no existe mayor/estado financiero oficial.
 - [ ] Llevar al profesional la hoja `DECISIONES_CONTABLES_PENDIENTES.md`; registrar su decisión, versión y responsable fuera del flujo de producción hasta aprobación.
 
