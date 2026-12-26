@@ -2,15 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Models\CancelacionComprobanteContableBorrador;
 use App\Models\Empresa;
+use App\Models\PeriodoContable;
+use App\Models\ReaperturaPeriodoContable;
 use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
+use App\Services\ContabilidadPreliminarService;
 use App\Services\ProvisionarRolesInicialesService;
 use App\Services\SuscripcionSaasService;
 use App\Services\VerificadorLimitesSuscripcionService;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -80,6 +86,209 @@ class ContabilidadPreliminarApiTest extends TestCase
             'empresa_id' => $empresa->getKey(), 'id' => $primero, 'estado' => 'borrador', 'codigo_moneda' => 'PEN',
         ]);
         $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
+    }
+
+    public function test_actualiza_un_borrador_existente_sin_publicarlo_y_rechaza_un_periodo_cerrado(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuentaDebe = $this->crearCuenta($token, 'EDIT-D', 'Cuenta debe');
+        $periodo = $this->crearPeriodo($token);
+        $borradorId = $this->crearBorrador($token, $periodo, $cuentaDebe, 'editar-borrador-001', '25.00', '25.00');
+        $actual = $this->solicitud($token)->getJson('/api/contabilidad/comprobantes-borrador/'.$borradorId)
+            ->assertOk()->json('comprobante_contable_borrador');
+
+        $actualizado = $this->solicitud($token)->putJson('/api/contabilidad/comprobantes-borrador/'.$borradorId, [
+            'fecha' => '2026-12-24', 'codigo_moneda' => 'PEN', 'glosa' => 'Borrador ajustado',
+            'lineas' => [
+                ['cuenta_contable_id' => $actual['lineas'][0]['cuenta_contable_id'], 'glosa' => 'Debe revisado', 'debe' => '27.50', 'haber' => '0'],
+                ['cuenta_contable_id' => $actual['lineas'][1]['cuenta_contable_id'], 'glosa' => 'Haber revisado', 'debe' => '0', 'haber' => '27.50'],
+            ],
+        ])->assertOk()->assertJsonPath('comprobante_contable_borrador.glosa', 'Borrador ajustado')
+            ->assertJsonPath('comprobante_contable_borrador.total_debe', '27.50')
+            ->assertJsonPath('comprobante_contable_borrador.estado', 'borrador');
+
+        $this->assertSame($borradorId, $actualizado->json('comprobante_contable_borrador.id'));
+        $this->assertSame($periodo, $actualizado->json('comprobante_contable_borrador.periodo_contable_id'));
+        $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', [
+            'id' => $borradorId, 'empresa_id' => $empresa->getKey(), 'glosa' => 'Borrador ajustado', 'estado' => 'borrador',
+        ]);
+
+        $this->solicitud($token)->postJson('/api/contabilidad/periodos/'.$periodo.'/cerrar')->assertOk();
+        $this->solicitud($token)->putJson('/api/contabilidad/comprobantes-borrador/'.$borradorId, [
+            'fecha' => '2026-12-24', 'codigo_moneda' => 'PEN', 'glosa' => 'No editable cerrado',
+            'lineas' => [
+                ['cuenta_contable_id' => $actualizado->json('comprobante_contable_borrador.lineas.0.cuenta_contable_id'), 'debe' => '27.50', 'haber' => '0'],
+                ['cuenta_contable_id' => $actualizado->json('comprobante_contable_borrador.lineas.1.cuenta_contable_id'), 'debe' => '0', 'haber' => '27.50'],
+            ],
+        ])->assertStatus(409);
+    }
+
+    public function test_cancela_borrador_con_evento_append_only_y_la_repeticion_idempotente_no_altera_lineas(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $cuentaDebe = $this->crearCuenta($token, 'CANC-D', 'Cuenta debe');
+        $periodo = $this->crearPeriodo($token);
+        $borradorId = $this->crearBorrador($token, $periodo, $cuentaDebe, 'cancelar-borrador-001', '40.00', '40.00');
+        $body = ['motivo' => 'Documento de prueba duplicado.', 'clave_idempotencia' => 'cancelar-borrador-key-001'];
+
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorId.'/cancelar', $body)
+            ->assertOk()->assertJsonPath('repetida', false)
+            ->assertJsonPath('comprobante_contable_borrador.estado', 'cancelado')
+            ->assertJsonPath('comprobante_contable_borrador.cancelacion.motivo', $body['motivo'])
+            ->assertJsonPath('comprobante_contable_borrador.cancelacion.usuario.nombre', $empresa->usuarios()->firstOrFail()->name);
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorId.'/cancelar', $body)
+            ->assertOk()->assertJsonPath('repetida', true)
+            ->assertJsonPath('comprobante_contable_borrador.estado', 'cancelado');
+
+        $this->assertDatabaseCount('cancelaciones_comprobantes_contables_borrador', 1);
+        $this->assertDatabaseCount('comprobantes_contables_borrador', 1);
+        $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', [
+            'id' => $borradorId, 'empresa_id' => $empresa->getKey(), 'estado' => 'cancelado',
+        ]);
+        $this->solicitud($token)->getJson('/api/contabilidad/reportes/balanza-preliminar?periodo_contable_id='.$periodo)
+            ->assertOk()->assertJsonCount(0, 'balanza_preliminar.monedas');
+
+        $this->expectException(\LogicException::class);
+        CancelacionComprobanteContableBorrador::query()->firstOrFail()->delete();
+    }
+
+    public function test_cancelar_borrador_exige_permiso_motivo_periodo_abierto_y_aisla_empresas(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $cuentaB = $this->crearCuenta($tokenB, 'CAN-B', 'Cuenta empresa B');
+        $periodoB = $this->crearPeriodo($tokenB);
+        $borradorB = $this->crearBorrador($tokenB, $periodoB, $cuentaB, 'cancelar-ajeno-001', '8.00', '8.00');
+
+        $this->solicitud($tokenA)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorB.'/cancelar', [
+            'motivo' => 'Intento cruzado.', 'clave_idempotencia' => 'cancelar-ajeno-key',
+        ])->assertNotFound();
+        $this->solicitud($tokenB)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorB.'/cancelar', [
+            'empresa_id' => $empresaA->getKey(), 'motivo' => 'Contexto no permitido.', 'clave_idempotencia' => 'cancelar-empresa-cliente',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitud($tokenB)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorB.'/cancelar', [
+            'motivo' => '  ', 'clave_idempotencia' => 'cancelar-motivo-vacio',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['motivo']);
+
+        [, $tokenLector] = $this->crearUsuarioConPermisos($empresaB, 'lector-sin-cancelar', ['contabilidad.comprobantes.ver']);
+        $this->solicitud($tokenLector)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorB.'/cancelar', [
+            'motivo' => 'Sin autorización.', 'clave_idempotencia' => 'cancelar-sin-permiso',
+        ])->assertForbidden();
+
+        $this->solicitud($tokenB)->postJson('/api/contabilidad/periodos/'.$periodoB.'/cerrar')->assertOk();
+        $this->solicitud($tokenB)->postJson('/api/contabilidad/comprobantes-borrador/'.$borradorB.'/cancelar', [
+            'motivo' => 'Periodo cerrado.', 'clave_idempotencia' => 'cancelar-periodo-cerrado',
+        ])->assertStatus(409);
+        $this->assertDatabaseCount('cancelaciones_comprobantes_contables_borrador', 0);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', [
+            'id' => $borradorB, 'empresa_id' => $empresaB->getKey(), 'estado' => 'borrador',
+        ]);
+    }
+
+    public function test_cancelacion_con_clave_reutilizada_o_segunda_operacion_es_conflicto(): void
+    {
+        [, $token] = $this->prepararAdministrador();
+        $debe = $this->crearCuenta($token, 'IDEMP-D', 'Debe');
+        $periodo = $this->crearPeriodo($token);
+        $primero = $this->crearBorrador($token, $periodo, $debe, 'cancelar-idem-a', '2.00', '2.00');
+        $segundo = $this->crearBorrador($token, $periodo, $debe, 'cancelar-idem-b', '3.00', '3.00');
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$primero.'/cancelar', [
+            'motivo' => 'Primera cancelación.', 'clave_idempotencia' => 'cancelar-unica-key',
+        ])->assertOk();
+
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$primero.'/cancelar', [
+            'motivo' => 'Motivo distinto.', 'clave_idempotencia' => 'cancelar-unica-key',
+        ])->assertStatus(409);
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$segundo.'/cancelar', [
+            'motivo' => 'Otro comprobante.', 'clave_idempotencia' => 'cancelar-unica-key',
+        ])->assertStatus(409);
+        $this->solicitud($token)->postJson('/api/contabilidad/comprobantes-borrador/'.$primero.'/cancelar', [
+            'motivo' => 'Otra operación.', 'clave_idempotencia' => 'cancelar-otra-key',
+        ])->assertStatus(409);
+
+        $this->assertDatabaseCount('cancelaciones_comprobantes_contables_borrador', 1);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', ['id' => $segundo, 'estado' => 'borrador']);
+    }
+
+    public function test_cancelacion_adquiere_el_bloqueo_de_empresa_antes_del_comprobante(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $debe = $this->crearCuenta($token, 'LOCK-D', 'Debe');
+        $periodo = $this->crearPeriodo($token);
+        $borradorId = $this->crearBorrador($token, $periodo, $debe, 'cancelar-lock-empresa', '11.00', '11.00');
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $resultado = app(ContabilidadPreliminarService::class)->cancelarBorrador(
+                $empresa,
+                $empresa->usuarios()->firstOrFail(),
+                $borradorId,
+                'Verificar el orden de bloqueo.',
+                'cancelar-lock-empresa-key',
+            );
+            $consultas = collect(DB::getQueryLog())->pluck('query')->map(static fn (string $sql): string => strtolower($sql));
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $indiceEmpresa = $consultas->search(static fn (string $sql): bool => str_contains($sql, 'from "empresas"'));
+        $indiceComprobante = $consultas->search(static fn (string $sql): bool => str_contains($sql, 'from "comprobantes_contables_borrador"'));
+        $this->assertNotFalse($indiceEmpresa);
+        $this->assertNotFalse($indiceComprobante);
+        $this->assertLessThan($indiceComprobante, $indiceEmpresa);
+        $this->assertFalse($resultado['repetida']);
+        $this->assertSame('cancelado', $resultado['comprobante']->estado);
+    }
+
+    public function test_fallo_al_actualizar_estado_revierte_evento_de_cancelacion(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('El trigger de fallo deliberado de este test está escrito para SQLite en memoria.');
+        }
+
+        [$empresa, $token] = $this->prepararAdministrador();
+        $debe = $this->crearCuenta($token, 'ROLL-D', 'Debe');
+        $periodo = $this->crearPeriodo($token);
+        $borradorId = $this->crearBorrador($token, $periodo, $debe, 'cancelar-rollback', '6.00', '6.00');
+        DB::unprepared("CREATE TRIGGER fallar_cancelacion_borrador BEFORE UPDATE OF estado ON comprobantes_contables_borrador WHEN NEW.estado = 'cancelado' BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END");
+
+        try {
+            try {
+                app(ContabilidadPreliminarService::class)->cancelarBorrador(
+                    $empresa,
+                    $empresa->usuarios()->firstOrFail(),
+                    $borradorId,
+                    'Forzar rollback transaccional.',
+                    'cancelar-rollback-key',
+                );
+                $this->fail('El fallo deliberado debía abortar la cancelación.');
+            } catch (QueryException) {
+                // El evento y el estado del borrador deben revertirse conjuntamente.
+            }
+        } finally {
+            DB::unprepared('DROP TRIGGER fallar_cancelacion_borrador');
+        }
+
+        $this->assertDatabaseCount('cancelaciones_comprobantes_contables_borrador', 0);
+        $this->assertDatabaseHas('comprobantes_contables_borrador', [
+            'id' => $borradorId, 'empresa_id' => $empresa->getKey(), 'estado' => 'borrador',
+        ]);
+        $this->assertDatabaseCount('comprobante_contable_borrador_lineas', 2);
+    }
+
+    public function test_permiso_de_cancelacion_se_provisiona_solo_para_roles_contables_autorizados(): void
+    {
+        [$empresa] = $this->prepararAdministrador();
+
+        foreach (['administrador', 'gerente', 'contabilidad'] as $codigo) {
+            $rol = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', $codigo)->firstOrFail();
+            $this->assertTrue($rol->permissions()->where('name', 'contabilidad.comprobantes.borrador.cancelar')->exists());
+        }
+        $supervisor = Role::query()->where('empresa_id', $empresa->getKey())->where('codigo_sistema', 'supervisor')->firstOrFail();
+        $this->assertFalse($supervisor->permissions()->where('name', 'contabilidad.comprobantes.borrador.cancelar')->exists());
     }
 
     public function test_administra_centros_de_costo_por_empresa_y_rechaza_codigos_duplicados(): void
@@ -630,6 +839,113 @@ class ContabilidadPreliminarApiTest extends TestCase
             ->assertStatus(409);
         $this->assertDatabaseHas('periodos_contables', ['empresa_id' => $empresa->getKey(), 'id' => $periodo, 'estado' => 'cerrado']);
         $this->assertDatabaseCount('comprobantes_contables_borrador', 0);
+    }
+
+    public function test_reapertura_preliminar_exige_cierre_audita_idempotentemente_y_no_publica_asientos(): void
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        $periodoId = $this->crearPeriodo($token);
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/cerrar")->assertOk();
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/reabrir", [
+            'motivo' => '   ', 'clave_idempotencia' => 'reapertura-vacia-001',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['motivo']);
+        $payload = ['motivo' => 'Corregir el periodo de trabajo preliminar.', 'clave_idempotencia' => 'reapertura-preliminar-001'];
+
+        $primera = $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/reabrir", $payload)
+            ->assertOk()
+            ->assertJsonPath('repetida', false)
+            ->assertJsonPath('periodo_contable.estado', PeriodoContable::ESTADO_ABIERTO)
+            ->assertJsonPath('reapertura.motivo', $payload['motivo'])
+            ->assertJsonPath('reapertura.empresa_id', $empresa->getKey())
+            ->json('reapertura.id');
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/reabrir", $payload)
+            ->assertOk()->assertJsonPath('repetida', true)->assertJsonPath('reapertura.id', $primera);
+        $this->solicitud($token)->getJson("/api/contabilidad/periodos/{$periodoId}/reaperturas")
+            ->assertOk()
+            ->assertJsonPath('reaperturas.data.0.id', $primera)
+            ->assertJsonPath('reaperturas.data.0.usuario.name', $empresa->usuarios()->firstOrFail()->name)
+            ->assertJsonMissingPath('reaperturas.data.0.clave_idempotencia')
+            ->assertJsonMissingPath('reaperturas.data.0.solicitud_hash');
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/reabrir", [
+            ...$payload, 'motivo' => 'Motivo diferente con la misma clave.',
+        ])->assertStatus(409);
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/reabrir", [
+            'motivo' => 'No debe registrar otra apertura.', 'clave_idempotencia' => 'reapertura-preliminar-002',
+        ])->assertStatus(409);
+
+        $this->assertDatabaseCount('reaperturas_periodos_contables', 1);
+        $this->assertDatabaseHas('periodos_contables', [
+            'empresa_id' => $empresa->getKey(), 'id' => $periodoId, 'estado' => PeriodoContable::ESTADO_ABIERTO,
+            'usuario_cierra_id' => null, 'cerrado_en' => null,
+        ]);
+        $this->assertDatabaseCount('comprobantes_contables_borrador', 0);
+        $this->expectException(\LogicException::class);
+        ReaperturaPeriodoContable::query()->findOrFail($primera)->delete();
+    }
+
+    public function test_reapertura_preliminar_rechaza_usuario_sin_permiso_y_periodo_de_otra_empresa(): void
+    {
+        [$empresaA, $tokenA] = $this->prepararAdministrador();
+        [$empresaB, $tokenB] = $this->prepararAdministrador();
+        $periodoB = $this->crearPeriodo($tokenB);
+        $this->solicitud($tokenB)->postJson("/api/contabilidad/periodos/{$periodoB}/cerrar")->assertOk();
+
+        $this->solicitud($tokenA)->postJson("/api/contabilidad/periodos/{$periodoB}/reabrir", [
+            'motivo' => 'Intento ajeno.', 'clave_idempotencia' => 'reapertura-ajena-001',
+        ])->assertNotFound();
+        $this->solicitud($tokenA)->getJson("/api/contabilidad/periodos/{$periodoB}/reaperturas")->assertNotFound();
+
+        [$lector, $tokenLector] = $this->crearUsuarioConPermisos($empresaB, 'lector-reapertura', ['contabilidad.periodos.ver']);
+        $this->assertNotNull($lector->getKey());
+        $this->solicitud($tokenLector)->postJson("/api/contabilidad/periodos/{$periodoB}/reabrir", [
+            'motivo' => 'Usuario sin permiso.', 'clave_idempotencia' => 'reapertura-sin-permiso',
+        ])->assertForbidden();
+        $this->solicitud($tokenB)->postJson("/api/contabilidad/periodos/{$periodoB}/reabrir", [
+            'empresa_id' => $empresaA->getKey(),
+            'motivo' => 'No se acepta empresa desde el cliente.',
+            'clave_idempotencia' => 'reapertura-empresa-cliente',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        Auth::forgetGuards();
+        $this->withToken('token-invalido')->postJson("/api/contabilidad/periodos/{$periodoB}/reabrir", [
+            'motivo' => 'Sin autenticación.', 'clave_idempotencia' => 'reapertura-sin-token',
+        ])->assertUnauthorized();
+
+        $this->assertDatabaseCount('reaperturas_periodos_contables', 0);
+        $this->assertDatabaseHas('periodos_contables', ['empresa_id' => $empresaB->getKey(), 'id' => $periodoB, 'estado' => PeriodoContable::ESTADO_CERRADO]);
+    }
+
+    public function test_error_al_actualizar_periodo_revierte_evento_de_reapertura(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('El trigger de fallo deliberado de este test está escrito para SQLite en memoria.');
+        }
+
+        [$empresa, $token] = $this->prepararAdministrador();
+        $periodoId = $this->crearPeriodo($token);
+        $this->solicitud($token)->postJson("/api/contabilidad/periodos/{$periodoId}/cerrar")->assertOk();
+        DB::unprepared("CREATE TRIGGER fallar_reapertura_periodo BEFORE UPDATE OF estado ON periodos_contables WHEN NEW.estado = 'abierto' BEGIN SELECT RAISE(ABORT, 'fallo simulado'); END");
+
+        try {
+            try {
+                app(ContabilidadPreliminarService::class)->reabrirPeriodo(
+                    $empresa,
+                    $empresa->usuarios()->firstOrFail(),
+                    $periodoId,
+                    'Prueba de reversión atómica.',
+                    'reapertura-rollback-001',
+                );
+                $this->fail('El error simulado debía abortar la transacción.');
+            } catch (QueryException) {
+                // La excepción debe dejar que DB::transaction revierta periodo y auditoría.
+            }
+        } finally {
+            DB::unprepared('DROP TRIGGER fallar_reapertura_periodo');
+        }
+
+        $this->assertDatabaseCount('reaperturas_periodos_contables', 0);
+        $this->assertDatabaseHas('periodos_contables', [
+            'empresa_id' => $empresa->getKey(), 'id' => $periodoId, 'estado' => PeriodoContable::ESTADO_CERRADO,
+        ]);
     }
 
     public function test_linea_debe_tener_exactamente_un_lado_positivo_y_se_rechaza_usuario_sin_permiso(): void

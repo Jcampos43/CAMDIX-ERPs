@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\CancelacionComprobanteContableBorrador;
 use App\Models\ComprobanteContableBorrador;
 use App\Models\Empresa;
 use App\Models\PeriodoContable;
@@ -148,6 +149,43 @@ class ContabilidadPreliminarController extends Controller
         $request->validate(['empresa_id' => ['prohibited']]);
 
         return response()->json(['periodo_contable' => $this->contabilidad->cerrarPeriodo($this->empresaActual($request), $this->usuarioActual($request), (int) $periodo)]);
+    }
+
+    public function reabrirPeriodo(Request $request, string $periodo): JsonResponse
+    {
+        $this->authorize('contabilidad.periodos.gestionar');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'motivo' => ['required', 'string', 'min:3', 'max:500'],
+            'clave_idempotencia' => ['required', 'string', 'min:8', 'max:100', 'regex:/^[A-Za-z0-9._:-]+$/'],
+        ]);
+        $resultado = $this->contabilidad->reabrirPeriodo(
+            $this->empresaActual($request),
+            $this->usuarioActual($request),
+            (int) $periodo,
+            $datos['motivo'],
+            $datos['clave_idempotencia'],
+        );
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La reapertura ya estaba registrada.' : 'El periodo preliminar fue reabierto.',
+            'repetida' => $resultado['repetida'],
+            'periodo_contable' => $resultado['periodo'],
+            'reapertura' => $resultado['reapertura'],
+        ]);
+    }
+
+    public function historialReaperturas(Request $request, string $periodo): JsonResponse
+    {
+        $this->authorize('contabilidad.periodos.ver');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+
+        return response()->json(['reaperturas' => $this->contabilidad->historialReaperturas(
+            $this->empresaActual($request), (int) $periodo, (int) ($datos['por_pagina'] ?? 25),
+        )]);
     }
 
     public function comprobantes(Request $request): JsonResponse
@@ -315,6 +353,32 @@ class ContabilidadPreliminarController extends Controller
         return response()->json(['message' => 'Borrador actualizado; no se ha contabilizado.', 'comprobante_contable_borrador' => $this->representar($this->contabilidad->actualizarBorrador($this->empresaActual($request), (int) $comprobante, $datos))]);
     }
 
+    public function cancelarBorrador(Request $request, string $comprobante): JsonResponse
+    {
+        $this->authorize('contabilidad.comprobantes.borrador.cancelar');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'estado' => ['prohibited'],
+            'publicar' => ['prohibited'],
+            'contabilizar' => ['prohibited'],
+            'motivo' => ['required', 'string', 'min:3', 'max:500'],
+            'clave_idempotencia' => ['required', 'string', 'max:100'],
+        ]);
+        $resultado = $this->contabilidad->cancelarBorrador(
+            $this->empresaActual($request),
+            $this->usuarioActual($request),
+            (int) $comprobante,
+            $datos['motivo'],
+            $datos['clave_idempotencia'],
+        );
+
+        return response()->json([
+            'message' => $resultado['repetida'] ? 'La cancelación del borrador ya había sido registrada.' : 'Borrador cancelado con auditoría; no se ha contabilizado.',
+            'repetida' => $resultado['repetida'],
+            'comprobante_contable_borrador' => $this->representar($resultado['comprobante']),
+        ]);
+    }
+
     private function validarBorrador(Request $request, bool $crear = true): array
     {
         $datos = $request->validate([
@@ -372,6 +436,8 @@ class ContabilidadPreliminarController extends Controller
         })->values()->all();
         $descuadre = $debe->minus($haber);
 
+        $cancelacion = $comprobante->relationLoaded('cancelacion') ? $comprobante->cancelacion : null;
+
         return [
             'id' => (int) $comprobante->getKey(), 'periodo_contable_id' => (int) $comprobante->periodo_contable_id,
             'periodo' => ['anio' => $comprobante->periodo?->anio, 'mes' => $comprobante->periodo?->mes, 'estado' => $comprobante->periodo?->estado],
@@ -379,7 +445,20 @@ class ContabilidadPreliminarController extends Controller
             'glosa' => $comprobante->glosa, 'estado' => $comprobante->estado,
             'total_debe' => $debe->__toString(), 'total_haber' => $haber->__toString(),
             'descuadre' => $descuadre->abs()->__toString(), 'cuadrado' => $descuadre->isZero(), 'lineas' => $lineas,
+            'cancelacion' => $cancelacion === null ? null : $this->representarCancelacion($cancelacion),
             'alcance' => 'Borrador contable no publicado. No altera saldos, inventario, obligaciones ni contabilidad definitiva.',
+        ];
+    }
+
+    private function representarCancelacion(CancelacionComprobanteContableBorrador $cancelacion): array
+    {
+        return [
+            'id' => (int) $cancelacion->getKey(),
+            'motivo' => $cancelacion->motivo,
+            'creado_at' => $cancelacion->created_at?->toISOString(),
+            'usuario' => $cancelacion->relationLoaded('usuario') && $cancelacion->usuario !== null
+                ? ['id' => (int) $cancelacion->usuario->getKey(), 'nombre' => $cancelacion->usuario->name]
+                : null,
         ];
     }
 

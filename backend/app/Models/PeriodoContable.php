@@ -34,4 +34,9 @@ class PeriodoContable extends Model
     {
         return $this->hasMany(ComprobanteContableBorrador::class, 'periodo_contable_id');
     }
+
+    public function reaperturas(): HasMany
+    {
+        return $this->hasMany(ReaperturaPeriodoContable::class, 'periodo_contable_id')->orderByDesc('id');
+    }
 }

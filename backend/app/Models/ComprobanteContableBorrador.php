@@ -5,10 +5,13 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ComprobanteContableBorrador extends Model
 {
     public const ESTADO_BORRADOR = 'borrador';
+
+    public const ESTADO_CANCELADO = 'cancelado';
 
     protected $table = 'comprobantes_contables_borrador';
 
@@ -32,5 +35,10 @@ class ComprobanteContableBorrador extends Model
     public function lineas(): HasMany
     {
         return $this->hasMany(ComprobanteContableBorradorLinea::class, 'comprobante_contable_borrador_id')->orderBy('numero_linea');
+    }
+
+    public function cancelacion(): HasOne
+    {
+        return $this->hasOne(CancelacionComprobanteContableBorrador::class, 'comprobante_contable_borrador_id');
     }
 }

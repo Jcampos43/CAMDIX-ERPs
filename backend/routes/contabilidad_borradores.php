@@ -10,6 +10,7 @@ return static function (): void {
         Route::get('/cuentas', [ContabilidadPreliminarController::class, 'cuentas'])->name('contabilidad.cuentas.index');
         Route::get('/centros-costo', [ContabilidadPreliminarController::class, 'centrosCosto'])->name('contabilidad.centros-costo.index');
         Route::get('/periodos', [ContabilidadPreliminarController::class, 'periodos'])->name('contabilidad.periodos.index');
+        Route::get('/periodos/{periodo}/reaperturas', [ContabilidadPreliminarController::class, 'historialReaperturas'])->whereNumber('periodo')->name('contabilidad.periodos.reaperturas.index');
         Route::get('/comprobantes-borrador', [ContabilidadPreliminarController::class, 'comprobantes'])->name('contabilidad.comprobantes.index');
         Route::get('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'mostrarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.show');
         Route::get('/reglas-integracion', [ContabilidadPreliminarController::class, 'reglasIntegracion'])->name('contabilidad.reglas-integracion.index');
@@ -29,8 +30,10 @@ return static function (): void {
             Route::patch('/centros-costo/{centro}', [ContabilidadPreliminarController::class, 'actualizarCentroCosto'])->whereNumber('centro')->name('contabilidad.centros-costo.update');
             Route::post('/periodos', [ContabilidadPreliminarController::class, 'crearPeriodo'])->name('contabilidad.periodos.store');
             Route::post('/periodos/{periodo}/cerrar', [ContabilidadPreliminarController::class, 'cerrarPeriodo'])->whereNumber('periodo')->name('contabilidad.periodos.close');
+            Route::post('/periodos/{periodo}/reabrir', [ContabilidadPreliminarController::class, 'reabrirPeriodo'])->whereNumber('periodo')->name('contabilidad.periodos.reopen');
             Route::post('/periodos/{periodo}/comprobantes-borrador', [ContabilidadPreliminarController::class, 'crearBorrador'])->whereNumber('periodo')->name('contabilidad.comprobantes.store');
             Route::put('/comprobantes-borrador/{comprobante}', [ContabilidadPreliminarController::class, 'actualizarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.update');
+            Route::post('/comprobantes-borrador/{comprobante}/cancelar', [ContabilidadPreliminarController::class, 'cancelarBorrador'])->whereNumber('comprobante')->name('contabilidad.comprobantes.cancel');
             Route::post('/reglas-integracion', [ContabilidadPreliminarController::class, 'crearReglaIntegracion'])->name('contabilidad.reglas-integracion.store');
             Route::put('/reglas-integracion/{regla}', [ContabilidadPreliminarController::class, 'actualizarReglaIntegracion'])->whereNumber('regla')->name('contabilidad.reglas-integracion.update');
             Route::post('/reglas-integracion/{regla}/simulaciones', [SimulacionIntegracionContablePreliminarController::class, 'store'])->whereNumber('regla')->name('contabilidad.reglas-integracion.simulaciones.store');

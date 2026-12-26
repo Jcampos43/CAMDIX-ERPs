@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\CancelacionComprobanteContableBorrador;
 use App\Models\CentroCostoPreliminar;
 use App\Models\ComprobanteContableBorrador;
 use App\Models\CuentaContable;
 use App\Models\Empresa;
 use App\Models\PeriodoContable;
+use App\Models\ReaperturaPeriodoContable;
 use App\Models\ReglaIntegracionContablePreliminar;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -186,7 +188,18 @@ class ContabilidadPreliminarService
 
     public function periodos(Empresa $empresa): LengthAwarePaginator
     {
-        return PeriodoContable::query()->where('empresa_id', $empresa->getKey())->orderByDesc('anio')->orderByDesc('mes')->paginate(25);
+        return PeriodoContable::query()->where('empresa_id', $empresa->getKey())
+            ->withCount('reaperturas')->orderByDesc('anio')->orderByDesc('mes')->paginate(25);
+    }
+
+    public function historialReaperturas(Empresa $empresa, int $periodoId, int $porPagina = 25): LengthAwarePaginator
+    {
+        PeriodoContable::query()->where('empresa_id', $empresa->getKey())->whereKey($periodoId)->firstOrFail();
+
+        return ReaperturaPeriodoContable::query()->where('empresa_id', $empresa->getKey())
+            ->where('periodo_contable_id', $periodoId)
+            ->with('usuario:id,name')
+            ->orderByDesc('id')->paginate($porPagina);
     }
 
     public function crearPeriodo(Empresa $empresa, User $usuario, int $anio, int $mes): PeriodoContable
@@ -226,11 +239,78 @@ class ContabilidadPreliminarService
         });
     }
 
+    /**
+     * Reabre exclusivamente un periodo de trabajo preliminar. La transacción y
+     * el bloqueo serializan reaperturas y cierres concurrentes del mismo periodo.
+     * No publica vouchers ni modifica saldos contables.
+     *
+     * @return array{periodo: PeriodoContable, reapertura: ReaperturaPeriodoContable, repetida: bool}
+     */
+    public function reabrirPeriodo(
+        Empresa $empresa,
+        User $usuario,
+        int $periodoId,
+        string $motivo,
+        string $claveIdempotencia,
+    ): array {
+        return DB::transaction(function () use ($empresa, $usuario, $periodoId, $motivo, $claveIdempotencia): array {
+            $periodo = PeriodoContable::query()
+                ->where('empresa_id', $empresa->getKey())
+                ->whereKey($periodoId)
+                ->lockForUpdate()
+                ->firstOrFail();
+            $motivoNormalizado = trim($motivo);
+            if (mb_strlen($motivoNormalizado) < 3) {
+                throw ValidationException::withMessages(['motivo' => 'El motivo debe contener al menos tres caracteres no vacíos.']);
+            }
+            $hash = hash('sha256', json_encode([
+                'periodo_contable_id' => $periodo->getKey(),
+                'motivo' => $motivoNormalizado,
+            ], JSON_THROW_ON_ERROR));
+            $existente = ReaperturaPeriodoContable::query()
+                ->where('empresa_id', $empresa->getKey())
+                ->where('periodo_contable_id', $periodo->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->first();
+
+            if ($existente !== null) {
+                if (! hash_equals($existente->solicitud_hash, $hash)) {
+                    throw new ConflictHttpException('La clave de idempotencia ya se utilizó para otra reapertura.');
+                }
+
+                return ['periodo' => $periodo, 'reapertura' => $existente, 'repetida' => true];
+            }
+
+            if ($periodo->estado !== PeriodoContable::ESTADO_CERRADO) {
+                throw new ConflictHttpException('Solo se puede reabrir un periodo preliminar cerrado.');
+            }
+
+            $reapertura = ReaperturaPeriodoContable::query()->create([
+                'empresa_id' => $empresa->getKey(),
+                'periodo_contable_id' => $periodo->getKey(),
+                'usuario_id' => $usuario->getKey(),
+                'usuario_cierra_previo_id' => $periodo->usuario_cierra_id,
+                'motivo' => $motivoNormalizado,
+                'clave_idempotencia' => $claveIdempotencia,
+                'solicitud_hash' => $hash,
+                'cerrado_previo_en' => $periodo->cerrado_en,
+                'created_at' => now(),
+            ]);
+            $periodo->forceFill([
+                'estado' => PeriodoContable::ESTADO_ABIERTO,
+                'usuario_cierra_id' => null,
+                'cerrado_en' => null,
+            ])->save();
+
+            return ['periodo' => $periodo->refresh(), 'reapertura' => $reapertura, 'repetida' => false];
+        });
+    }
+
     public function comprobantes(Empresa $empresa, ?int $periodoId = null): LengthAwarePaginator
     {
         return ComprobanteContableBorrador::query()->where('empresa_id', $empresa->getKey())
             ->when($periodoId !== null, fn (Builder $query): Builder => $query->where('periodo_contable_id', $periodoId))
-            ->with('periodo')
+            ->with(['periodo', 'cancelacion.usuario'])
             ->withSum('lineas as total_debe', 'debe')
             ->withSum('lineas as total_haber', 'haber')
             ->orderByDesc('fecha')->orderByDesc('id')->paginate(25);
@@ -361,7 +441,7 @@ class ContabilidadPreliminarService
     public function buscarBorrador(Empresa $empresa, int $comprobanteId): ComprobanteContableBorrador
     {
         return ComprobanteContableBorrador::query()->where('empresa_id', $empresa->getKey())->whereKey($comprobanteId)
-            ->with(['periodo', 'lineas.cuenta'])->firstOrFail();
+            ->with(['periodo', 'lineas.cuenta', 'cancelacion.usuario'])->firstOrFail();
     }
 
     public function actualizarBorrador(Empresa $empresa, int $comprobanteId, array $datos): ComprobanteContableBorrador
@@ -380,8 +460,104 @@ class ContabilidadPreliminarService
             $comprobante->lineas()->delete();
             $this->guardarLineas($comprobante, $empresa, $lineas);
 
-            return $comprobante->refresh()->load(['periodo', 'lineas.cuenta']);
+            return $comprobante->refresh()->load(['periodo', 'lineas.cuenta', 'cancelacion.usuario']);
         });
+    }
+
+    /**
+     * Cancela un comprobante que sigue siendo preliminar. Conserva sus líneas y
+     * agrega un evento inmutable; no publica ni revierte asientos definitivos.
+     * Las escrituras permanecen en la misma transacción y conexión.
+     *
+     * @return array{comprobante: ComprobanteContableBorrador, cancelacion: CancelacionComprobanteContableBorrador, repetida: bool}
+     */
+    public function cancelarBorrador(
+        Empresa $empresa,
+        User $usuario,
+        int $comprobanteId,
+        string $motivo,
+        string $claveIdempotencia,
+    ): array {
+        $motivo = trim($motivo);
+        $claveIdempotencia = trim($claveIdempotencia);
+        if (mb_strlen($motivo) < 3) {
+            throw ValidationException::withMessages(['motivo' => 'El motivo debe contener al menos tres caracteres no vacíos.']);
+        }
+        if ($claveIdempotencia === '') {
+            throw ValidationException::withMessages(['clave_idempotencia' => 'La clave de idempotencia no puede estar vacía.']);
+        }
+
+        $hash = hash('sha256', json_encode([
+            'comprobante_contable_borrador_id' => $comprobanteId,
+            'motivo' => $motivo,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return DB::transaction(function () use ($empresa, $usuario, $comprobanteId, $motivo, $claveIdempotencia, $hash): array {
+            $empresaBloqueada = Empresa::query()
+                ->whereKey($empresa->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+            $comprobante = ComprobanteContableBorrador::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->whereKey($comprobanteId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $existente = CancelacionComprobanteContableBorrador::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('comprobante_contable_borrador_id', $comprobante->getKey())
+                ->lockForUpdate()
+                ->first();
+            if ($existente !== null) {
+                if ($existente->clave_idempotencia !== $claveIdempotencia || ! hash_equals($existente->solicitud_hash, $hash)) {
+                    throw new ConflictHttpException('El comprobante ya tiene una cancelación registrada.');
+                }
+
+                return [
+                    'comprobante' => $comprobante->load(['periodo', 'lineas.cuenta', 'cancelacion.usuario']),
+                    'cancelacion' => $existente->load('usuario'),
+                    'repetida' => true,
+                ];
+            }
+
+            $claveUsada = CancelacionComprobanteContableBorrador::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->where('clave_idempotencia', $claveIdempotencia)
+                ->lockForUpdate()
+                ->exists();
+            if ($claveUsada) {
+                throw new ConflictHttpException('La clave de idempotencia ya se utilizó para cancelar otro comprobante.');
+            }
+
+            $periodo = PeriodoContable::query()
+                ->where('empresa_id', $empresaBloqueada->getKey())
+                ->whereKey($comprobante->periodo_contable_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+            if ($comprobante->estado !== ComprobanteContableBorrador::ESTADO_BORRADOR) {
+                throw new ConflictHttpException('Solo se pueden cancelar comprobantes que continúan en borrador.');
+            }
+            if ($periodo->estado !== PeriodoContable::ESTADO_ABIERTO) {
+                throw new ConflictHttpException('Reabre el periodo preliminar antes de cancelar el borrador.');
+            }
+
+            $cancelacion = CancelacionComprobanteContableBorrador::query()->create([
+                'empresa_id' => $empresaBloqueada->getKey(),
+                'comprobante_contable_borrador_id' => $comprobante->getKey(),
+                'usuario_id' => $usuario->getKey(),
+                'motivo' => $motivo,
+                'clave_idempotencia' => $claveIdempotencia,
+                'solicitud_hash' => $hash,
+                'created_at' => now(),
+            ]);
+            $comprobante->forceFill(['estado' => ComprobanteContableBorrador::ESTADO_CANCELADO])->save();
+
+            return [
+                'comprobante' => $comprobante->refresh()->load(['periodo', 'lineas.cuenta', 'cancelacion.usuario']),
+                'cancelacion' => $cancelacion->load('usuario'),
+                'repetida' => false,
+            ];
+        }, attempts: 3);
     }
 
     /** @param list<array<string, mixed>> $lineas @return list<array<string, mixed>> */

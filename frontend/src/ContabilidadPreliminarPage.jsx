@@ -27,7 +27,12 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [centroForm, setCentroForm] = useState({ codigo: '', nombre: '', descripcion: '' });
   const [centroEditandoId, setCentroEditandoId] = useState(null);
   const [periodForm, setPeriodForm] = useState({ anio: String(new Date().getFullYear()), mes: String(new Date().getMonth() + 1) });
+  const [periodReopenForm, setPeriodReopenForm] = useState(null);
+  const [periodReopenHistory, setPeriodReopenHistory] = useState(null);
+  const [periodHistoryLoading, setPeriodHistoryLoading] = useState(false);
   const [borradorForm, setBorradorForm] = useState({ periodo_contable_id: '', fecha: new Date().toISOString().slice(0, 10), codigo_moneda: 'PEN', glosa: '', lineas: [{ ...LINEA_VACIA }, { ...LINEA_VACIA, lado: 'haber' }] });
+  const [borradorEditandoId, setBorradorEditandoId] = useState(null);
+  const [cancelacionBorrador, setCancelacionBorrador] = useState(null);
   const [saving, setSaving] = useState('');
   const [formError, setFormError] = useState('');
   const [periodoBalanzaId, setPeriodoBalanzaId] = useState('');
@@ -57,6 +62,8 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const canManageIntegrationRules = !readOnly && permissions.includes('contabilidad.reglas_integracion.gestionar');
   const canExport = permissions.includes('reportes.exportar');
   const canCreateDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.crear');
+  const canEditDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.editar');
+  const canCancelDrafts = !readOnly && permissions.includes('contabilidad.comprobantes.borrador.cancelar');
   const accounts = collectionFrom(cuentasResult, 'cuentas_contables');
   const costCenters = collectionFrom(centrosResult, 'centros_costo_preliminares');
   const periods = collectionFrom(periodosResult, 'periodos_contables');
@@ -156,6 +163,47 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
   }
 
+  function beginPeriodReopen(period) {
+    try {
+      setFormError('');
+      setPeriodReopenForm({ periodoId: Number(period.id), motivo: '', claveIdempotencia: idempotencyKey() });
+    } catch (failure) {
+      setFormError(failure.message);
+    }
+  }
+
+  async function savePeriodReopen(event) {
+    event.preventDefault();
+    if (!periodReopenForm) return;
+    setFormError('');
+    setSaving(`reabrir-periodo-${periodReopenForm.periodoId}`);
+    try {
+      const response = await apiRequest(`/contabilidad/periodos/${periodReopenForm.periodoId}/reabrir`, {
+        token,
+        method: 'POST',
+        body: { motivo: periodReopenForm.motivo.trim(), clave_idempotencia: periodReopenForm.claveIdempotencia },
+      });
+      setPeriodReopenForm(null);
+      setPeriodReopenHistory(null);
+      onNotice?.({ type: 'success', text: response?.message || 'Periodo preliminar reabierto.' });
+      await load();
+    } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
+  }
+
+  async function showPeriodReopenHistory(period) {
+    if (Number(periodReopenHistory?.periodoId) === Number(period.id)) {
+      setPeriodReopenHistory(null);
+      return;
+    }
+
+    setPeriodHistoryLoading(true);
+    setFormError('');
+    try {
+      const response = await apiRequest(`/contabilidad/periodos/${period.id}/reaperturas?por_pagina=25`, { token });
+      setPeriodReopenHistory({ periodoId: Number(period.id), result: response });
+    } catch (failure) { setFormError(failure.message); } finally { setPeriodHistoryLoading(false); }
+  }
+
   async function saveIntegrationRule(event) {
     event.preventDefault();
     setFormError('');
@@ -234,10 +282,81 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     idempotency.current = null;
   }
 
+  function resetDraftForm() {
+    idempotency.current = null;
+    setBorradorEditandoId(null);
+    setFormError('');
+    setBorradorForm({
+      periodo_contable_id: String(openPeriods[0]?.id || ''),
+      fecha: new Date().toISOString().slice(0, 10),
+      codigo_moneda: company?.codigo_moneda || 'PEN',
+      glosa: '',
+      lineas: [{ ...LINEA_VACIA }, { ...LINEA_VACIA, lado: 'haber' }],
+    });
+  }
+
+  async function beginEditDraft(draft) {
+    setFormError('');
+    setSaving(`cargando-borrador-${draft.id}`);
+    try {
+      const response = await apiRequest(`/contabilidad/comprobantes-borrador/${draft.id}`, { token });
+      const comprobante = response?.comprobante_contable_borrador;
+      if (!comprobante || comprobante.estado !== 'borrador' || comprobante.periodo?.estado !== 'abierto') {
+        throw new Error('Solo se pueden editar comprobantes preliminares que siguen en borrador dentro de un periodo abierto.');
+      }
+      setBorradorEditandoId(Number(comprobante.id));
+      setBorradorForm({
+        periodo_contable_id: String(comprobante.periodo_contable_id),
+        fecha: comprobante.fecha,
+        codigo_moneda: comprobante.codigo_moneda,
+        glosa: comprobante.glosa,
+        lineas: (comprobante.lineas ?? []).map((linea) => ({
+          cuenta_contable_id: String(linea.cuenta_contable_id),
+          centro_costo_id: linea.centro_costo_id === null ? '' : String(linea.centro_costo_id),
+          glosa: linea.glosa ?? '',
+          lado: Number(linea.debe) > 0 ? 'debe' : 'haber',
+          importe: Number(linea.debe) > 0 ? String(linea.debe) : String(linea.haber),
+        })),
+      });
+      idempotency.current = null;
+      document.getElementById('accounting-draft-form-title')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    } catch (failure) {
+      setFormError(failure.message || 'No se pudo cargar el comprobante preliminar.');
+    } finally { setSaving(''); }
+  }
+
+  function beginCancelDraft(draft) {
+    try {
+      setCancelacionBorrador({ id: Number(draft.id), motivo: '', clave_idempotencia: idempotencyKey() });
+      setFormError('');
+    } catch (failure) {
+      setFormError(failure.message);
+    }
+  }
+
+  async function cancelDraft(event) {
+    event.preventDefault();
+    if (!cancelacionBorrador || cancelacionBorrador.motivo.trim().length < 3) return;
+    setFormError('');
+    setSaving(`cancelar-borrador-${cancelacionBorrador.id}`);
+    try {
+      const response = await apiRequest(`/contabilidad/comprobantes-borrador/${cancelacionBorrador.id}/cancelar`, {
+        token,
+        method: 'POST',
+        body: { motivo: cancelacionBorrador.motivo.trim(), clave_idempotencia: cancelacionBorrador.clave_idempotencia },
+      });
+      setCancelacionBorrador(null);
+      onNotice?.({ type: 'success', text: response?.message || 'Borrador cancelado con auditoría.' });
+      await load();
+    } catch (failure) {
+      setFormError(failure.message || 'No se pudo cancelar el borrador. Puedes reintentar sin cambiar los datos.');
+    } finally { setSaving(''); }
+  }
+
   async function saveDraft(event) {
     event.preventDefault();
     setFormError('');
-    if (!borradorForm.periodo_contable_id) { setFormError('Selecciona un periodo abierto.'); return; }
+    if (!borradorForm.periodo_contable_id || !openPeriods.some((periodo) => Number(periodo.id) === Number(borradorForm.periodo_contable_id))) { setFormError('Selecciona un periodo abierto.'); return; }
     if (borradorForm.lineas.some((line) => !line.cuenta_contable_id || !line.importe || Number(line.importe) <= 0)) { setFormError('Completa la cuenta y un importe positivo en cada línea.'); return; }
     const body = {
       fecha: borradorForm.fecha, codigo_moneda: borradorForm.codigo_moneda, glosa: borradorForm.glosa.trim(),
@@ -248,15 +367,17 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       })),
     };
     const fingerprint = JSON.stringify([borradorForm.periodo_contable_id, body]);
-    if (!idempotency.current || idempotency.current.fingerprint !== fingerprint) idempotency.current = { fingerprint, key: idempotencyKey() };
+    if (!borradorEditandoId && (!idempotency.current || idempotency.current.fingerprint !== fingerprint)) idempotency.current = { fingerprint, key: idempotencyKey() };
     setSaving('borrador');
     try {
-      const response = await apiRequest(`/contabilidad/periodos/${borradorForm.periodo_contable_id}/comprobantes-borrador`, {
-        token, method: 'POST', body: { ...body, clave_idempotencia: idempotency.current.key },
-      });
+      const response = borradorEditandoId
+        ? await apiRequest(`/contabilidad/comprobantes-borrador/${borradorEditandoId}`, { token, method: 'PUT', body })
+        : await apiRequest(`/contabilidad/periodos/${borradorForm.periodo_contable_id}/comprobantes-borrador`, {
+          token, method: 'POST', body: { ...body, clave_idempotencia: idempotency.current.key },
+        });
       idempotency.current = null;
-      setBorradorForm((actual) => ({ ...actual, glosa: '', lineas: [{ ...LINEA_VACIA }, { ...LINEA_VACIA, lado: 'haber' }] }));
-      onNotice?.({ type: 'success', text: response?.message || 'Comprobante preliminar guardado.' });
+      resetDraftForm();
+      onNotice?.({ type: 'success', text: response?.message || (borradorEditandoId ? 'Borrador actualizado.' : 'Comprobante preliminar guardado.') });
       await load();
     } catch (failure) { setFormError(failure.message); } finally { setSaving(''); }
   }
@@ -385,15 +506,25 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
           <label><span>Mes</span><select required value={periodForm.mes} onChange={(event) => setPeriodForm((actual) => ({ ...actual, mes: event.target.value }))}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{String(index + 1).padStart(2, '0')}</option>)}</select></label>
           <button type="submit" className="primary-button" disabled={saving === 'periodo'}>{saving === 'periodo' ? 'Guardando…' : 'Crear periodo'}</button>
         </form>}
-        {loading ? <div className="table-loading" role="status">Cargando periodos…</div> : periods.length === 0 ? <div className="empty-state"><strong>Sin periodos contables</strong><p>Crea un periodo para preparar borradores.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Periodos contables mensuales de la empresa</caption><thead><tr><th>Periodo</th><th>Desde</th><th>Hasta</th><th>Estado</th></tr></thead><tbody>{periods.map((period) => <tr key={period.id}><td>{period.anio}-{String(period.mes).padStart(2, '0')}</td><td>{period.fecha_inicio}</td><td>{period.fecha_fin}</td><td>{period.estado}</td></tr>)}</tbody></table></div>}
+        {loading ? <div className="table-loading" role="status">Cargando periodos…</div> : periods.length === 0 ? <div className="empty-state"><strong>Sin periodos contables</strong><p>Crea un periodo para preparar borradores.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Periodos contables mensuales de la empresa</caption><thead><tr><th>Periodo</th><th>Desde</th><th>Hasta</th><th>Estado</th>{(canManagePeriods || periods.some((period) => Number(period.reaperturas_count) > 0)) && <th>Acciones</th>}</tr></thead><tbody>{periods.map((period) => <tr key={period.id}><td>{period.anio}-{String(period.mes).padStart(2, '0')}</td><td>{period.fecha_inicio}</td><td>{period.fecha_fin}</td><td>{period.estado}</td>{(canManagePeriods || Number(period.reaperturas_count) > 0) && <td>{period.estado === 'cerrado' && canManagePeriods && <button type="button" className="action-link" disabled={saving.startsWith('reabrir-periodo-')} onClick={() => beginPeriodReopen(period)}>Reabrir {period.anio}-{String(period.mes).padStart(2, '0')}</button>}{Number(period.reaperturas_count) > 0 && <button type="button" className="action-link" aria-expanded={Number(periodReopenHistory?.periodoId) === Number(period.id)} disabled={periodHistoryLoading} onClick={() => void showPeriodReopenHistory(period)}>{periodHistoryLoading && Number(periodReopenHistory?.periodoId) === Number(period.id) ? 'Cargando historial…' : `Historial de reaperturas (${period.reaperturas_count})`}</button>}</td>}</tr>)}</tbody></table></div>}
+        {periodReopenForm && <form className="accounting-inline-form" aria-label="Reapertura de periodo preliminar" onSubmit={savePeriodReopen}>
+          <label><span>Motivo de reapertura del periodo {periods.find((period) => Number(period.id) === periodReopenForm.periodoId)?.anio}-{String(periods.find((period) => Number(period.id) === periodReopenForm.periodoId)?.mes ?? '').padStart(2, '0')}</span><textarea required minLength="3" maxLength="500" rows="2" value={periodReopenForm.motivo} onChange={(event) => setPeriodReopenForm((actual) => ({ ...actual, motivo: event.target.value }))} /></label>
+          <button type="button" className="secondary-button" onClick={() => setPeriodReopenForm(null)} disabled={saving === `reabrir-periodo-${periodReopenForm.periodoId}`}>Cancelar</button>
+          <button type="submit" className="primary-button" disabled={saving === `reabrir-periodo-${periodReopenForm.periodoId}` || periodReopenForm.motivo.trim().length < 3}>{saving === `reabrir-periodo-${periodReopenForm.periodoId}` ? 'Reabriendo…' : 'Confirmar reapertura preliminar'}</button>
+        </form>}
+        {periodReopenHistory && <section className="accounting-drafts-section" aria-labelledby="period-reopen-history-title">
+          <header className="accounting-section-heading"><div><h3 id="period-reopen-history-title">Historial de reaperturas · {periods.find((period) => Number(period.id) === periodReopenHistory.periodoId)?.anio}-{String(periods.find((period) => Number(period.id) === periodReopenHistory.periodoId)?.mes ?? '').padStart(2, '0')}</h3><p>Eventos inmutables de periodos preliminares; no son asientos contables.</p></div></header>
+          {collectionFrom(periodReopenHistory.result, 'reaperturas').length === 0 ? <p className="muted">Sin eventos de reapertura.</p> : <div className="table-scroll"><table><caption className="sr-only">Historial de reaperturas preliminares</caption><thead><tr><th>Fecha</th><th>Usuario</th><th>Motivo</th></tr></thead><tbody>{collectionFrom(periodReopenHistory.result, 'reaperturas').map((item) => <tr key={item.id}><td>{item.created_at}</td><td>{item.usuario?.name || 'Usuario no disponible'}</td><td>{item.motivo}</td></tr>)}</tbody></table></div>}
+        </section>}
       </section>}
     </div>
 
     {canSeeDrafts && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-drafts-title">
       <header className="accounting-section-heading"><div><h2 id="accounting-drafts-title">Comprobantes preliminares</h2><p>El descuadre se muestra, no genera un asiento definitivo.</p></div></header>
-      {canCreateDrafts && <form className="accounting-draft-form" onSubmit={saveDraft}>
+      {(canCreateDrafts || borradorEditandoId !== null) && <form className="accounting-draft-form" aria-labelledby="accounting-draft-form-title" onSubmit={saveDraft}>
+        <h3 id="accounting-draft-form-title">{borradorEditandoId ? `Editar borrador ${borradorEditandoId}` : 'Nuevo comprobante preliminar'}</h3>
         <div className="accounting-draft-fields">
-          <label><span>Periodo abierto</span><select required value={borradorForm.periodo_contable_id} onChange={(event) => setBorradorForm((actual) => ({ ...actual, periodo_contable_id: event.target.value }))}><option value="">Selecciona periodo</option>{openPeriods.map((period) => <option key={period.id} value={period.id}>{period.anio}-{String(period.mes).padStart(2, '0')}</option>)}</select></label>
+          <label><span>Periodo abierto</span><select required disabled={borradorEditandoId !== null} value={borradorForm.periodo_contable_id} onChange={(event) => setBorradorForm((actual) => ({ ...actual, periodo_contable_id: event.target.value }))}><option value="">Selecciona periodo</option>{openPeriods.map((period) => <option key={period.id} value={period.id}>{period.anio}-{String(period.mes).padStart(2, '0')}</option>)}</select></label>
           <label><span>Fecha</span><input type="date" required value={borradorForm.fecha} onChange={(event) => setBorradorForm((actual) => ({ ...actual, fecha: event.target.value }))} /></label>
           <label><span>Moneda del borrador</span><input required pattern="[A-Z]{3}" maxLength="3" value={borradorForm.codigo_moneda} onChange={(event) => setBorradorForm((actual) => ({ ...actual, codigo_moneda: event.target.value.toUpperCase() }))} /></label>
           <label><span>Glosa</span><input required minLength="3" maxLength="2000" value={borradorForm.glosa} onChange={(event) => setBorradorForm((actual) => ({ ...actual, glosa: event.target.value }))} /></label>
@@ -406,9 +537,15 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
           <td><input aria-label={`Importe de línea ${index + 1}`} required inputMode="decimal" pattern="\d{1,14}(\.\d{1,2})?" value={line.importe} onChange={(event) => changeLine(index, 'importe', event.target.value)} /></td>
           <td><button type="button" className="action-link danger-link" aria-label={`Quitar línea ${index + 1}`} disabled={borradorForm.lineas.length <= 2} onClick={() => setBorradorForm((actual) => ({ ...actual, lineas: actual.lineas.filter((_, position) => position !== index) }))}>Quitar</button></td>
         </tr>)}</tbody></table></div>
-        <div className="accounting-draft-actions"><button type="button" className="secondary-button" onClick={() => setBorradorForm((actual) => ({ ...actual, lineas: [...actual.lineas, { ...LINEA_VACIA }] }))}>Añadir línea</button><button type="submit" className="primary-button" disabled={saving === 'borrador' || !openPeriods.length || !activeAccounts.length}>{saving === 'borrador' ? 'Guardando…' : 'Guardar borrador'}</button></div>
+        <div className="accounting-draft-actions"><button type="button" className="secondary-button" onClick={() => setBorradorForm((actual) => ({ ...actual, lineas: [...actual.lineas, { ...LINEA_VACIA }] }))}>Añadir línea</button>{borradorEditandoId !== null && <button type="button" className="secondary-button" onClick={resetDraftForm} disabled={saving !== ''}>Cancelar edición</button>}<button type="submit" className="primary-button" disabled={saving === 'borrador' || !openPeriods.some((periodo) => Number(periodo.id) === Number(borradorForm.periodo_contable_id)) || !activeAccounts.length}>{saving === 'borrador' ? 'Guardando…' : borradorEditandoId ? 'Guardar cambios' : 'Guardar borrador'}</button></div>
       </form>}
-      {loading ? <div className="table-loading" role="status">Cargando borradores…</div> : drafts.length === 0 ? <div className="empty-state"><strong>Sin comprobantes preliminares</strong><p>Los borradores no crean saldos ni movimientos oficiales.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Comprobantes contables preliminares</caption><thead><tr><th>Fecha</th><th>Periodo</th><th>Glosa</th><th>Moneda</th><th>Debe</th><th>Haber</th><th>Descuadre</th><th>Estado</th></tr></thead><tbody>{drafts.map((draft) => <tr key={draft.id}><td>{draft.fecha}</td><td>{draft.periodo?.anio}-{String(draft.periodo?.mes ?? '').padStart(2, '0')}</td><td>{draft.glosa}</td><td>{draft.codigo_moneda}</td><td>{draft.total_debe ?? '—'}</td><td>{draft.total_haber ?? '—'}</td><td>{draft.descuadre ?? '—'}</td><td>{draft.estado}</td></tr>)}</tbody></table></div>}
+      {cancelacionBorrador && <form className="accounting-inline-form" aria-label={`Cancelar borrador ${cancelacionBorrador.id}`} onSubmit={cancelDraft}>
+        <label><span>Motivo para cancelar el borrador {cancelacionBorrador.id}</span><textarea required minLength="3" maxLength="500" rows="2" value={cancelacionBorrador.motivo} onChange={(event) => setCancelacionBorrador((actual) => ({ ...actual, motivo: event.target.value }))} /></label>
+        <p className="inline-info" role="note">La cancelación conserva el comprobante y sus líneas para consulta. No crea ni elimina asientos definitivos.</p>
+        <button type="button" className="secondary-button" onClick={() => setCancelacionBorrador(null)} disabled={saving === `cancelar-borrador-${cancelacionBorrador.id}`}>Volver</button>
+        <button type="submit" className="primary-button" disabled={saving === `cancelar-borrador-${cancelacionBorrador.id}` || cancelacionBorrador.motivo.trim().length < 3}>{saving === `cancelar-borrador-${cancelacionBorrador.id}` ? 'Cancelando…' : 'Confirmar cancelación'}</button>
+      </form>}
+      {loading ? <div className="table-loading" role="status">Cargando borradores…</div> : drafts.length === 0 ? <div className="empty-state"><strong>Sin comprobantes preliminares</strong><p>Los borradores no crean saldos ni movimientos oficiales.</p></div> : <div className="table-scroll"><table><caption className="sr-only">Comprobantes contables preliminares</caption><thead><tr><th>Fecha</th><th>Periodo</th><th>Glosa</th><th>Moneda</th><th>Debe</th><th>Haber</th><th>Descuadre</th><th>Estado y auditoría</th>{(canEditDrafts || canCancelDrafts) && <th>Acciones</th>}</tr></thead><tbody>{drafts.map((draft) => <tr key={draft.id}><td>{draft.fecha}</td><td>{draft.periodo?.anio}-{String(draft.periodo?.mes ?? '').padStart(2, '0')}</td><td>{draft.glosa}</td><td>{draft.codigo_moneda}</td><td>{draft.total_debe ?? '—'}</td><td>{draft.total_haber ?? '—'}</td><td>{draft.descuadre ?? '—'}</td><td>{draft.estado}{draft.cancelacion && <small>Motivo: {draft.cancelacion.motivo}{draft.cancelacion.usuario?.nombre ? ` · ${draft.cancelacion.usuario.nombre}` : ''}</small>}</td>{(canEditDrafts || canCancelDrafts) && <td><div className="accounting-cost-center-actions">{canEditDrafts && draft.estado === 'borrador' && draft.periodo?.estado === 'abierto' && <button type="button" className="action-link" aria-label={`Editar borrador ${draft.id}`} disabled={saving.startsWith('cargando-borrador-')} onClick={() => void beginEditDraft(draft)}>Editar</button>}{canCancelDrafts && draft.estado === 'borrador' && draft.periodo?.estado === 'abierto' && <button type="button" className="action-link danger-link" aria-label={`Cancelar borrador ${draft.id}`} disabled={saving.startsWith('cancelar-borrador-')} onClick={() => beginCancelDraft(draft)}>Cancelar</button>}</div></td>}</tr>)}</tbody></table></div>}
       {pagination?.last_page > 1 && <div className="table-pagination" role="group" aria-label="Paginación de comprobantes preliminares"><button type="button" className="secondary-button" disabled={loading || pagina <= 1} onClick={() => setPagina((actual) => actual - 1)}>Anterior</button><span aria-live="polite">Página {pagination.current_page} de {pagination.last_page}</span><button type="button" className="secondary-button" disabled={loading || pagina >= pagination.last_page} onClick={() => setPagina((actual) => actual + 1)}>Siguiente</button></div>}
     </section>}
     {balanceSection}
