@@ -11,7 +11,7 @@
 | Maestros y configuración | **Implementado para las necesidades empresariales presentes** | Terceros, productos/servicios, categorías, unidades, almacenes, sucursales, parámetros y series; Feature CRUD y E2E comerciales/inventario. | Fuentes tributarias/catálogos fiscales completos necesitan validación oficial; no inferir código SUNAT por formato. |
 | Comercial | **Parcial** | Cotizaciones, pedidos, despachos, entregas de servicios, listas de precios, descuentos, cantidades bonificadas separadas de cobrables, documentos comerciales no fiscales, CxC, devoluciones, notas de crédito y débito internas con reversión; `VentasApiTest`, `CotizacionesApiTest`, `DocumentosFinancierosVentaApiTest`. | Factura/boleta fiscal y documentos fiscales de bonificación requieren artefactos y validación SUNAT. La bonificación actual es una condición comercial interna no fiscal. |
 | Compras | **Operativa; reconocimiento de deuda separado** | Solicitudes borrador→enviada→aprobada/rechazada→orden borrador, órdenes, recepciones, facturas de proveedor, devoluciones y pagos; anticipos como pagos no aplicados que se pueden aplicar idempotentemente al confirmar CxP. La anulación de borrador de factura es idempotente y append-only; Feature `FacturasProveedorApiTest` y E2E real dirigida actualizada. | La CxP nace solo al confirmar factura. No hay expediente separado de anticipos porque el flujo actual conserva pago, proveedor y aplicación a documentos; un cambio requiere una definición funcional distinta. |
-| Almacenes e inventario | **Parcial; replay retroactivo versionado implementado** | Kardex fisico/valorizado por version activa; orden determinista por fecha efectiva + ID; recosteo promedio movil; simulacion/hash/idempotencia; control de saldo negativo, periodos cerrados, trazabilidad fisica lote/serie/vencimiento e impactos no automaticos. PHP Feature/Unit, E2E real React-Laravel-MariaDB y carrera InnoDB con dos procesos. | La migracion sigue pendiente en camdix_erp; saldos historicos sin identidad fisica conservan su trazabilidad original. Asientos definitivos y snapshots de fabricacion no se reescriben. Falta completar las brechas indicadas en este modulo y ejecutar aceptacion manual.
+| Almacenes e inventario | **Parcial; replay retroactivo versionado implementado** | Kardex físico/valorizado por versión activa; orden determinista por fecha efectiva + ID; recálculo de promedio móvil; simulación, diferencias, hash e idempotencia; saldo negativo, periodos cerrados, lotes/series/vencimientos e impactos sin mutación de documentos profesionales. Historial y detalle API paginados, tenant-scoped y visibles en UI; Feature, E2E real y carrera MariaDB/InnoDB separados. | El replay no modifica asientos ni snapshots de fabricación. Las dos migraciones del motor siguen pendientes en camdix_erp; no se aplicaron sin clasificación de datos y respaldo restaurable. Aceptación manual permanece pendiente.
 | Fabricación | **Parcial; valuación definitiva bloqueada** | Fórmulas versionadas, órdenes, reservas, consumo real, mermas, avances/reversiones y snapshots versionados de simulación de costo/WIP con entradas, hash e idempotencia. Los reportes de materiales ahora comparan cantidades por material/unidad y sus diferencias, sin sumar unidades incompatibles; `SimulacionCostoProduccionServiceTest`, `OrdenesProduccionPlanificacionApiTest`, `ReporteFabricacionOperativaTest` y E2E dirigida. | Recepción valorizada, WIP liquidado, costo y variaciones no se contabilizan hasta aprobación profesional de política, capacidad y reglas. |
 | Importaciones | **Operativa en gestión documental y cálculo preliminar** | Expedientes, enlaces a órdenes/recepciones, eventos inmutables, gastos, adjuntos privados de gasto y expediente, reparto preliminar por cantidad/valor/peso/volumen, simulaciones versionadas e idempotentes; `SeguimientoImportacionApiTest`, `PoliticaContableApiTest`, `laravel-contabilidad-importaciones-preliminares.spec.js`. Migración de adjuntos generales aplicada en MariaDB. | Capitalizar costos, reconocer tributos/tipo de cambio y crear CxP final requieren política profesional y evidencia externa; las simulaciones no alteran existencias ni asientos. |
 | Tesorería, CxC y CxP | **Parcial, cobertura operativa extensa** | Cuotas, cobros/pagos parciales y multdocumento, anticipos, reembolsos, caja, bancos, conciliación, transferencias FX, reporte operativo de diferencias por fuente y letras vinculadas a cuotas; `ReporteDiferenciasCambioOperativoTest`. | Diferencias cambiarias operativas no se publican en un mayor general; integración contable final requiere aprobación profesional. |
@@ -43,7 +43,7 @@
 | Indicador | Estado actual |
 |---|---|
 | A. Programación funcional | Amplia cobertura. **No está al 100%**: las brechas por módulo arriba aún incluyen código faltante además de validaciones. |
-| B. Integracion tecnica | MariaDB principal: **117 Ran / 0 Pending**, esquema E2E aislado: **117 Ran / 0 Pending**. PHP 8.3.37: **664/664 y 8,500 aserciones**; frontend 26/26; E2E MariaDB **20/20 en ocho tandas**. No se informa una corrida unica de 20.
+| B. Integración técnica | MariaDB principal: **117 Ran / 2 Pending** (las dos migraciones aditivas del replay); esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. PHP 8.3.37: **688/688, 8,651 aserciones**; frontend **26/26**; Playwright general **244 aprobadas / 21 omitidas**. E2E real del historial **1/1** y concurrencia InnoDB **aprobada** en ejecuciones aisladas separadas.
 | C. Validación contable/tributaria | Pendiente para PCGE/mapeos, WIP, recepción valorizada, liquidaciones y comprobantes fiscales. |
 | D. Aceptación del usuario | Pendiente; queda para el recorrido paso a paso con el usuario. |
 | E. Preparación para producción | Pendiente; este trabajo es local y no se desplegó. |
@@ -59,7 +59,7 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Maestros y configuración | 90% |
 | Comercial | 84% |
 | Compras | 83% |
-| Almacenes e inventario | 97% |
+| Almacenes e inventario | 98% |
 | Fabricación | 72% |
 | Importaciones | 94% |
 | Tesorería, CxC y CxP | 88% |
@@ -202,3 +202,15 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - Evidencia: PHPUnit 685/685 (8,614 aserciones); frontend 26/26; build Vite aprobado; Pint --test y git diff --check aprobados. E2E React-Laravel-MariaDB 1/1 y concurrencia MariaDB/InnoDB con procesos independientes aprobada. Playwright general: 244 aprobadas / 21 omitidas (integraciones reales opt-in; replay real 1/1 y carrera InnoDB se ejecutaron por separado).
 - Migraciones nuevas: 2026_12_26_010000_create_versioned_inventory_recalculations y 2026_12_26_090000_grant_inventario_recalculos_permissions. Principal: 117 Ran / 2 Pending; esquema aislado de prueba: 119 Ran / 0 Pending. No ejecutar las pendientes en principal sin el preflight y respaldo restaurable requerido.
 - Porcentajes aproximados: inventario 97%. El ERP completo sigue por debajo de 100% de programacion; fabricacion/contabilidad final, integracion tributaria, otros faltantes de la matriz, aceptacion y produccion siguen separados.
+
+## Historial consultable de versiones - 2026-12-26
+
+- GET de historial y detalle requieren Sanctum, contexto validado y permiso de simulación; filtros tenant-scoped; detalle 404 ante IDs de otra empresa.
+- La UI presenta versiones activas/parciales/históricas, el actor, motivo, documentos afectados y detalle valorizado paginado, sin mutar snapshots.
+- Verificación dirigida: recalculación 14/14 (88 aserciones), UI mock 2/2, E2E real 1/1. La suite completa PHP/Playwright se actualiza al terminar la regresión actual.
+
+## Cierre técnico del historial de recálculos - 2026-12-26
+
+- La consulta del historial y detalle quedó integrada con API, permisos, UI, filtros por producto/almacén/fecha, paginación y respuesta 404 ante identificadores de otra empresa.
+- Suite consolidada: PHPUnit **688/688 (8,651 aserciones)**; frontend **26/26**; Playwright **244 aprobadas / 21 omitidas**; E2E real del historial **1/1**; carrera InnoDB de dos procesos aprobada; ESLint, build, Pint y validación Git aprobados.
+- La verificación de migraciones confirmó camdix_erp en **117 Ran / 2 Pending** y el esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1 en **119 Ran / 0 Pending**. No se aplicó DDL a la base principal.

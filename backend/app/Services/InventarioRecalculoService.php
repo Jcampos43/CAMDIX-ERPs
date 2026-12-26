@@ -149,6 +149,146 @@ class InventarioRecalculoService
     }
 
     /**
+     * Consulta las versiones aplicadas sin recalcular ni alterar su contenido.
+     *
+     * @param  array{producto_id?:int,almacen_id?:int,desde?:string,hasta?:string,page?:int,por_pagina?:int}  $filtros
+     */
+    public function historial(Empresa $empresa, array $filtros = []): LengthAwarePaginator
+    {
+        return DB::transaction(function () use ($empresa, $filtros): LengthAwarePaginator {
+            $consulta = RecalculoInventario::query()
+                ->where('empresa_id', $empresa->getKey())
+                ->with([
+                    'usuario:id,name',
+                    'operacionInventario:id,empresa_id,tipo,referencia',
+                ])
+                ->withCount(['detalles' => fn ($query) => $query->where('empresa_id', $empresa->getKey())]);
+
+            if (isset($filtros['producto_id']) || isset($filtros['almacen_id'])) {
+                $consulta->whereHas('detalles', function ($query) use ($empresa, $filtros): void {
+                    $query->where('empresa_id', $empresa->getKey());
+                    foreach (['producto_id', 'almacen_id'] as $campo) {
+                        if (isset($filtros[$campo])) {
+                            $query->where($campo, (int) $filtros[$campo]);
+                        }
+                    }
+                });
+            }
+
+            $zonaHoraria = $empresa->zona_horaria ?: config('app.timezone', 'UTC');
+            if (isset($filtros['desde'])) {
+                $desdeUtc = CarbonImmutable::createFromFormat('!Y-m-d', $filtros['desde'], $zonaHoraria)->utc()->format('Y-m-d H:i:s');
+                $consulta->where('fecha_efectiva_nueva', '>=', $desdeUtc);
+            }
+            if (isset($filtros['hasta'])) {
+                $hastaUtc = CarbonImmutable::createFromFormat('!Y-m-d', $filtros['hasta'], $zonaHoraria)->addDay()->utc()->format('Y-m-d H:i:s');
+                $consulta->where('fecha_efectiva_nueva', '<', $hastaUtc);
+            }
+
+            $paginador = $consulta
+                ->orderByDesc('version')
+                ->paginate(min(max((int) ($filtros['por_pagina'] ?? 20), 1), 100));
+            $ids = collect($paginador->items())->pluck('id')->map(fn ($id): int => (int) $id)->all();
+            if ($ids === []) {
+                return $paginador;
+            }
+
+            $streamsTotales = DB::table('recalculo_inventario_detalles')
+                ->where('empresa_id', $empresa->getKey())
+                ->whereIn('recalculo_id', $ids)
+                ->get(['recalculo_id', 'almacen_id', 'producto_id'])
+                ->groupBy('recalculo_id')
+                ->map(fn (Collection $filas): int => $filas->map(fn (object $fila): string => $fila->almacen_id.':'.$fila->producto_id)->unique()->count());
+            $streamsActivos = DB::table('proyecciones_inventario_actuales')
+                ->where('empresa_id', $empresa->getKey())
+                ->whereIn('recalculo_id', $ids)
+                ->selectRaw('recalculo_id, COUNT(*) as streams_activos')
+                ->groupBy('recalculo_id')
+                ->pluck('streams_activos', 'recalculo_id');
+
+            $paginador->setCollection(collect($paginador->items())->map(function (RecalculoInventario $recalculo) use ($streamsTotales, $streamsActivos): array {
+                $total = (int) $streamsTotales->get($recalculo->getKey(), 0);
+                $activos = (int) $streamsActivos->get($recalculo->getKey(), 0);
+
+                return [
+                    'id' => $recalculo->getKey(),
+                    'version' => $recalculo->version,
+                    'estado' => $recalculo->estado,
+                    'operacion_inventario_id' => $recalculo->operacion_inventario_id,
+                    'operacion' => $recalculo->operacionInventario,
+                    'usuario' => $recalculo->usuario,
+                    'fecha_efectiva_anterior' => $recalculo->fecha_efectiva_anterior,
+                    'fecha_efectiva_nueva' => $recalculo->fecha_efectiva_nueva,
+                    'motivo' => $recalculo->motivo,
+                    'hash_proyeccion' => $recalculo->hash_proyeccion,
+                    'documentos_afectados' => $recalculo->documentos_afectados,
+                    'movimientos_count' => $recalculo->detalles_count,
+                    'streams_total' => $total,
+                    'streams_activos' => $activos,
+                    'activo_en_todos_los_streams' => $total > 0 && $activos === $total,
+                    'created_at' => $recalculo->created_at,
+                ];
+            }));
+
+            return $paginador;
+        }, 3);
+    }
+
+    /**
+     * Devuelve el snapshot inmutable de una versión dentro de la empresa activa.
+     *
+     * @param  array{page?:int,por_pagina?:int}  $filtros
+     * @return array{recalculo:RecalculoInventario,detalles:LengthAwarePaginator}
+     */
+    public function detalleHistorial(Empresa $empresa, int $recalculoId, array $filtros = []): array
+    {
+        return DB::transaction(function () use ($empresa, $recalculoId, $filtros): array {
+            $recalculo = RecalculoInventario::query()
+                ->where('empresa_id', $empresa->getKey())
+                ->with([
+                    'usuario:id,name',
+                    'operacionInventario:id,empresa_id,tipo,referencia',
+                ])
+                ->findOrFail($recalculoId);
+
+            $detalles = DB::table('recalculo_inventario_detalles as detalle')
+                ->join('movimientos_inventario as movimiento', function ($join): void {
+                    $join->on('movimiento.empresa_id', '=', 'detalle.empresa_id')
+                        ->on('movimiento.id', '=', 'detalle.movimiento_id');
+                })
+                ->join('operaciones_inventario as operacion', function ($join): void {
+                    $join->on('operacion.empresa_id', '=', 'movimiento.empresa_id')
+                        ->on('operacion.id', '=', 'movimiento.operacion_id');
+                })
+                ->join('almacenes as almacen', function ($join): void {
+                    $join->on('almacen.empresa_id', '=', 'detalle.empresa_id')
+                        ->on('almacen.id', '=', 'detalle.almacen_id');
+                })
+                ->join('productos as producto', function ($join): void {
+                    $join->on('producto.empresa_id', '=', 'detalle.empresa_id')
+                        ->on('producto.id', '=', 'detalle.producto_id');
+                })
+                ->where('detalle.empresa_id', $empresa->getKey())
+                ->where('detalle.recalculo_id', $recalculo->getKey())
+                ->orderBy('detalle.fecha_efectiva')
+                ->orderBy('detalle.movimiento_id')
+                ->select([
+                    'detalle.id', 'detalle.recalculo_id', 'detalle.movimiento_id',
+                    'detalle.almacen_id', 'almacen.codigo as almacen_codigo', 'almacen.nombre as almacen_nombre',
+                    'detalle.producto_id', 'producto.codigo as producto_codigo', 'producto.nombre as producto_nombre',
+                    'movimiento.tipo as tipo_movimiento', 'operacion.tipo as tipo_operacion', 'operacion.referencia',
+                    'detalle.fecha_efectiva', 'detalle.sentido', 'detalle.cantidad',
+                    'detalle.cantidad_anterior', 'detalle.cantidad_posterior', 'detalle.costo_unitario',
+                    'detalle.costo_total', 'detalle.costo_promedio_anterior', 'detalle.costo_promedio_posterior',
+                    'detalle.diferencia_valorizada',
+                ])
+                ->paginate(min(max((int) ($filtros['por_pagina'] ?? 100), 1), 100));
+
+            return ['recalculo' => $recalculo, 'detalles' => $detalles];
+        }, 3);
+    }
+
+    /**
      * @param  array{operacion_inventario_id:int,fecha_efectiva:string,motivo:string,clave_idempotencia:string,hash_proyeccion?:string}  $datos
      * @return array<string,mixed>
      */

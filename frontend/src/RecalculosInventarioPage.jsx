@@ -50,8 +50,17 @@ export default function RecalculosInventarioPage({ token, permissions = [], read
   const [filtrosAplicados, setFiltrosAplicados] = useState({});
   const [pagina, setPagina] = useState(1);
   const [respuestaCandidatos, setRespuestaCandidatos] = useState(null);
+  const [respuestaHistorial, setRespuestaHistorial] = useState(null);
   const [cargando, setCargando] = useState(true);
+  const [cargandoHistorial, setCargandoHistorial] = useState(true);
   const [error, setError] = useState('');
+  const [errorHistorial, setErrorHistorial] = useState('');
+  const [paginaHistorial, setPaginaHistorial] = useState(1);
+  const [detalleHistorial, setDetalleHistorial] = useState(null);
+  const [idDetalleHistorial, setIdDetalleHistorial] = useState(null);
+  const [paginaDetalle, setPaginaDetalle] = useState(1);
+  const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  const [errorDetalle, setErrorDetalle] = useState('');
   const [solicitud, setSolicitud] = useState(null);
   const [claveIdempotencia, setClaveIdempotencia] = useState('');
   const [simulacion, setSimulacion] = useState(null);
@@ -61,9 +70,15 @@ export default function RecalculosInventarioPage({ token, permissions = [], read
   const [errorAccion, setErrorAccion] = useState('');
   const [confirmarAplicacion, setConfirmarAplicacion] = useState(false);
   const secuencia = useRef(0);
+  const secuenciaHistorial = useRef(0);
+  const secuenciaDetalle = useRef(0);
 
   const candidatos = collectionFrom(respuestaCandidatos);
   const paginacion = paginationFrom(respuestaCandidatos);
+  const versiones = collectionFrom(respuestaHistorial);
+  const paginacionHistorial = paginationFrom(respuestaHistorial);
+  const detallesVersion = collectionFrom(detalleHistorial?.detalles);
+  const paginacionDetalle = paginationFrom(detalleHistorial?.detalles);
   const puedeSimular = permissions.includes('inventario.recalculos.simular');
   const puedeEjecutar = !readOnly && permissions.includes('inventario.recalculos.ejecutar');
 
@@ -89,20 +104,73 @@ export default function RecalculosInventarioPage({ token, permissions = [], read
     }
   }, [filtrosAplicados, pagina, puedeSimular, token]);
 
+  const cargarHistorial = useCallback(async (paginaSolicitada = paginaHistorial, consulta = filtrosAplicados) => {
+    if (!puedeSimular) return;
+    const actual = ++secuenciaHistorial.current;
+    const parametros = new URLSearchParams({ page: String(paginaSolicitada), por_pagina: '20' });
+    Object.entries(consulta).forEach(([clave, valor]) => {
+      if (valor !== '' && valor !== null && valor !== undefined) parametros.set(clave, String(valor));
+    });
+    setCargandoHistorial(true);
+    setErrorHistorial('');
+    try {
+      const resultado = await apiRequest(`/inventario/recalculos?${parametros}`, { token });
+      if (secuenciaHistorial.current === actual) setRespuestaHistorial(resultado);
+    } catch (fallo) {
+      if (secuenciaHistorial.current === actual) {
+        setRespuestaHistorial(null);
+        setErrorHistorial(fallo.message || 'No se pudo consultar el historial de versiones.');
+      }
+    } finally {
+      if (secuenciaHistorial.current === actual) setCargandoHistorial(false);
+    }
+  }, [filtrosAplicados, paginaHistorial, puedeSimular, token]);
+
   useEffect(() => {
     // Sincroniza la tabla con los filtros y la página solicitados.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void cargarCandidatos();
-    return () => { secuencia.current += 1; };
+    return () => {
+      secuencia.current += 1;
+    };
   }, [cargarCandidatos]);
+
+  useEffect(() => {
+    // Mantiene el historial paginado independiente de la lista de candidatos.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void cargarHistorial();
+    return () => {
+      secuenciaHistorial.current += 1;
+    };
+  }, [cargarHistorial]);
 
   function filtrar(event) {
     event.preventDefault();
     setPagina(1);
+    setPaginaHistorial(1);
     setFiltrosAplicados({ ...filtros });
     setSolicitud(null);
     setSimulacion(null);
     setAplicado(false);
+    setDetalleHistorial(null);
+    setIdDetalleHistorial(null);
+  }
+
+  async function verDetalleHistorial(versionId, paginaSolicitada = 1) {
+    const actual = ++secuenciaDetalle.current;
+    setCargandoDetalle(true);
+    setErrorDetalle('');
+    setIdDetalleHistorial(versionId);
+    setPaginaDetalle(paginaSolicitada);
+    setDetalleHistorial(null);
+    try {
+      const resultado = await apiRequest(`/inventario/recalculos/${versionId}?page=${paginaSolicitada}&por_pagina=100`, { token });
+      if (secuenciaDetalle.current === actual) setDetalleHistorial(resultado);
+    } catch (fallo) {
+      if (secuenciaDetalle.current === actual) setErrorDetalle(fallo.message || 'No se pudo cargar el detalle de esta versión.');
+    } finally {
+      if (secuenciaDetalle.current === actual) setCargandoDetalle(false);
+    }
   }
 
   function seleccionar(candidato) {
@@ -168,6 +236,7 @@ export default function RecalculosInventarioPage({ token, permissions = [], read
       setConfirmarAplicacion(false);
       onNotice?.({ type: 'success', text: resultado?.recalculo?.message || resultado?.message || 'Recálculo aplicado con trazabilidad.' });
       await cargarCandidatos(pagina, filtrosAplicados);
+      await cargarHistorial(paginaHistorial, filtrosAplicados);
     } catch (fallo) {
       setErrorAccion(fallo.message || 'No se pudo aplicar el recálculo.');
     } finally {
@@ -213,6 +282,27 @@ export default function RecalculosInventarioPage({ token, permissions = [], read
         return <tr key={id}><td><strong>#{id}</strong><small>{fila.movimientos_count ?? '—'} movimientos</small></td><td>{fila.fecha_efectiva_vigente || fila.fecha_efectiva_original || '—'}</td><td>{fila.creado_at || '—'}</td><td>{productos.length ? productos.map((item) => `${item.codigo ?? ''} ${item.nombre ?? item.id ?? ''}`.trim()).join(', ') : '—'}</td><td>{almacenes.length ? almacenes.map((item) => `${item.codigo ?? ''} ${item.nombre ?? item.id ?? ''}`.trim()).join(', ') : '—'}</td><td>{fila.recalculo_version_actual ?? 'Sin versión'}</td><td>{fila.ultimo_recalculo_at ? new Date(fila.ultimo_recalculo_at).toLocaleString('es-PE') : '—'}</td><td><button className="action-link" type="button" onClick={() => seleccionar(fila)}>Seleccionar</button></td></tr>;
       })}</tbody></table></div>}
       {Number(paginacion?.last_page ?? 1) > 1 && <nav className="table-pagination" aria-label="Paginación de operaciones candidatas"><button className="secondary-button" type="button" disabled={cargando || pagina <= 1} onClick={() => setPagina((actual) => Math.max(1, actual - 1))}>Anterior</button><span aria-live="polite">Página {paginacion?.current_page ?? pagina} de {paginacion?.last_page}</span><button className="secondary-button" type="button" disabled={cargando || pagina >= Number(paginacion?.last_page)} onClick={() => setPagina((actual) => actual + 1)}>Siguiente</button></nav>}
+    </section>
+
+    <section className="table-card recalculation-history-card" aria-labelledby="recalculation-history-title">
+      <div className="table-toolbar"><div><h2 id="recalculation-history-title">Historial de versiones aplicadas</h2><small>{paginacionHistorial?.total ?? versiones.length} versiones · solo lectura y aislado por empresa</small></div><button className="secondary-button" type="button" onClick={() => void cargarHistorial()} disabled={cargandoHistorial}>Actualizar historial</button></div>
+      {errorHistorial && <div className="empty-state error-state" role="alert"><strong>No se pudo cargar el historial</strong><p>{errorHistorial}</p><button className="secondary-button" type="button" onClick={() => void cargarHistorial()} disabled={cargandoHistorial}>Reintentar</button></div>}
+      {cargandoHistorial && <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Consultando versiones aplicadas…</div>}
+      {!cargandoHistorial && !errorHistorial && versiones.length === 0 && <div className="empty-state"><strong>Aún no hay versiones aplicadas</strong><p>Las simulaciones no aparecen aquí hasta que un usuario autorizado confirma su aplicación.</p></div>}
+      {!cargandoHistorial && !errorHistorial && versiones.length > 0 && <div className="table-scroll"><table><caption className="sr-only">Versiones inmutables de recálculos aplicados</caption><thead><tr><th>Versión</th><th>Operación</th><th>Fecha efectiva</th><th>Usuario y motivo</th><th>Streams vigentes</th><th>Documentos afectados</th><th>Detalle</th></tr></thead><tbody>{versiones.map((version) => {
+        const docs = listaDeObjeto(version.documentos_afectados);
+        return <tr key={version.id}><td><strong>#{version.version}</strong><small>{version.estado}</small></td><td>#{version.operacion_inventario_id}<small>{version.operacion?.tipo || 'Operación de inventario'}</small></td><td><small>Anterior: {version.fecha_efectiva_anterior || '—'}</small><strong>Nueva: {version.fecha_efectiva_nueva || '—'}</strong></td><td>{version.usuario?.name || 'Usuario' }<small>{version.motivo}</small></td><td>{version.streams_activos}/{version.streams_total}{version.activo_en_todos_los_streams ? ' · activa' : ' · histórica o parcial'}</td><td>{docs.length}{docs.length > 0 && <small>{docs.slice(0, 2).map(etiquetaDocumento).join(', ')}</small>}</td><td><button className="action-link" type="button" onClick={() => void verDetalleHistorial(version.id)} aria-label={`Ver detalle de la versión ${version.version}`}>Ver detalle</button></td></tr>;
+      })}</tbody></table></div>}
+      {Number(paginacionHistorial?.last_page ?? 1) > 1 && <nav className="table-pagination" aria-label="Paginación del historial de recálculos"><button className="secondary-button" type="button" disabled={cargandoHistorial || paginaHistorial <= 1} onClick={() => setPaginaHistorial((actual) => Math.max(1, actual - 1))}>Anterior</button><span aria-live="polite">Página {paginacionHistorial?.current_page ?? paginaHistorial} de {paginacionHistorial?.last_page}</span><button className="secondary-button" type="button" disabled={cargandoHistorial || paginaHistorial >= Number(paginacionHistorial?.last_page)} onClick={() => setPaginaHistorial((actual) => actual + 1)}>Siguiente</button></nav>}
+      {idDetalleHistorial !== null && <section className="recalculation-history-detail" aria-labelledby="recalculation-history-detail-title" aria-live="polite">
+        <header className="recalculation-section-heading"><div><h3 id="recalculation-history-detail-title">Detalle de la versión #{detalleHistorial?.recalculo?.version ?? ''}</h3><p>Snapshot histórico; no cambia al aplicar una versión posterior.</p></div><button className="secondary-button" type="button" onClick={() => { setIdDetalleHistorial(null); setDetalleHistorial(null); setErrorDetalle(''); }} disabled={cargandoDetalle}>Cerrar detalle</button></header>
+        {cargandoDetalle && <div className="table-loading" role="status" aria-live="polite"><span className="spinner" /> Cargando líneas del snapshot…</div>}
+        {errorDetalle && <p className="recalculation-error" role="alert">{errorDetalle}</p>}
+        {detalleHistorial?.recalculo && <><dl className="recalculation-history-metadata"><div><dt>Usuario</dt><dd>{detalleHistorial.recalculo.usuario?.name || '—'}</dd></div><div><dt>Motivo</dt><dd>{detalleHistorial.recalculo.motivo}</dd></div><div><dt>Hash de proyección</dt><dd><code>{detalleHistorial.recalculo.hash_proyeccion}</code></dd></div><div><dt>Documentos</dt><dd>{listaDeObjeto(detalleHistorial.recalculo.documentos_afectados).map(etiquetaDocumento).join(', ') || 'Ninguno detectado'}</dd></div></dl>
+          {detallesVersion.length > 0 && <div className="table-scroll"><table><caption className="sr-only">Movimientos guardados en la versión histórica</caption><thead><tr><th>Fecha efectiva</th><th>Movimiento</th><th>Almacén / producto</th><th>Cantidad y saldo</th><th>Promedio anterior / nuevo</th><th>Diferencia valorizada</th></tr></thead><tbody>{detallesVersion.map((fila) => <tr key={fila.id}><td>{fila.fecha_efectiva}</td><td>#{fila.movimiento_id}<small>{fila.tipo_movimiento} · {fila.tipo_operacion}{fila.referencia ? ` · ${fila.referencia}` : ''}</small></td><td>{fila.almacen_codigo} {fila.almacen_nombre}<small>{fila.producto_codigo} {fila.producto_nombre}</small></td><td>{fila.sentido} {fila.cantidad}<small>Saldo: {fila.cantidad_anterior} → {fila.cantidad_posterior}</small></td><td>{importe(fila.costo_promedio_anterior)} → {importe(fila.costo_promedio_posterior)}</td><td className={Number(fila.diferencia_valorizada) === 0 ? '' : 'recalculation-difference'}>{importe(fila.diferencia_valorizada)}</td></tr>)}</tbody></table></div>}
+          {Number(paginacionDetalle?.last_page ?? 1) > 1 && <nav className="table-pagination" aria-label="Paginación del detalle de versión"><button className="secondary-button" type="button" disabled={cargandoDetalle || paginaDetalle <= 1} onClick={() => void verDetalleHistorial(idDetalleHistorial, paginaDetalle - 1)}>Anterior</button><span aria-live="polite">Página {paginacionDetalle?.current_page ?? paginaDetalle} de {paginacionDetalle?.last_page}</span><button className="secondary-button" type="button" disabled={cargandoDetalle || paginaDetalle >= Number(paginacionDetalle?.last_page)} onClick={() => void verDetalleHistorial(idDetalleHistorial, paginaDetalle + 1)}>Siguiente</button></nav>}
+        </>}
+      </section>}
     </section>
 
     {solicitud && <section className="table-card recalculation-request-card" aria-labelledby="recalculation-request-title">

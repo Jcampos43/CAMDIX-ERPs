@@ -3742,5 +3742,20 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - PHP 8.3.37: suite completa 685/685 (8,614 aserciones). Frontend 26/26, build Vite aprobado, Pint --test aprobado y git diff --check aprobado. E2E real React-Laravel-MariaDB 1/1; prueba MariaDB/InnoDB de dos procesos/conexiones aprobada. Playwright general completa: 244 aprobadas / 21 omitidas (integraciones opt-in, probadas por separado cuando corresponden). ESLint final tambien aprobado.
 - camdix_erp permanece en 117 Ran / 2 Pending: las migraciones 2026_12_26_010000_create_versioned_inventory_recalculations y 2026_12_26_090000_grant_inventario_recalculos_permissions. No se aplicaron a la base principal.
 - camdix_erp_concurrency_test_20261226_recalculo_83c1: 119 Ran / 0 Pending, con fixtures ficticios preservados. El intento previo camdix_erp_concurrency_test_20261226_recalculo_7f4b dejo DDL parcial al fallar una definicion de timestamp; permanece intacto, sin uso ni limpieza automatica.
-- Pendiente inmediato: terminar E2E general, repetir ESLint despues de Playwright (la ejecucion concurrente encontro test-results desapareciendo durante el recorrido), y consolidar diff/checks.
+- Cierre de calidad posterior: Playwright general 244 aprobadas / 21 omitidas; ESLint repetido después de Playwright, Pint y diff-check aprobados.
 - Siguiente programacion: retomar las filas parciales reales de la matriz, priorizando la mas independiente de aprobacion profesional. Mantener los bloqueos de contabilidad definitiva y emision fiscal.
+
+## Consulta de historial de recálculos - 2026-12-26
+
+- Se añadieron GET /api/inventario/recalculos y GET /api/inventario/recalculos/{recalculo}, ambos con auth:sanctum, empresa.contexto y permiso de simulación. Listado paginado por versión con filtros producto/almacén/fecha; detalle paginado tenant-scoped con actor, motivo, hash, documentos y snapshots valorizados inmutables.
+- La vista ahora muestra versiones activas, históricas o parciales y detalle de las líneas; la navegación de páginas mantiene separada la carga de candidatos y descarta peticiones tardías.
+- Pruebas posteriores: recalculación dirigida **14/14 (88 aserciones)**; UI mock **2/2**; E2E real React-Laravel-MariaDB **1/1**; frontend **26/26**, ESLint, build Vite y Pint aprobados. Se está cerrando una nueva corrida completa PHP/Playwright y sus resultados se añadirán en esta entrada.
+- Sin nuevas migraciones. camdix_erp sigue **117 Ran / 2 Pending**; no se tocó la base principal.
+
+## Cierre del historial consultable de recálculos - 2026-12-26
+
+- Se completó la lista y detalle paginados del historial de proyecciones. Ambos endpoints exigen Sanctum, empresa activa validada y permiso; los filtros y la resolución de detalles se limitan a esa empresa.
+- Pruebas consolidadas con PHP 8.3.37: **688 aprobadas, 8,651 aserciones**. Frontend **26/26**; Playwright **244 aprobadas / 21 omitidas** (las omitidas requieren servicios o esquemas optativos); E2E real del historial **1/1**; concurrencia MariaDB/InnoDB de dos procesos **aprobada**. ESLint, Vite build, Pint y validación Git pasaron.
+- camdix_erp permanece **117 Ran / 2 Pending**, ambas migraciones del replay. El esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1 está **119 Ran / 0 Pending**. No se ejecutó DDL en la base principal.
+- El replay de inventario queda cubierto por el flujo y su consulta histórica; no actualiza contabilidad definitiva ni snapshots de fabricación. La aceptación funcional manual y los bloqueos profesionales/fiscales siguen separados del cierre de programación.
+- Siguiente: continuar con brechas programables verificables de la matriz; no declarar el ERP 100% mientras permanezcan filas parciales.

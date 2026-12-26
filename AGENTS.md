@@ -1301,3 +1301,10 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Para MariaDB 10.4, usar DATETIME para fechas/hora que deben admitir null o carecen de default explicito; no asumir que TIMESTAMP NOT NULL sin default es valido.
 - Las pruebas de carrera usan exclusivamente esquemas MariaDB aislados autorizados y conservan fixtures; SQLite no demuestra locking InnoDB. El harness del replay es backend/tests/Support/mariadb_concurrencia_recalculo_inventario.php.
 - Las migraciones del replay no se aplican automaticamente a camdix_erp: primero clasificar datos, realizar y verificar respaldo restaurable y validar el destino.
+
+## Consulta de historial de recálculos
+
+- La lectura del historial y de sus detalles es tenant-scoped desde empresa_actual y requiere inventario.recalculos.simular. Nunca aceptar empresa_id del cliente.
+- El historial es inmutable, paginado y filtrable por producto, almacén y fecha efectiva. Exponer actor, motivo, hash, documentos y snapshots sin mutar datos.
+- El detalle debe resolver movimiento, operación, producto y almacén usando claves compuestas con empresa_id. Una versión de otra empresa responde 404.
+- Al cambiar empresa, la vista debe descartar resultados y detalles del tenant anterior; mantener solicitudes tardías aisladas por secuencia y la clave de componente empresarial.

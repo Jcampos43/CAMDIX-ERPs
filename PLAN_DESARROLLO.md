@@ -2711,3 +2711,11 @@ Bloque programable implementado y probado: fecha efectiva separada del registro,
 Validaciones actuales: PHP 685/685 (8,614), frontend 26/26, Vite build y Pint aprobados; E2E real de replay 1/1 y harness de concurrencia InnoDB de dos procesos aprobado. Playwright general completa: 244 aprobadas / 21 omitidas (casos reales opt-in); ESLint final aprobado. La base principal mantiene 117 Ran / 2 Pending; solo el esquema aislado ficticio camdix_erp_concurrency_test_20261226_recalculo_83c1 esta en 119 Ran / 0 Pending.
 
 Continuacion: concluir Playwright/calidad, revisar la matriz funcional completa y retomar brechas programables independientes. La aplicacion de migraciones a la base principal requiere el preflight y respaldo restaurable; no usar comandos destructivos. No declarar 100% ni crear candidata mientras queden brechas programables, integracion o aceptacion pendientes.
+
+## Historial de versiones del replay de inventario - 2026-12-26
+
+La etapa posterior al motor añadió consulta segura del historial de recálculos y de sus líneas. El API ofrece filtros por producto, almacén y fecha efectiva, paginación y detalles de snapshots/impactos; rechaza acceso cruzado con 404. React separa las consultas de candidatos y del historial, conserva filtros/páginas y descarta respuestas tardías. No se altera la versión vigente al consultar.
+
+Verificación de integración: PHPUnit 688/688 (8,651 aserciones), frontend 26/26, Playwright 244 aprobadas / 21 omitidas, E2E real del historial 1/1 y prueba de carrera InnoDB con dos procesos aprobada. ESLint, build Vite, Pint y validación Git pasaron. camdix_erp sigue en 117 Ran / 2 Pending; el esquema aislado de fixtures del replay tiene 119 Ran / 0 Pending. No se ejecutó migración contra la base principal.
+
+Continuación: volver a las filas parciales de MATRIZ_COBERTURA_FUNCIONAL.md y separar trabajo programable de aprobación contable, validación tributaria, aceptación del usuario y preparación productiva. Las migraciones del replay requieren el procedimiento de seguridad antes de instalarse en la base principal.

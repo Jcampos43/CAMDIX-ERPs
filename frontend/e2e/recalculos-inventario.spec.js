@@ -58,6 +58,62 @@ async function mockApi(page, state) {
     if (url.pathname === '/api/inventario/recalculos/candidatos') {
       return responder(route, { data: state.applied ? [] : [candidate], current_page: 1, last_page: 1, total: state.applied ? 0 : 1 });
     }
+    if (url.pathname === '/api/inventario/recalculos' && request.method() === 'GET') {
+      const version = {
+        id: 42,
+        version: 1,
+        estado: 'aplicado',
+        operacion_inventario_id: 81,
+        operacion: { tipo: 'entrada', referencia: 'RC-31' },
+        usuario: { id: 5, name: 'Operador ficticio' },
+        fecha_efectiva_anterior: '2026-12-20T10:30:00Z',
+        fecha_efectiva_nueva: '2026-12-15T10:30:00Z',
+        motivo: 'Corregir con soporte de recepción.',
+        hash_proyeccion: 'hash-version-ficticia',
+        documentos_afectados: { recepciones_compra: [{ id: 31, numero: 'RC-31' }] },
+        movimientos_count: 2,
+        streams_total: 1,
+        streams_activos: 1,
+        activo_en_todos_los_streams: true,
+      };
+      return responder(route, { data: state.applied ? [version] : [], current_page: 1, last_page: 1, total: state.applied ? 1 : 0 });
+    }
+    if (/^\/api\/inventario\/recalculos\/\d+$/.test(url.pathname) && request.method() === 'GET') {
+      return responder(route, {
+        recalculo: {
+          id: 42,
+          version: 1,
+          motivo: 'Corregir con soporte de recepción.',
+          hash_proyeccion: 'hash-version-ficticia',
+          usuario: { id: 5, name: 'Operador ficticio' },
+          documentos_afectados: { recepciones_compra: [{ id: 31, numero: 'RC-31' }] },
+        },
+        detalles: {
+          data: [{
+            id: 901,
+            movimiento_id: 100,
+            almacen_codigo: 'A-01',
+            almacen_nombre: 'Central',
+            producto_codigo: 'P-9',
+            producto_nombre: 'Producto de prueba',
+            tipo_movimiento: 'entrada',
+            tipo_operacion: 'compra',
+            referencia: 'RC-31',
+            fecha_efectiva: '2026-12-15 10:30:00',
+            sentido: 'entrada',
+            cantidad: '4.000000',
+            cantidad_anterior: '10.000000',
+            cantidad_posterior: '14.000000',
+            costo_promedio_anterior: '5.0000000000',
+            costo_promedio_posterior: '7.0000000000',
+            diferencia_valorizada: '8.0000000000',
+          }],
+          current_page: 1,
+          last_page: 1,
+          total: 1,
+        },
+      });
+    }
     if (url.pathname === '/api/inventario/recalculos/simular' && request.method() === 'POST') {
       state.simular = request.postDataJSON();
       return responder(route, { simulacion: simulation });
@@ -102,6 +158,11 @@ test('simula primero y aplica solo tras confirmar el hash de la proyección', as
   expect(state.aplicar.operacion_inventario_id).toBe(81);
   expect(state.aplicar.hash_proyeccion).toBe('proyeccion-abc123');
   expect(state.aplicar.clave_idempotencia).toBe(state.simular.clave_idempotencia);
+  await expect(page.getByRole('heading', { name: /Historial de versiones aplicadas/ })).toBeVisible();
+  await page.getByRole('button', { name: /Ver detalle de la versi.n 1/ }).click();
+  await expect(page.getByRole('heading', { name: /Detalle de la versi.n #1/ })).toBeVisible();
+  await expect(page.getByText('hash-version-ficticia')).toBeVisible();
+  await expect(page.getByText('Producto de prueba')).toBeVisible();
   await expect(page.getByText(/Los asientos contables definitivos y snapshots de fabricación se mantienen intactos/i)).toBeVisible();
 });
 

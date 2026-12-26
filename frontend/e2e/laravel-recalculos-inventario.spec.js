@@ -150,4 +150,17 @@ test('recalcula y versiona el Kardex desde React, Laravel y MariaDB aislada', as
   expect(candidatoAplicado.fecha_efectiva_vigente.slice(0, 10)).toBe('2026-12-15');
   expect(candidatoAplicado.recalculo_version_actual).toBeGreaterThan(0);
   expect(candidatoAplicado.fecha_efectiva_original.slice(0, 10)).not.toBe('2026-12-15');
+
+  const historial = await get(`/inventario/recalculos?almacen_id=${almacen.id}&producto_id=${producto.id}`);
+  expect(historial.data[0].version).toBe(2);
+  expect(historial.data[0].usuario.id).toBeTruthy();
+  expect(historial.data[0].streams_activos).toBe(1);
+  const detalle = await get(`/inventario/recalculos/${historial.data[0].id}?por_pagina=100`);
+  expect(detalle.recalculo.id).toBe(historial.data[0].id);
+  expect(detalle.detalles.total).toBe(2);
+  expect(detalle.detalles.data.some((fila) => fila.fecha_efectiva.startsWith('2026-12-15'))).toBe(true);
+
+  await page.getByRole('button', { name: /Ver detalle de la versi.n 2/ }).click();
+  await expect(page.getByRole('heading', { name: /Detalle de la versi.n #2/ })).toBeVisible();
+  await expect(page.locator('.recalculation-history-detail').getByText(producto.nombre).first()).toBeVisible();
 });

@@ -17,18 +17,30 @@ class InventarioRecalculoController extends Controller
     {
         $this->authorize('inventario.recalculos.simular');
         $empresa = $this->empresaActual($request);
+        $filtros = $this->validarFiltros($request, $empresa);
 
+        return response()->json($this->servicio->listar($empresa, $filtros));
+    }
+
+    public function historial(Request $request): JsonResponse
+    {
+        $this->authorize('inventario.recalculos.simular');
+        $empresa = $this->empresaActual($request);
+
+        return response()->json($this->servicio->historial($empresa, $this->validarFiltros($request, $empresa)));
+    }
+
+    public function detalleHistorial(Request $request, int $recalculo): JsonResponse
+    {
+        $this->authorize('inventario.recalculos.simular');
+        $empresa = $this->empresaActual($request);
         $filtros = $request->validate([
             'empresa_id' => ['prohibited'],
-            'producto_id' => ['nullable', 'integer', Rule::exists('productos', 'id')->where('empresa_id', $empresa->getKey())],
-            'almacen_id' => ['nullable', 'integer', Rule::exists('almacenes', 'id')->where('empresa_id', $empresa->getKey())],
-            'desde' => ['nullable', 'date_format:Y-m-d'],
-            'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
             'page' => ['nullable', 'integer', 'min:1'],
             'por_pagina' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        return response()->json($this->servicio->listar($empresa, $filtros));
+        return response()->json($this->servicio->detalleHistorial($empresa, $recalculo, $filtros));
     }
 
     public function simular(Request $request): JsonResponse
@@ -59,6 +71,20 @@ class InventarioRecalculoController extends Controller
         abort_unless($empresa instanceof Empresa, 404);
 
         return $empresa;
+    }
+
+    /** @return array<string, mixed> */
+    private function validarFiltros(Request $request, Empresa $empresa): array
+    {
+        return $request->validate([
+            'empresa_id' => ['prohibited'],
+            'producto_id' => ['nullable', 'integer', Rule::exists('productos', 'id')->where('empresa_id', $empresa->getKey())],
+            'almacen_id' => ['nullable', 'integer', Rule::exists('almacenes', 'id')->where('empresa_id', $empresa->getKey())],
+            'desde' => ['nullable', 'date_format:Y-m-d'],
+            'hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:desde'],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'por_pagina' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
     }
 
     /** @return array{operacion_inventario_id:int, fecha_efectiva:string, motivo:string, clave_idempotencia:string} */
