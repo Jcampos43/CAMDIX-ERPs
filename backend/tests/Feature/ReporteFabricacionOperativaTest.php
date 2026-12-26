@@ -63,6 +63,8 @@ class ReporteFabricacionOperativaTest extends TestCase
             ->assertJsonPath('reporte.ordenes.data.0.cantidad_objetivo', '10.000000')
             ->assertJsonPath('reporte.ordenes.data.0.cantidad_reportada_preliminar', '2.500000')
             ->assertJsonPath('reporte.ordenes.data.0.cantidad_pendiente_preliminar', '7.500000')
+            ->assertJsonMissingPath('reporte.ordenes.data.0.cantidad_consumida_material')
+            ->assertJsonMissingPath('reporte.ordenes.data.0.cantidad_mermada_material')
             ->assertJsonPath('reporte.alcance', 'Avance operativo preliminar. Las cantidades reportadas no representan producto recibido ni saldo de inventario; las reservas, consumos y mermas se muestran por separado. No calcula WIP ni costo de producto terminado.');
 
         $this->solicitud($tokenA)->getJson('/api/reportes/fabricacion/ordenes?desde=2026-12-19&hasta=2026-12-22&empresa_id='.$empresaB->getKey())

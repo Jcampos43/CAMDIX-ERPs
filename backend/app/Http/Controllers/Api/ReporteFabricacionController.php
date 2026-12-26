@@ -44,8 +44,7 @@ class ReporteFabricacionController extends Controller
             fwrite($salida, "\xEF\xBB\xBF");
             fputcsv($salida, [
                 'orden', 'estado', 'fecha_programada', 'codigo_producto', 'producto', 'unidad',
-                'cantidad_objetivo', 'avance_preliminar_vigente', 'pendiente_preliminar',
-                'reserva_material_pendiente', 'material_consumido', 'merma_material',
+                'cantidad_objetivo', 'avance_preliminar_vigente', 'pendiente_preliminar', 'reserva_material_pendiente',
             ]);
 
             foreach ($filas as $fila) {
@@ -60,8 +59,6 @@ class ReporteFabricacionController extends Controller
                     $fila['cantidad_reportada_preliminar'],
                     $fila['cantidad_pendiente_preliminar'],
                     $fila['cantidad_reserva_pendiente'],
-                    $fila['cantidad_consumida_material'],
-                    $fila['cantidad_mermada_material'],
                 ]);
             }
 

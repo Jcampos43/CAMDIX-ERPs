@@ -56,8 +56,6 @@ class ReporteFabricacionOperativaService
                 'orden.unidad_codigo_snapshot', 'orden.unidad_simbolo_snapshot', 'orden.cantidad_objetivo',
             ])
             ->selectSub($this->sumatoriaResultadosPreliminares(), 'cantidad_reportada')
-            ->selectSub($this->sumatoria('consumos_materiales_produccion', 'cantidad'), 'cantidad_consumida_material')
-            ->selectSub($this->sumatoria('mermas_materiales_produccion', 'cantidad'), 'cantidad_mermada_material')
             ->selectSub($this->sumatoriaReservadaPendiente(), 'cantidad_reserva_pendiente');
 
         if (! empty($filtros['estado'])) {
@@ -78,14 +76,6 @@ class ReporteFabricacionOperativaService
             ->whereColumn('resultado.orden_produccion_id', 'orden.id')
             ->whereNull('reversion.id')
             ->selectRaw('COALESCE(SUM(resultado.cantidad), 0)');
-    }
-
-    private function sumatoria(string $tabla, string $columna): Builder
-    {
-        return DB::table($tabla.' as detalle')
-            ->whereColumn('detalle.empresa_id', 'orden.empresa_id')
-            ->whereColumn('detalle.orden_produccion_id', 'orden.id')
-            ->selectRaw('COALESCE(SUM(detalle.'.$columna.'), 0)');
     }
 
     private function sumatoriaReservadaPendiente(): Builder
@@ -116,8 +106,6 @@ class ReporteFabricacionOperativaService
             'cantidad_reportada_preliminar' => (string) $reportada,
             'cantidad_pendiente_preliminar' => (string) ($pendiente->isNegative() ? BigDecimal::zero()->toScale(6) : $pendiente),
             'cantidad_reserva_pendiente' => (string) ($reservada->isNegative() ? BigDecimal::zero()->toScale(6) : $reservada),
-            'cantidad_consumida_material' => (string) $this->cantidad((string) $fila->cantidad_consumida_material),
-            'cantidad_mermada_material' => (string) $this->cantidad((string) $fila->cantidad_mermada_material),
         ];
     }
 

@@ -38,6 +38,7 @@ class ReporteCostosMaterialesProduccionService
                 'codigo_producto' => $componente->producto_codigo_snapshot,
                 'producto' => $componente->producto_nombre_snapshot,
                 'unidad' => trim($componente->unidad_codigo_snapshot.' '.($componente->unidad_simbolo_snapshot ?? '')),
+                'cantidad_requerida' => (string) $componente->cantidad_requerida,
                 'cantidad_consumida' => BigDecimal::zero()->toScale(6)->__toString(),
                 'costo_snapshot_consumido' => BigDecimal::zero()->toScale(10)->__toString(),
                 'cantidad_mermada' => BigDecimal::zero()->toScale(6)->__toString(),
@@ -88,6 +89,13 @@ class ReporteCostosMaterialesProduccionService
         }
 
         $componentes = array_values($componentes);
+        foreach ($componentes as &$componente) {
+            $diferencia = $this->cantidad($componente['cantidad_consumida'])
+                ->plus($this->cantidad($componente['cantidad_mermada']))
+                ->minus($this->cantidad($componente['cantidad_requerida']));
+            $componente['diferencia_vs_requerido'] = (string) $diferencia;
+        }
+        unset($componente);
 
         return [
             'orden' => [
@@ -100,22 +108,11 @@ class ReporteCostosMaterialesProduccionService
                 'unidad' => trim($orden->unidad_codigo_snapshot.' '.($orden->unidad_simbolo_snapshot ?? '')),
             ],
             'moneda' => $empresa->codigo_moneda,
-            'cantidad_consumida' => $this->sumarCantidades($componentes, 'cantidad_consumida'),
             'costo_snapshot_consumido' => $this->sumarImportes($componentes, 'costo_snapshot_consumido'),
-            'cantidad_mermada' => $this->sumarCantidades($componentes, 'cantidad_mermada'),
             'costo_snapshot_merma' => $this->sumarImportes($componentes, 'costo_snapshot_merma'),
             'componentes' => $componentes,
             'alcance' => 'Snapshots operativos de costos de materiales efectivamente consumidos y mermados. No son costo de producto terminado ni resultado contable; no incluyen WIP, mano de obra, costos indirectos, variaciones o asientos.',
         ];
-    }
-
-    private function sumarCantidades(array $componentes, string $campo): string
-    {
-        return array_reduce(
-            $componentes,
-            fn (BigDecimal $total, array $componente): BigDecimal => $total->plus($this->cantidad($componente[$campo])),
-            BigDecimal::zero()->toScale(6)
-        )->toScale(6, RoundingMode::Unnecessary)->__toString();
     }
 
     private function sumarImportes(array $componentes, string $campo): string

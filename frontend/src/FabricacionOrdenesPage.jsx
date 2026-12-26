@@ -646,11 +646,11 @@ export default function FabricacionOrdenesPage({ token, company, permissions = [
       {errorCostos && <ErrorApi error={errorCostos} onRetry={() => cargarCostosOperativos(detalle.id)} />}
       {reporteCostos && <>
         <dl className="formula-cost-summary">
-          <div><dt>Material consumido</dt><dd>{reporteCostos.cantidad_consumida} · {reporteCostos.costo_snapshot_consumido} {reporteCostos.moneda}</dd></div>
-          <div><dt>Merma de material</dt><dd>{reporteCostos.cantidad_mermada} · {reporteCostos.costo_snapshot_merma} {reporteCostos.moneda}</dd></div>
+        <div><dt>Costo snapshot consumido</dt><dd>{reporteCostos.costo_snapshot_consumido} {reporteCostos.moneda}</dd></div>
+          <div><dt>Costo snapshot de merma</dt><dd>{reporteCostos.costo_snapshot_merma} {reporteCostos.moneda}</dd></div>
         </dl>
-        <div className="formula-table-scroll"><table className="formula-table" aria-label={`Costo operativo de materiales de ${reporteCostos.orden.codigo}`}><thead><tr><th scope="col">Material</th><th scope="col">Consumido</th><th scope="col">Snapshot consumido</th><th scope="col">Mermado</th><th scope="col">Snapshot merma</th></tr></thead><tbody>
-          {reporteCostos.componentes.map((componente) => <tr key={componente.componente_id}><td data-label="Material">{componente.codigo_producto} · {componente.producto}<small>{componente.unidad}</small></td><td data-label="Consumido">{componente.cantidad_consumida}</td><td data-label="Snapshot consumido">{componente.costo_snapshot_consumido} {reporteCostos.moneda}</td><td data-label="Mermado">{componente.cantidad_mermada}</td><td data-label="Snapshot merma">{componente.costo_snapshot_merma} {reporteCostos.moneda}</td></tr>)}
+        <div className="formula-table-scroll"><table className="formula-table" aria-label={`Costo operativo de materiales de ${reporteCostos.orden.codigo}`}><thead><tr><th scope="col">Material</th><th scope="col">Requerido</th><th scope="col">Consumido</th><th scope="col">Mermado</th><th scope="col">Diferencia vs. requerido</th><th scope="col">Snapshot consumido</th><th scope="col">Snapshot merma</th></tr></thead><tbody>
+          {reporteCostos.componentes.map((componente) => <tr key={componente.componente_id}><td data-label="Material">{componente.codigo_producto} · {componente.producto}<small>{componente.unidad}</small></td><td data-label="Requerido">{componente.cantidad_requerida}</td><td data-label="Consumido">{componente.cantidad_consumida}</td><td data-label="Mermado">{componente.cantidad_mermada}</td><td data-label="Diferencia vs. requerido">{componente.diferencia_vs_requerido}</td><td data-label="Snapshot consumido">{componente.costo_snapshot_consumido} {reporteCostos.moneda}</td><td data-label="Snapshot merma">{componente.costo_snapshot_merma} {reporteCostos.moneda}</td></tr>)}
         </tbody></table></div>
         <p className="formula-help">{reporteCostos.alcance}</p>
       </>}

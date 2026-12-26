@@ -98,7 +98,7 @@ test('ordenes reales: React planifica y Laravel persiste el snapshot en MariaDB'
 
   await expect(page.getByRole('row').filter({ hasText: codigoOrden })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole('heading', { name: codigoOrden })).toBeVisible();
-  await expect(page.getByRole('cell', { name: '5.062500' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Componentes previstos de la orden' }).getByRole('cell', { name: '5.062500', exact: true })).toBeVisible();
 
   const ordenes = await getJson(`/fabricacion/ordenes?buscar=${encodeURIComponent(codigoOrden)}`);
   expect(ordenes.ordenes.data).toHaveLength(1);

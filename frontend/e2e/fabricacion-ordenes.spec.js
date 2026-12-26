@@ -61,7 +61,7 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
       orden: { id: 880, codigo: 'OP-001' }, moneda: 'PEN',
       cantidad_consumida: '2.000000', costo_snapshot_consumido: '5.2500000000',
       cantidad_mermada: '0.250000', costo_snapshot_merma: '0.6562500000',
-      componentes: [{ componente_id: 3101, codigo_producto: 'MAT-BASE', producto: 'Material base', unidad: 'NIU und', cantidad_consumida: '2.000000', costo_snapshot_consumido: '5.2500000000', cantidad_mermada: '0.250000', costo_snapshot_merma: '0.6562500000' }],
+      componentes: [{ componente_id: 3101, codigo_producto: 'MAT-BASE', producto: 'Material base', unidad: 'NIU und', cantidad_requerida: '2.100000', cantidad_consumida: '2.000000', diferencia_vs_requerido: '0.150000', costo_snapshot_consumido: '5.2500000000', cantidad_mermada: '0.250000', costo_snapshot_merma: '0.6562500000' }],
       alcance: 'Snapshots operativos de costos de materiales efectivamente consumidos y mermados. No son costo de producto terminado ni resultado contable; no incluyen WIP, mano de obra, costos indirectos, variaciones o asientos.',
     } });
     if (path === '/api/fabricacion/ordenes/880/costos-preliminares/simulaciones' && method === 'GET') {
@@ -127,6 +127,8 @@ test('órdenes de producción: planifica desde una versión publicada y conserva
   await expect(page.getByRole('heading', { name: 'OP-001' })).toBeVisible();
   await expect(page.getByRole('cell', { name: /Requerido estimado 2\.100000/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Costo operativo de materiales' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Requerido 2\.100000/ })).toBeVisible();
+  await expect(page.getByRole('cell', { name: /Diferencia vs\. requerido 0\.150000/ })).toBeVisible();
   await expect(page.getByRole('cell', { name: /5\.2500000000 PEN/ })).toBeVisible();
   await expect(page.getByText(/No son costo de producto terminado/)).toBeVisible();
   expect(state.payload).toEqual({ codigo: 'OP-001', formula_produccion_id: 710, version_id: 2101, cantidad_objetivo: '25.000000', fecha_programada: '2026-12-19' });

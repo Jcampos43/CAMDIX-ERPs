@@ -871,12 +871,14 @@ class OrdenesProduccionPlanificacionApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('reporte.orden.codigo', 'OP-COSTOS-OPERATIVOS')
             ->assertJsonPath('reporte.moneda', 'PEN')
-            ->assertJsonPath('reporte.cantidad_consumida', '1.000000')
             ->assertJsonPath('reporte.costo_snapshot_consumido', '1.0000000000')
-            ->assertJsonPath('reporte.cantidad_mermada', '2.000000')
             ->assertJsonPath('reporte.costo_snapshot_merma', '2.0000000000')
+            ->assertJsonMissingPath('reporte.cantidad_consumida')
+            ->assertJsonMissingPath('reporte.cantidad_mermada')
             ->assertJsonPath('reporte.componentes.0.componente_id', $componenteId)
-            ->assertJsonPath('reporte.componentes.0.codigo_producto', $materiaPrima->codigo);
+            ->assertJsonPath('reporte.componentes.0.codigo_producto', $materiaPrima->codigo)
+            ->assertJsonPath('reporte.componentes.0.cantidad_requerida', '4.000000')
+            ->assertJsonPath('reporte.componentes.0.diferencia_vs_requerido', '-1.000000');
 
         $this->assertStringContainsString('No son costo de producto terminado', $respuesta->json('reporte.alcance'));
         $this->assertSame($movimientosAntes, DB::table('movimientos_inventario')->where('empresa_id', $empresa->id)->count());
