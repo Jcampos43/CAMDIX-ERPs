@@ -1,6 +1,6 @@
 # Matriz funcional de CAMDIX ERP
 
-**Corte tecnico:** 2026-12-26. MariaDB principal camdix_erp: **119 Ran / 0 Pending**. Esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion.
+**Corte tecnico:** 2026-12-26. MariaDB principal camdix_erp: **119 Ran / 0 Pending**. Demo camdix_erp_demo_20261216_d4388109: **119 Ran / 0 Pending**. Esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion.
 
 ## Cobertura por módulo
 
@@ -43,7 +43,7 @@
 | Indicador | Estado actual |
 |---|---|
 | A. Programación funcional | Amplia cobertura. **No está al 100%**: las brechas por módulo arriba aún incluyen código faltante además de validaciones. |
-| B. Integración técnica | MariaDB principal: **119 Ran / 0 Pending**; esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. PHP 8.3.37: **691/691, 8,695 aserciones**; frontend **26/26**; Playwright general **244 aprobadas / 21 omitidas**. E2E real del historial **1/1**, replay **1/1**, UBL dirigido **1/1** y concurrencia InnoDB **aprobada** en ejecuciones aisladas separadas.
+| B. Integración técnica | MariaDB principal y demo: **119 Ran / 0 Pending** cada una; esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. PHP 8.3.37: **691/691, 8,695 aserciones**; frontend **26/26**; Playwright general **244 aprobadas / 21 omitidas**. E2E real del historial **1/1**, replay **1/1**, UBL dirigido **1/1** y concurrencia InnoDB **aprobada** en ejecuciones aisladas separadas.
 | C. Validación contable/tributaria | Pendiente para PCGE/mapeos, WIP, recepción valorizada, liquidaciones y comprobantes fiscales. |
 | D. Aceptación del usuario | Pendiente; queda para el recorrido paso a paso con el usuario. |
 | E. Preparación para producción | Pendiente; este trabajo es local y no se desplegó. |
@@ -237,3 +237,9 @@ Las cifras de programación son aproximaciones contra el alcance completo de cad
 - Se ejecutaron únicamente las rutas `2026_12_26_010000_create_versioned_inventory_recalculations.php` y `2026_12_26_090000_grant_inventario_recalculos_permissions.php`, después de revisar `migrate --pretend`.
 - Se verificó `operaciones_inventario.fecha_efectiva` como `DATETIME NULL`, las tres tablas nuevas, cinco índices de control, nueve claves foráneas y ambos permisos `web` del replay.
 - Respaldo DPAPI CurrentUser, sin dump SQL descifrado en disco: `D:\CAMDIX-ERP\backups\camdix_erp_pre_replay_20261226_214113_0ce398b2.sql.dpapi`, SHA-256 cifrado `a2118f6d651e709a30030ca90c3db74db122e631e1f16b653d100e7a1d5a5f97`. El hash del SQL después del roundtrip coincidió; la restauración de lectura se verificó en `camdix_restoreverify_replay_20261226_0ce398b2` con 161 tablas y conteos idénticos (210 filas).
+
+## Actualización de esquema de la demo - 2026-12-26
+
+- Se revisaron las **36** migraciones pendientes en `camdix_erp_demo_20261216_d4388109`; `migrate --pretend` no mostró `DROP`, `TRUNCATE` ni borrados de tablas empresariales.
+- Antes de migrar se creó respaldo DPAPI CurrentUser `D:\CAMDIX-ERP\backups\camdix_erp_demo_20261216_d4388109_pre_pending_20261226_215018_994480a8.sql.dpapi`, SHA-256 cifrado `410b95caa72694ef685148fca8cd2f76f2260c1398aa36bbf0031dc92f7ecaf2`. Roundtrip SHA-256 y restauración coincidieron en `camdix_restoreverify_demo_20261226_994480a8`: 125 tablas, 7,881 filas.
+- Las 36 migraciones aditivas quedaron aplicadas: demo **119 Ran / 0 Pending**. No se regeneraron credenciales ni se reemplazaron fixtures; el esquema original de verificación se conserva.

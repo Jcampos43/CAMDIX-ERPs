@@ -1,28 +1,22 @@
 # Plan maestro de finalización de CAMDIX ERP
-## Estado vigente del plan — 2026-12-25
+## Estado vigente del plan — 2026-12-26
 
-- Rama activa: `main`; ultimo commit funcional `b6b3c91 feat(facturacion): validar estructura UBL Invoice local`. Se conserva intacta la etiqueta historica `v0.1.0-rc.1`; no se realizo push. El arbol estaba limpio antes de actualizar esta documentacion.
-- `camdix_erp` en MariaDB 10.4.32 quedo en **117 Ran / 0 Pending** despues de preflight de contenido y respaldo restaurable. Las dos migraciones aditivas se aplicaron una por una; el respaldo se restauro y cotejo en `camdix_restoreverify_anulaciones_20261225_3837eaa5`. No se ejecuto una migracion destructiva.
-- Cobertura física de inventario: trazabilidad, FEFO/FIFO, reservas, conteos, ajustes y cierres/reaperturas operativos verificados. Falta el flujo retroactivo; requiere especificación de revaluación/reversión bajo promedio ponderado y período cerrado.
-- Fabricación: fórmulas, órdenes, consumo, mermas y simulaciones preliminares versionadas están implementadas. Recepción valorizada, WIP liquidado y costo definitivo permanecen deshabilitados hasta aprobación contable.
-- Importaciones: adjuntos privados de gastos y expedientes, eventos, reparto y escenarios preliminares; migración general aplicada en MariaDB aislada y principal.
-- Contabilidad: edición/cancelación auditada e idempotente de borradores y reapertura auditada de períodos preliminares, sin posting. PCGE, ledger y estados definitivos siguen sujetos a aprobación profesional.
-- E2E real: **20/20 casos React-Laravel-MariaDB** aprobados en ocho lotes seriales en `camdix_erp_concurrency_test_20261225_a917c2e4`; las pruebas de contencion utilizaron dos servidores PHP y tablas InnoDB. La limitacion de registro publica permanecio sin cambios.
-- Cierre backend final: **664/664 pruebas, 8,500 aserciones** con `D:\tools\php83\php.exe`; frontend unitario **26/26**. No se habilito contabilizacion definitiva ni emision fiscal.
-- Emisión fiscal, firma y envío real siguen bloqueados hasta verificar XSD/reglas/catalogación oficiales vigentes de SUNAT. Aceptación manual accesible y preparación productiva también permanecen pendientes.
-- SUNAT publico artefactos con versiones/fechas que deben verificarse antes de usarse. El XSD Invoice local procede del paquete SFS 2.8 y tiene hashes fijados; el ZIP XSL enlazado respondio HTTP 403, por lo que no se incorporo. Reglas/catalogos vigentes, firma y protocolo SEE/OSE siguen pendientes de verificacion.
-- Porcentajes de programación se informan en `MATRIZ_COBERTURA_FUNCIONAL.md` por cobertura del alcance, no por cantidad de pruebas. No declarar el 100% mientras existan las brechas programables indicadas allí.
+- Rama activa: `main`. Commits locales de este bloque: `c9573f4` (validación estructural CreditNote/DebitNote UBL) y `26d0636` (migración y documentación del replay). La etiqueta histórica `v0.1.0-rc.1` permanece intacta; no hubo push.
+- MariaDB 10.4.32: `camdix_erp`, demo `camdix_erp_demo_20261216_d4388109` y esquema aislado del replay terminaron en **119 Ran / 0 Pending** cada uno. Los respaldos DPAPI y restores están documentados en `MATRIZ_COBERTURA_FUNCIONAL.md` y `OPERACION_DESPLIEGUE.md`.
+- Inventario retroactivo: fecha efectiva, orden determinista, replay/versiones, promedio ponderado, saldo no negativo, lote/serie, períodos, simulación/hash/idempotencia y auditoría implementados; vistas API/UI de versiones e historial. No modifica posting definitivo ni snapshots de fabricación.
+- Validación XML estructural local: Invoice por assets SUNAT SFS 2.8 y CreditNote/DebitNote por XSD normativos OASIS UBL 2.1. No genera, firma, persiste ni transmite comprobantes y no valida el perfil SUNAT.
+- Regresión: backend **691/691, 8,695 aserciones**; frontend **26/26**; Playwright **244 aprobadas / 21 opt-in omitidas**; Pint, ESLint y Vite build aprobados. E2E real de replay, historial y carrera InnoDB se verificaron aparte en esquema aislado.
+- La matriz clasifica los remanentes: aprobaciones contables, verificación tributaria/artefactos oficiales, proveedores/configuración externa, preparación de producción y aceptación manual. No se identifica otra tarea independiente con contrato suficiente en la matriz vigente; no se inventarán políticas o formatos.
+- Programación estimada por módulo continúa debajo de 100% según la tabla de la matriz; la integración tiene estados propios. La aceptación manual, aprobación profesional y producción no se deducen de pruebas verdes.
 
 ### Continuación prioritaria
 
-1. Implementar replay/versionado de inventario efectivo como bloque integral: fecha canonica, recalculo de costo promedio, lotes/series, cierres, snapshots y lectores/escritores; no agregar solo una columna ni permitir una operacion historica inconsistente.
-2. Mantener camdix_erp en 117 Ran / 0 Pending. Conservar el respaldo y esquemas de verificacion/E2E; no limpiar fixtures ni esquemas y no volver a migrar la base sin una migracion pendiente real.
-3. Verificar los artefactos oficiales SUNAT por descarga, version, checksum y casos controlados. El XSL enlazado respondio 403; no inventar reglas, firma ni protocolo, y dejar emision deshabilitada.
-4. Mantener bloqueados posting, liquidacion valorizada de WIP e importaciones hasta aprobacion profesional. Completar componentes configurables/simulacion solo si no se duplican flujos ni crean ledger oficial.
-5. Preparar recorridos de aceptacion paso a paso, accesibilidad manual y preparacion productiva como indicadores separados; una suite aprobada no equivale a aceptacion.
-6. Crear una nueva candidata local solo al cerrar brechas de programacion verificables. Conservar v0.1.0-rc.1 y no hacer push.
+1. Mantener apagados posting/ledger definitivo, recepción valorizada/WIP, capitalización profesional y emisión fiscal hasta las validaciones respectivas.
+2. No ejecutar E2E persistentes en la base principal ni en la empresa demo; usar esquemas aislados verificados y conservar sus fixtures.
+3. Continuar cuando aparezca un defecto reproducible o una especificación con contrato verificable; los pendientes externos se listan en la matriz y no bloquean aceptación manual posterior.
+4. Conservar `v0.1.0-rc.1`; preparar una candidata local nueva solo con los checks y limitaciones documentados. Sin push ni despliegues.
 
-Actualizado: 2026-12-25. Este estado vigente supersede los registros históricos. La integración técnica, la aceptación manual y la preparación productiva son indicadores separados.
+Actualizado: 2026-12-26. Este estado vigente supersede los registros históricos. La integración técnica, la programación, la aceptación manual, la validación profesional y la preparación productiva se reportan por separado.
 
 ## Exportación del historial de resultados preliminares — 2026-12-21
 
@@ -2719,6 +2713,8 @@ CreditNote y DebitNote ya se verifican contra los XSD normativos OASIS UBL 2.1 f
 Preflight y migración local completados: `camdix_erp` quedó 119 Ran / 0 Pending tras clasificar datos con agregados, crear un respaldo DPAPI y cotejar restauración en un esquema nuevo. Evidencia del artefacto y conteos en MATRIZ_COBERTURA_FUNCIONAL.md. No hay push ni nueva etiqueta candidata; permanecen brechas y condiciones pendientes en la matriz.
 
 La regresión backend posterior a la migración terminó en **691/691 (8,695 aserciones)**. Frontend 26/26, Playwright 244 aprobadas / 21 omitidas, ESLint, build Vite, Pint y diff-check también pasaron en el cierre del bloque. La revisión actual de la matriz deja visibles por separado los trabajos dependientes de aprobación profesional, artefactos oficiales, servicios externos, aceptación manual e infraestructura; no se declara 100% mientras siga incompleta la cobertura funcional o la integración.
+
+La demo `camdix_erp_demo_20261216_d4388109` también quedó migrada a **119 Ran / 0 Pending**. El procedimiento protegido/restaurable y la limitación de no correr E2E con escrituras allí están documentados en OPERACION_DESPLIEGUE.md. No se alteraron credenciales ni se recrearon datos demo.
 
 ## Historial de versiones del replay de inventario - 2026-12-26
 

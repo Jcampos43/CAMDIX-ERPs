@@ -127,3 +127,12 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Consultar solo el diagnóstico de preparación de comprobante comercial no fiscal.
 - [ ] No probar emisión, firma, envío a SUNAT/OSE, CDR, baja fiscal, QR o PDF fiscal hasta validar artefactos oficiales vigentes, reglas tributarias y certificados autorizados.
 - [ ] No interpretar el resultado de preparación como comprobante aceptado por SUNAT.
+
+## 14. Replay retroactivo y validación XML estructural
+
+- [ ] En un tenant de demostración, elegir producto, almacén y rango efectivo; simular el recálculo. Revisar cantidades/costos antes y después, diferencias, movimientos/documentos afectados y hash antes de confirmar.
+- [ ] Aplicar una simulación autorizada con motivo. Verificar que se publica una versión nueva, el historial anterior se conserva, se identifican actor y documentos y el reintento con la misma clave no duplica la versión.
+- [ ] Comprobar que una secuencia histórica que produciría stock negativo se rechaza en el punto donde queda negativo, sin reemplazar la versión activa.
+- [ ] Intentar recálculo dentro de un período cerrado: debe rechazarse hasta usar el procedimiento autorizado de reapertura. Revisar que lotes/series asignados no cambien y que el replay no edite asientos definitivos ni snapshots de fabricación.
+- [ ] En el panel de preparación electrónica de un documento comercial no fiscal, cargar XML sintético válido de Invoice, CreditNote y DebitNote. Revisar cuál fuente XSD se indica para cada raíz y que los archivos inválidos o con DTD/ENTITY se rechacen.
+- [ ] Confirmar que los tres chequeos son únicamente estructurales, el XML no se conserva, no se firma ni transmite y la emisión fiscal permanece deshabilitada. No tratar un XML estructuralmente válido como documento SUNAT.

@@ -2,6 +2,8 @@
 
 La demostración usa una base MariaDB independiente con datos ficticios. No utiliza `camdix_erp` como base de demostración.
 
+Estado del esquema al 2026-12-26: `camdix_erp_demo_20261216_d4388109`, **119 migraciones Ran / 0 Pending**. El script de inicio no ejecuta migraciones ni recrea los datos.
+
 ## Iniciar
 
 Abre PowerShell en `D:\CAMDIX-ERP\CAMDIX-ERP` y ejecuta primero el preflight:

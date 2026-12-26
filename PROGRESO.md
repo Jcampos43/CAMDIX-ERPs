@@ -3781,3 +3781,16 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - `migrate --pretend` revisó las dos rutas autorizadas. Se aplicaron individualmente `2026_12_26_010000_create_versioned_inventory_recalculations.php` y `2026_12_26_090000_grant_inventario_recalculos_permissions.php` a `camdix_erp`; `migrate:status` terminó **119 Ran / 0 Pending**.
 - Verificación SQL: `fecha_efectiva` es `DATETIME NULL`; existen las tres tablas de recálculo, cinco índices esperados, nueve claves foráneas y los dos permisos del módulo con guard `web`.
 - La suite backend completa volvió a correr con PHP 8.3.37 después de la migración: **691 aprobadas, 8,695 aserciones**, sin fallos.
+
+## Actualización segura de la demo local - 2026-12-26
+
+- `camdix_erp_demo_20261216_d4388109` tenía 36 migraciones pendientes. Tras `migrate --pretend`, se aplicaron aditivamente; el pretend no encontró `DROP`, `TRUNCATE` ni borrado de tablas de negocio. Quedó en **119 Ran / 0 Pending**.
+- Se protegió el respaldo con DPAPI CurrentUser antes de persistirlo: `D:\CAMDIX-ERP\backups\camdix_erp_demo_20261216_d4388109_pre_pending_20261226_215018_994480a8.sql.dpapi`, SHA-256 cifrado `410b95caa72694ef685148fca8cd2f76f2260c1398aa36bbf0031dc92f7ecaf2`. El roundtrip se cotejó y el restore de lectura en `camdix_restoreverify_demo_20261226_994480a8` coincidió en 125 tablas y 7,881 filas.
+- No se volvió a ejecutar el seeder ni se rotaron credenciales, para conservar los fixtures existentes. El respaldo y el esquema de verificación quedan fuera de Git y se conservan.
+- No se ejecutaron E2E persistentes contra la demo; las pruebas de navegador con escrituras deben continuar sobre esquemas aislados habilitados para E2E.
+
+## Candidata técnica local — 2026-12-26
+
+- Se prepara la etiqueta local **`v0.1.0-rc.2`** en `main` sobre el cierre verificado de esta sesión; `v0.1.0-rc.1` no se mueve ni se reemplaza.
+- Criterios técnicos observados: backend 691/691 (8,695 aserciones), frontend 26/26, Playwright 244 aprobadas/21 omitidas, Pint, ESLint y build aprobados; las tres bases locales comprobadas tienen 119 migraciones aplicadas y 0 pendientes.
+- Esta candidata no significa programación total, aceptación manual ni aptitud productiva. La corrida general omitió 21 pruebas optativas; las que cuentan con ejecuciones reales separadas están documentadas individualmente y las restantes no se consideran aprobadas. También siguen pendientes lector de pantalla, autorizaciones contables/tributarias, artefactos/proveedores externos y TLS/dominio/monitoreo. Emisión fiscal y contabilización definitiva continúan deshabilitadas.
