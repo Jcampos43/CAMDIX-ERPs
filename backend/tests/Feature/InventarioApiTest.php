@@ -50,7 +50,7 @@ class InventarioApiTest extends TestCase
         [$usuario, $empresa, $token] = $this->prepararAdministrador();
         [$almacen, $producto] = $this->prepararArticulo($empresa, 'CENTRAL');
 
-        $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
+        $saldoInicial = $this->solicitudConToken($token)->postJson('/api/inventario/saldos-iniciales', [
             'almacen_id' => $almacen->id,
             'producto_id' => $producto->id,
             'cantidad' => '10.0000',
@@ -59,6 +59,7 @@ class InventarioApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('operacion.tipo', 'saldo_inicial')
             ->assertJsonPath('operacion.movimientos.0.costo_promedio_posterior', '2.0000000000');
+        $this->assertNotNull($saldoInicial->json('operacion.fecha_efectiva'));
 
         $this->solicitudConToken($token)->postJson('/api/inventario/entradas', [
             'almacen_id' => $almacen->id,

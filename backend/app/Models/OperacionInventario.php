@@ -14,6 +14,7 @@ class OperacionInventario extends Model
     protected $fillable = [
         'usuario_id',
         'tipo',
+        'fecha_efectiva',
         'referencia',
         'observacion',
     ];
@@ -23,6 +24,7 @@ class OperacionInventario extends Model
         return [
             'empresa_id' => 'integer',
             'usuario_id' => 'integer',
+            'fecha_efectiva' => 'immutable_datetime',
         ];
     }
 

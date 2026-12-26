@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Schema;
 
 class ReportesService
 {
+    public function __construct(private readonly VersionKardexInventarioQuery $versionKardex) {}
+
     /** @return array<string, mixed> */
     public function resumen(
         Empresa $empresa,
@@ -23,121 +25,125 @@ class ReportesService
         bool $incluirInventario = true,
         bool $incluirCostosInventario = true,
     ): array {
-        $reporte = [
-            'periodo' => ['desde' => $desde, 'hasta' => $hasta],
-            'moneda_base' => $empresa->codigo_moneda,
-        ];
+        return DB::transaction(function () use ($empresa, $desde, $hasta, $incluirVentas, $incluirCompras, $incluirInventario, $incluirCostosInventario): array {
+            $reporte = [
+                'periodo' => ['desde' => $desde, 'hasta' => $hasta],
+                'moneda_base' => $empresa->codigo_moneda,
+            ];
 
-        if ($incluirVentas) {
-            $reporte['ventas_despachadas'] = $this->resumirDespachos($empresa, $desde, $hasta, $incluirCostosInventario);
-        }
+            if ($incluirVentas) {
+                $reporte['ventas_despachadas'] = $this->resumirDespachos($empresa, $desde, $hasta, $incluirCostosInventario);
+            }
 
-        if ($incluirCompras) {
-            $reporte['compras_recibidas'] = $this->resumirRecepciones($empresa, $desde, $hasta);
-        }
+            if ($incluirCompras) {
+                $reporte['compras_recibidas'] = $this->resumirRecepciones($empresa, $desde, $hasta);
+            }
 
-        if ($incluirInventario) {
-            $reporte['inventario_actual'] = $this->resumenExistencias($empresa);
-        }
+            if ($incluirInventario) {
+                $reporte['inventario_actual'] = $this->resumenExistencias($empresa);
+            }
 
-        return $reporte;
+            return $reporte;
+        }, 3);
     }
 
     /** @return array<string, mixed> */
     public function ventas(Empresa $empresa, string $desde, string $hasta, bool $incluirCostosInventario = true): array
     {
-        $porMoneda = [];
-        $porDia = [];
-        $productos = [];
-        $despachos = [];
+        return DB::transaction(function () use ($empresa, $desde, $hasta, $incluirCostosInventario): array {
+            $porMoneda = [];
+            $porDia = [];
+            $productos = [];
+            $despachos = [];
 
-        foreach ($this->consultaLineasDespachadas($empresa, $desde, $hasta, $incluirCostosInventario)->cursor() as $fila) {
-            $moneda = (string) $fila->moneda;
-            $cantidad = BigDecimal::of((string) $fila->cantidad);
-            $importe = $cantidad->multipliedBy((string) $fila->precio_unitario)->toScale(10, RoundingMode::HalfUp);
-            $tipoCambio = $fila->tipo_cambio === null ? '1' : (string) $fila->tipo_cambio;
-            $importeBase = $importe->multipliedBy($tipoCambio)->toScale(10, RoundingMode::HalfUp);
-            $costo = $incluirCostosInventario
-                ? BigDecimal::of((string) $fila->costo_total)->toScale(10, RoundingMode::HalfUp)
-                : BigDecimal::zero()->toScale(10);
+            foreach ($this->consultaLineasDespachadas($empresa, $desde, $hasta, $incluirCostosInventario)->cursor() as $fila) {
+                $moneda = (string) $fila->moneda;
+                $cantidad = BigDecimal::of((string) $fila->cantidad);
+                $importe = $cantidad->multipliedBy((string) $fila->precio_unitario)->toScale(10, RoundingMode::HalfUp);
+                $tipoCambio = $fila->tipo_cambio === null ? '1' : (string) $fila->tipo_cambio;
+                $importeBase = $importe->multipliedBy($tipoCambio)->toScale(10, RoundingMode::HalfUp);
+                $costo = $incluirCostosInventario
+                    ? BigDecimal::of((string) $fila->costo_total)->toScale(10, RoundingMode::HalfUp)
+                    : BigDecimal::zero()->toScale(10);
 
-            $porMoneda[$moneda] ??= $this->acumuladorMoneda();
-            $porMoneda[$moneda]['importe'] = $porMoneda[$moneda]['importe']->plus($importe);
-            $porMoneda[$moneda]['importe_base'] = $porMoneda[$moneda]['importe_base']->plus($importeBase);
-            if ($incluirCostosInventario) {
-                $porMoneda[$moneda]['costo_base'] = $porMoneda[$moneda]['costo_base']->plus($costo);
+                $porMoneda[$moneda] ??= $this->acumuladorMoneda();
+                $porMoneda[$moneda]['importe'] = $porMoneda[$moneda]['importe']->plus($importe);
+                $porMoneda[$moneda]['importe_base'] = $porMoneda[$moneda]['importe_base']->plus($importeBase);
+                if ($incluirCostosInventario) {
+                    $porMoneda[$moneda]['costo_base'] = $porMoneda[$moneda]['costo_base']->plus($costo);
+                }
+                $porMoneda[$moneda]['cantidad'] = $porMoneda[$moneda]['cantidad']->plus($cantidad);
+
+                $claveDia = $fila->fecha.'|'.$moneda;
+                $porDia[$claveDia] ??= [
+                    'fecha' => $fila->fecha,
+                    'moneda' => $moneda,
+                    'importe' => BigDecimal::zero(),
+                    'importe_base' => BigDecimal::zero(),
+                ];
+                $porDia[$claveDia]['importe'] = $porDia[$claveDia]['importe']->plus($importe);
+                $porDia[$claveDia]['importe_base'] = $porDia[$claveDia]['importe_base']->plus($importeBase);
+
+                $claveProducto = $fila->producto_id.'|'.$moneda;
+                $productos[$claveProducto] ??= [
+                    'producto_id' => (int) $fila->producto_id,
+                    'codigo' => $fila->codigo_producto,
+                    'nombre' => $fila->nombre_producto,
+                    'moneda' => $moneda,
+                    'cantidad' => BigDecimal::zero(),
+                    'importe' => BigDecimal::zero(),
+                    'importe_base' => BigDecimal::zero(),
+                ];
+                $productos[$claveProducto]['cantidad'] = $productos[$claveProducto]['cantidad']->plus($cantidad);
+                $productos[$claveProducto]['importe'] = $productos[$claveProducto]['importe']->plus($importe);
+                $productos[$claveProducto]['importe_base'] = $productos[$claveProducto]['importe_base']->plus($importeBase);
+                $despachos[(int) $fila->despacho_id] = true;
             }
-            $porMoneda[$moneda]['cantidad'] = $porMoneda[$moneda]['cantidad']->plus($cantidad);
 
-            $claveDia = $fila->fecha.'|'.$moneda;
-            $porDia[$claveDia] ??= [
-                'fecha' => $fila->fecha,
-                'moneda' => $moneda,
-                'importe' => BigDecimal::zero(),
-                'importe_base' => BigDecimal::zero(),
-            ];
-            $porDia[$claveDia]['importe'] = $porDia[$claveDia]['importe']->plus($importe);
-            $porDia[$claveDia]['importe_base'] = $porDia[$claveDia]['importe_base']->plus($importeBase);
+            $monedas = collect($porMoneda)->map(function (array $valor, string $moneda) use ($incluirCostosInventario): array {
+                $utilidad = $valor['importe_base']->minus($valor['costo_base']);
 
-            $claveProducto = $fila->producto_id.'|'.$moneda;
-            $productos[$claveProducto] ??= [
-                'producto_id' => (int) $fila->producto_id,
-                'codigo' => $fila->codigo_producto,
-                'nombre' => $fila->nombre_producto,
-                'moneda' => $moneda,
-                'cantidad' => BigDecimal::zero(),
-                'importe' => BigDecimal::zero(),
-                'importe_base' => BigDecimal::zero(),
-            ];
-            $productos[$claveProducto]['cantidad'] = $productos[$claveProducto]['cantidad']->plus($cantidad);
-            $productos[$claveProducto]['importe'] = $productos[$claveProducto]['importe']->plus($importe);
-            $productos[$claveProducto]['importe_base'] = $productos[$claveProducto]['importe_base']->plus($importeBase);
-            $despachos[(int) $fila->despacho_id] = true;
-        }
+                $resumen = [
+                    'moneda' => $moneda,
+                    'importe' => (string) $valor['importe']->toScale(10, RoundingMode::HalfUp),
+                    'importe_moneda_base' => (string) $valor['importe_base']->toScale(10, RoundingMode::HalfUp),
+                    'cantidad' => (string) $valor['cantidad']->toScale(6, RoundingMode::HalfUp),
+                ];
 
-        $monedas = collect($porMoneda)->map(function (array $valor, string $moneda) use ($incluirCostosInventario): array {
-            $utilidad = $valor['importe_base']->minus($valor['costo_base']);
+                if ($incluirCostosInventario) {
+                    $resumen['costo_moneda_base'] = (string) $valor['costo_base']->toScale(10, RoundingMode::HalfUp);
+                    $resumen['utilidad_bruta_estimada_moneda_base'] = (string) $utilidad->toScale(10, RoundingMode::HalfUp);
+                }
 
-            $resumen = [
-                'moneda' => $moneda,
+                return $resumen;
+            })->values();
+
+            $porDia = collect($porDia)->map(fn (array $valor): array => [
+                'fecha' => $valor['fecha'],
+                'moneda' => $valor['moneda'],
                 'importe' => (string) $valor['importe']->toScale(10, RoundingMode::HalfUp),
                 'importe_moneda_base' => (string) $valor['importe_base']->toScale(10, RoundingMode::HalfUp),
+            ])->sortBy(['fecha', 'moneda'])->values();
+
+            $productos = collect($productos)->sort(function (array $izquierda, array $derecha): int {
+                return $derecha['importe_base']->compareTo($izquierda['importe_base']);
+            })->take(10)->map(fn (array $valor): array => [
+                'producto_id' => $valor['producto_id'],
+                'codigo' => $valor['codigo'],
+                'nombre' => $valor['nombre'],
+                'moneda' => $valor['moneda'],
                 'cantidad' => (string) $valor['cantidad']->toScale(6, RoundingMode::HalfUp),
+                'importe' => (string) $valor['importe']->toScale(10, RoundingMode::HalfUp),
+                'importe_moneda_base' => (string) $valor['importe_base']->toScale(10, RoundingMode::HalfUp),
+            ])->values();
+
+            return [
+                'cantidad_despachos' => count($despachos),
+                'por_moneda' => $monedas,
+                'por_dia' => $porDia,
+                'productos_mas_vendidos' => $productos,
             ];
-
-            if ($incluirCostosInventario) {
-                $resumen['costo_moneda_base'] = (string) $valor['costo_base']->toScale(10, RoundingMode::HalfUp);
-                $resumen['utilidad_bruta_estimada_moneda_base'] = (string) $utilidad->toScale(10, RoundingMode::HalfUp);
-            }
-
-            return $resumen;
-        })->values();
-
-        $porDia = collect($porDia)->map(fn (array $valor): array => [
-            'fecha' => $valor['fecha'],
-            'moneda' => $valor['moneda'],
-            'importe' => (string) $valor['importe']->toScale(10, RoundingMode::HalfUp),
-            'importe_moneda_base' => (string) $valor['importe_base']->toScale(10, RoundingMode::HalfUp),
-        ])->sortBy(['fecha', 'moneda'])->values();
-
-        $productos = collect($productos)->sort(function (array $izquierda, array $derecha): int {
-            return $derecha['importe_base']->compareTo($izquierda['importe_base']);
-        })->take(10)->map(fn (array $valor): array => [
-            'producto_id' => $valor['producto_id'],
-            'codigo' => $valor['codigo'],
-            'nombre' => $valor['nombre'],
-            'moneda' => $valor['moneda'],
-            'cantidad' => (string) $valor['cantidad']->toScale(6, RoundingMode::HalfUp),
-            'importe' => (string) $valor['importe']->toScale(10, RoundingMode::HalfUp),
-            'importe_moneda_base' => (string) $valor['importe_base']->toScale(10, RoundingMode::HalfUp),
-        ])->values();
-
-        return [
-            'cantidad_despachos' => count($despachos),
-            'por_moneda' => $monedas,
-            'por_dia' => $porDia,
-            'productos_mas_vendidos' => $productos,
-        ];
+        }, 3);
     }
 
     /** @return array<string, mixed> */
@@ -619,98 +625,100 @@ class ReportesService
     /** @return array<string, mixed> */
     public function inventario(Empresa $empresa, int $pagina, int $porPagina, int $paginaTransito = 1): array
     {
-        $consulta = $this->consultaExistencias($empresa);
-        $resumen = $this->resumenExistencias($empresa);
-        $filas = (clone $consulta)->orderBy('a.nombre')->orderBy('p.nombre')
-            ->forPage($pagina, $porPagina)->get();
-        $items = $filas->map(function (object $fila): array {
-            $cantidad = BigDecimal::of((string) $fila->cantidad);
-            $costo = BigDecimal::of((string) $fila->costo_promedio);
+        return DB::transaction(function () use ($empresa, $pagina, $porPagina, $paginaTransito): array {
+            $consulta = $this->consultaExistencias($empresa);
+            $resumen = $this->resumenExistencias($empresa);
+            $filas = (clone $consulta)->orderBy('a.nombre')->orderBy('p.nombre')
+                ->forPage($pagina, $porPagina)->get();
+            $items = $filas->map(function (object $fila): array {
+                $cantidad = BigDecimal::of((string) $fila->cantidad);
+                $costo = BigDecimal::of((string) $fila->costo_promedio);
+
+                return [
+                    'almacen_id' => (int) $fila->almacen_id,
+                    'almacen' => $fila->almacen,
+                    'producto_id' => (int) $fila->producto_id,
+                    'codigo' => $fila->codigo,
+                    'producto' => $fila->producto,
+                    'cantidad' => (string) $cantidad->toScale(6, RoundingMode::HalfUp),
+                    'costo_promedio' => (string) $costo->toScale(10, RoundingMode::HalfUp),
+                    'valoracion' => (string) $cantidad->multipliedBy($costo)->toScale(10, RoundingMode::HalfUp),
+                ];
+            });
+            $consultaTransitos = $this->consultaTrasladosEnTransito($empresa);
+            $totalTransitos = $consultaTransitos === null ? 0 : (clone $consultaTransitos)->count('traslado.id');
+            $resumenTransitos = ['valoracion_moneda_base' => '0.0000000000'];
+            $datosTransitos = collect();
+
+            if ($consultaTransitos !== null) {
+                $totales = (clone $consultaTransitos)
+                    ->selectRaw('COALESCE(SUM((traslado.cantidad_enviada - traslado.cantidad_recibida) * COALESCE(kardex_transito_detalle.costo_unitario, salida.costo_unitario)), 0) as valoracion')
+                    ->first();
+                $resumenTransitos['valoracion_moneda_base'] = (string) BigDecimal::of((string) ($totales->valoracion ?? '0'))
+                    ->toScale(10, RoundingMode::HalfUp);
+                $datosTransitos = (clone $consultaTransitos)
+                    ->select([
+                        'traslado.id as traslado_id',
+                        'traslado.referencia',
+                        'origen.id as almacen_origen_id',
+                        'origen.nombre as almacen_origen',
+                        'destino.id as almacen_destino_id',
+                        'destino.nombre as almacen_destino',
+                        'producto.id as producto_id',
+                        'producto.codigo',
+                        'producto.nombre as producto',
+                        'unidad.simbolo',
+                    ])
+                    ->selectRaw('COALESCE(kardex_transito_detalle.costo_unitario, salida.costo_unitario) as costo_unitario')
+                    ->selectRaw('(traslado.cantidad_enviada - traslado.cantidad_recibida) as cantidad_pendiente')
+                    ->orderBy('destino.nombre')
+                    ->orderBy('producto.nombre')
+                    ->orderBy('traslado.id')
+                    ->forPage($paginaTransito, $porPagina)
+                    ->get()
+                    ->map(function (object $fila): array {
+                        $cantidadPendiente = BigDecimal::of((string) $fila->cantidad_pendiente)->toScale(6, RoundingMode::HalfUp);
+                        $costoUnitario = BigDecimal::of((string) $fila->costo_unitario)->toScale(10, RoundingMode::HalfUp);
+
+                        return [
+                            'traslado_id' => (int) $fila->traslado_id,
+                            'referencia' => $fila->referencia,
+                            'almacen_origen_id' => (int) $fila->almacen_origen_id,
+                            'almacen_origen' => $fila->almacen_origen,
+                            'almacen_destino_id' => (int) $fila->almacen_destino_id,
+                            'almacen_destino' => $fila->almacen_destino,
+                            'producto_id' => (int) $fila->producto_id,
+                            'codigo' => $fila->codigo,
+                            'producto' => $fila->producto,
+                            'simbolo' => $fila->simbolo,
+                            'cantidad_pendiente' => (string) $cantidadPendiente,
+                            'costo_unitario' => (string) $costoUnitario,
+                            'valoracion_moneda_base' => (string) $cantidadPendiente
+                                ->multipliedBy($costoUnitario)
+                                ->toScale(10, RoundingMode::HalfUp),
+                        ];
+                    });
+            }
 
             return [
-                'almacen_id' => (int) $fila->almacen_id,
-                'almacen' => $fila->almacen,
-                'producto_id' => (int) $fila->producto_id,
-                'codigo' => $fila->codigo,
-                'producto' => $fila->producto,
-                'cantidad' => (string) $cantidad->toScale(6, RoundingMode::HalfUp),
-                'costo_promedio' => (string) $costo->toScale(10, RoundingMode::HalfUp),
-                'valoracion' => (string) $cantidad->multipliedBy($costo)->toScale(10, RoundingMode::HalfUp),
+                'resumen' => $resumen,
+                'existencias' => [
+                    'pagina' => $pagina,
+                    'por_pagina' => $porPagina,
+                    'total' => $consulta->count(),
+                    'datos' => $items,
+                ],
+                'transito' => [
+                    'moneda_base' => $empresa->codigo_moneda,
+                    'cantidad_traslados_pendientes' => $totalTransitos,
+                    'valoracion_moneda_base' => $resumenTransitos['valoracion_moneda_base'],
+                    'pagina' => $paginaTransito,
+                    'por_pagina' => $porPagina,
+                    'total' => $totalTransitos,
+                    'datos' => $datosTransitos,
+                ],
             ];
-        });
-        $consultaTransitos = $this->consultaTrasladosEnTransito($empresa);
-        $totalTransitos = $consultaTransitos === null ? 0 : (clone $consultaTransitos)->count('traslado.id');
-        $resumenTransitos = ['valoracion_moneda_base' => '0.0000000000'];
-        $datosTransitos = collect();
-
-        if ($consultaTransitos !== null) {
-            $totales = (clone $consultaTransitos)
-                ->selectRaw('COALESCE(SUM((traslado.cantidad_enviada - traslado.cantidad_recibida) * salida.costo_unitario), 0) as valoracion')
-                ->first();
-            $resumenTransitos['valoracion_moneda_base'] = (string) BigDecimal::of((string) ($totales->valoracion ?? '0'))
-                ->toScale(10, RoundingMode::HalfUp);
-            $datosTransitos = (clone $consultaTransitos)
-                ->select([
-                    'traslado.id as traslado_id',
-                    'traslado.referencia',
-                    'origen.id as almacen_origen_id',
-                    'origen.nombre as almacen_origen',
-                    'destino.id as almacen_destino_id',
-                    'destino.nombre as almacen_destino',
-                    'producto.id as producto_id',
-                    'producto.codigo',
-                    'producto.nombre as producto',
-                    'unidad.simbolo',
-                    'salida.costo_unitario',
-                ])
-                ->selectRaw('(traslado.cantidad_enviada - traslado.cantidad_recibida) as cantidad_pendiente')
-                ->orderBy('destino.nombre')
-                ->orderBy('producto.nombre')
-                ->orderBy('traslado.id')
-                ->forPage($paginaTransito, $porPagina)
-                ->get()
-                ->map(function (object $fila): array {
-                    $cantidadPendiente = BigDecimal::of((string) $fila->cantidad_pendiente)->toScale(6, RoundingMode::HalfUp);
-                    $costoUnitario = BigDecimal::of((string) $fila->costo_unitario)->toScale(10, RoundingMode::HalfUp);
-
-                    return [
-                        'traslado_id' => (int) $fila->traslado_id,
-                        'referencia' => $fila->referencia,
-                        'almacen_origen_id' => (int) $fila->almacen_origen_id,
-                        'almacen_origen' => $fila->almacen_origen,
-                        'almacen_destino_id' => (int) $fila->almacen_destino_id,
-                        'almacen_destino' => $fila->almacen_destino,
-                        'producto_id' => (int) $fila->producto_id,
-                        'codigo' => $fila->codigo,
-                        'producto' => $fila->producto,
-                        'simbolo' => $fila->simbolo,
-                        'cantidad_pendiente' => (string) $cantidadPendiente,
-                        'costo_unitario' => (string) $costoUnitario,
-                        'valoracion_moneda_base' => (string) $cantidadPendiente
-                            ->multipliedBy($costoUnitario)
-                            ->toScale(10, RoundingMode::HalfUp),
-                    ];
-                });
-        }
-
-        return [
-            'resumen' => $resumen,
-            'existencias' => [
-                'pagina' => $pagina,
-                'por_pagina' => $porPagina,
-                'total' => $consulta->count(),
-                'datos' => $items,
-            ],
-            'transito' => [
-                'moneda_base' => $empresa->codigo_moneda,
-                'cantidad_traslados_pendientes' => $totalTransitos,
-                'valoracion_moneda_base' => $resumenTransitos['valoracion_moneda_base'],
-                'pagina' => $paginaTransito,
-                'por_pagina' => $porPagina,
-                'total' => $totalTransitos,
-                'datos' => $datosTransitos,
-            ],
-        ];
+        }, 3);
     }
 
     /** @return iterable<object> */
@@ -853,6 +861,9 @@ class ReportesService
                     ->on('mi.producto_id', '=', 'pvd.producto_id')
                     ->where('mi.tipo', '=', 'salida');
             })
+            ->join('operaciones_inventario as oi', function ($join): void {
+                $join->on('oi.empresa_id', '=', 'mi.empresa_id')->on('oi.id', '=', 'mi.operacion_id');
+            })
             ->where('dvd.empresa_id', $empresa->getKey())
             ->whereBetween('dv.fecha', [$desde, $hasta]);
 
@@ -863,12 +874,14 @@ class ReportesService
             'pvd.precio_unitario',
         ];
 
+        $consulta->select($columnas);
         if ($incluirCostosInventario) {
-            $columnas[] = 'mi.costo_unitario';
-            $columnas[] = 'mi.costo_total';
+            $this->versionKardex->agregarVersionActual($consulta, 'mi', 'oi', 'kardex_despacho');
+            $consulta->selectRaw('COALESCE(kardex_despacho_detalle.costo_unitario, mi.costo_unitario) as costo_unitario')
+                ->selectRaw('COALESCE(kardex_despacho_detalle.costo_total, mi.costo_total) as costo_total');
         }
 
-        return $consulta->select($columnas);
+        return $consulta;
     }
 
     private function consultaDocumentosFinancierosVenta(Empresa $empresa, string $desde, string $hasta): Builder
@@ -1147,10 +1160,14 @@ class ReportesService
             return null;
         }
 
-        return DB::table('traslados_inventario as traslado')
+        $consulta = DB::table('traslados_inventario as traslado')
             ->join('movimientos_inventario as salida', function ($join): void {
                 $join->on('salida.empresa_id', '=', 'traslado.empresa_id')
                     ->on('salida.id', '=', 'traslado.movimiento_salida_id');
+            })
+            ->join('operaciones_inventario as operacion_salida', function ($join): void {
+                $join->on('operacion_salida.empresa_id', '=', 'salida.empresa_id')
+                    ->on('operacion_salida.id', '=', 'salida.operacion_id');
             })
             ->join('almacenes as origen', function ($join): void {
                 $join->on('origen.empresa_id', '=', 'traslado.empresa_id')
@@ -1174,6 +1191,10 @@ class ReportesService
                 TrasladoInventario::ESTADO_RECIBIDO_PARCIAL,
             ])
             ->whereColumn('traslado.cantidad_recibida', '<', 'traslado.cantidad_enviada');
+
+        $this->versionKardex->agregarVersionActual($consulta, 'salida', 'operacion_salida', 'kardex_transito');
+
+        return $consulta;
     }
 
     /** @return array{importe: BigDecimal, importe_base: BigDecimal, costo_base: BigDecimal, cantidad: BigDecimal} */

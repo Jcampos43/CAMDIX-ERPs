@@ -27,6 +27,7 @@ const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPa
 const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
 const InventarioTransferenciasPage = lazy(() => import('./InventarioTransferenciasPage.jsx'));
 const CierresInventarioPage = lazy(() => import('./CierresInventarioPage.jsx'));
+const RecalculosInventarioPage = lazy(() => import('./RecalculosInventarioPage.jsx'));
 const LetrasFinancierasPage = lazy(() => import('./LetrasFinancierasPage.jsx'));
 const NotasDebitoVentaPage = lazy(() => import('./NotasDebitoVentaPage.jsx'));
 const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
@@ -68,6 +69,7 @@ const RESOURCE_STATUS_FILTERS = {
 
 const MODULES = [
   { id: 'cierres_inventario', label: 'Cierres de inventario', icon: 'document', permission: 'inventario.cierres.ver', endpoint: '/inventario/cierres', key: 'cierres' },
+  { id: 'recalculos_inventario', label: 'Recálculo retroactivo', icon: 'document', permission: 'inventario.recalculos.simular' },
   { id: 'letras_por_cobrar', label: 'Letras por cobrar', icon: 'receipt', permission: 'cuentas_por_cobrar.ver', endpoint: '/letras-por-cobrar', key: 'letras_por_cobrar' },
   { id: 'letras_por_pagar', label: 'Letras por pagar', icon: 'receipt', permission: 'cuentas_por_pagar.ver', endpoint: '/letras-por-pagar', key: 'letras_por_pagar' },
   { id: 'notas_debito_venta', label: 'Notas de débito', icon: 'document', permission: 'cuentas_por_cobrar.ver' },
@@ -233,7 +235,7 @@ function planPermiteModulo(id, modulosHabilitados) {
     contabilidad: 'contabilidad',
     activos_fijos: 'contabilidad',
     categorias: 'productos', unidades: 'productos', productos: 'productos', listas_precios: 'productos',
-    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', cierres_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
+    almacenes: 'inventario', existencias: 'inventario', ajustes_inventario: 'inventario', transferencias_inventario: 'inventario', niveles_stock: 'inventario', kardex: 'inventario', trazabilidad_inventario: 'inventario', cierres_inventario: 'inventario', recalculos_inventario: 'inventario', fabricacion_formulas: 'inventario', fabricacion_ordenes: 'inventario',
     compras: 'compras', solicitudes_compra: 'compras', facturas_proveedor: 'compras', importaciones: 'compras', ventas: 'ventas', cotizaciones: 'ventas',
     notas_venta: 'ventas', documentos_financieros_venta: 'ventas', devoluciones_venta: 'ventas',
     notas_debito_venta: ['ventas', 'cuentas_por_cobrar'],
@@ -761,7 +763,7 @@ function App() {
     if (!subscriptionVigenteParaVista || subscriptionError) return null;
     const incluidos = permissions?.filter((permission) => planPermitePermiso(permission, modulosHabilitados));
     return subscription?.solo_lectura
-      ? (incluidos ?? []).filter((permission) => permission.endsWith('.ver') || permission.endsWith('.exportar'))
+      ? (incluidos ?? []).filter((permission) => permission.endsWith('.ver') || permission.endsWith('.exportar') || permission === 'inventario.recalculos.simular')
       : incluidos;
   }, [permissions, subscription, modulosHabilitados, subscriptionVigenteParaVista, subscriptionError]);
   const navModules = useMemo(() => MODULES.filter((module) => (
@@ -900,6 +902,8 @@ function App() {
               ? <InventarioNivelesPage key={`${company.id}-niveles-stock`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'cierres_inventario'
               ? <CierresInventarioPage key={`${company.id}-cierres-inventario`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'recalculos_inventario'
+              ? <RecalculosInventarioPage key={`${company.id}-recalculos-inventario`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'letras_por_cobrar'
               ? <LetrasFinancierasPage key={`${company.id}-letras-cobrar`} token={token} permissions={permisosVisibles} tipo="cobrar" readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'letras_por_pagar'

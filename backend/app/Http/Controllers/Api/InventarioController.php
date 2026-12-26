@@ -8,6 +8,7 @@ use App\Models\Empresa;
 use App\Models\OperacionInventario;
 use App\Models\User;
 use App\Services\InventarioService;
+use App\Services\VersionKardexInventarioQuery;
 use App\Support\CsvSeguro;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -22,7 +23,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class InventarioController extends Controller
 {
-    public function __construct(private readonly InventarioService $inventario) {}
+    public function __construct(
+        private readonly InventarioService $inventario,
+        private readonly VersionKardexInventarioQuery $versionKardex,
+    ) {}
 
     public function existencias(Request $request): JsonResponse
     {
@@ -218,15 +222,38 @@ class InventarioController extends Controller
         $almacen = $empresa->almacenes()->withTrashed()->whereKey($filtros['almacen_id'])->firstOrFail();
         $producto = $empresa->productos()->withTrashed()->whereKey($filtros['producto_id'])->firstOrFail();
 
+        $movimientos = $empresa->movimientosInventario()
+            ->join('operaciones_inventario as oi', function ($join): void {
+                $join->on('oi.empresa_id', '=', 'movimientos_inventario.empresa_id')
+                    ->on('oi.id', '=', 'movimientos_inventario.operacion_id');
+            })
+            ->with('operacion.usuario')
+            ->where('movimientos_inventario.almacen_id', $almacen->getKey())
+            ->where('movimientos_inventario.producto_id', $producto->getKey())
+            ->select('movimientos_inventario.*');
+        $this->versionKardex->agregarVersionActual($movimientos->getQuery(), 'movimientos_inventario', 'oi');
+        $movimientos = $movimientos
+            ->orderBy('version_kardex_fecha_efectiva')
+            ->orderBy('movimientos_inventario.id')
+            ->paginate($filtros['por_pagina'] ?? 50);
+        $movimientos->through(function ($movimiento) {
+            foreach ([
+                'cantidad_anterior', 'cantidad_posterior', 'costo_unitario', 'costo_total',
+                'costo_promedio_anterior', 'costo_promedio_posterior',
+            ] as $campo) {
+                $movimiento->setAttribute($campo, $movimiento->getAttribute("version_kardex_{$campo}"));
+                $movimiento->makeHidden("version_kardex_{$campo}");
+            }
+            $movimiento->setAttribute('fecha_efectiva', $movimiento->getAttribute('version_kardex_fecha_efectiva'));
+            $movimiento->makeHidden('version_kardex_fecha_efectiva');
+
+            return $movimiento;
+        });
+
         return response()->json([
             'almacen' => $almacen,
             'producto' => $producto,
-            'movimientos' => $empresa->movimientosInventario()
-                ->with('operacion.usuario')
-                ->where('almacen_id', $almacen->getKey())
-                ->where('producto_id', $producto->getKey())
-                ->orderBy('id')
-                ->paginate($filtros['por_pagina'] ?? 50),
+            'movimientos' => $movimientos,
         ]);
     }
 
@@ -255,6 +282,7 @@ class InventarioController extends Controller
             ->where('mi.empresa_id', $empresa->getKey())
             ->where('mi.almacen_id', $almacen->getKey())
             ->where('mi.producto_id', $producto->getKey())
+            ->orderBy('version_kardex_fecha_efectiva')
             ->orderBy('mi.id')
             ->select([
                 'mi.created_at', 'mi.tipo as tipo_movimiento', 'oi.tipo as tipo_operacion',
@@ -262,8 +290,9 @@ class InventarioController extends Controller
                 'mi.cantidad', 'mi.cantidad_anterior', 'mi.cantidad_posterior',
                 'mi.costo_unitario', 'mi.costo_total',
                 'mi.costo_promedio_anterior', 'mi.costo_promedio_posterior',
-            ])
-            ->cursor();
+            ]);
+        $this->versionKardex->agregarVersionActual($filas, 'mi', 'oi');
+        $filas = $filas->cursor();
 
         $nombre = sprintf('kardex_almacen_%d_producto_%d.csv', $almacen->getKey(), $producto->getKey());
 
@@ -278,7 +307,7 @@ class InventarioController extends Controller
                 'almacen_codigo', 'almacen', 'producto_codigo', 'producto', 'fecha_hora',
                 'tipo_movimiento', 'tipo_operacion', 'referencia', 'observacion', 'usuario',
                 'cantidad', 'cantidad_anterior', 'cantidad_posterior', 'costo_unitario', 'costo_total',
-                'costo_promedio_anterior', 'costo_promedio_posterior',
+                'costo_promedio_anterior', 'costo_promedio_posterior', 'fecha_efectiva',
             ]);
 
             foreach ($filas as $fila) {
@@ -294,12 +323,13 @@ class InventarioController extends Controller
                     CsvSeguro::texto($fila->observacion),
                     CsvSeguro::texto($fila->usuario_nombre ?: $fila->usuario_correo),
                     (string) $fila->cantidad,
-                    (string) $fila->cantidad_anterior,
-                    (string) $fila->cantidad_posterior,
-                    (string) $fila->costo_unitario,
-                    (string) $fila->costo_total,
-                    (string) $fila->costo_promedio_anterior,
-                    (string) $fila->costo_promedio_posterior,
+                    (string) $fila->version_kardex_cantidad_anterior,
+                    (string) $fila->version_kardex_cantidad_posterior,
+                    (string) $fila->version_kardex_costo_unitario,
+                    (string) $fila->version_kardex_costo_total,
+                    (string) $fila->version_kardex_costo_promedio_anterior,
+                    (string) $fila->version_kardex_costo_promedio_posterior,
+                    CsvSeguro::texto($fila->version_kardex_fecha_efectiva),
                 ]);
             }
 

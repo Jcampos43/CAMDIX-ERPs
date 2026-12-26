@@ -1,6 +1,6 @@
 # Matriz funcional de CAMDIX ERP
 
-**Corte tecnico:** 2026-12-25. `camdix_erp` esta en **117 Ran / 0 Pending** en MariaDB 10.4.32. Las dos migraciones aditivas de anulacion de factura de proveedor y permisos se aplicaron tras clasificar la base como catalogo/configuracion no sensible, respaldar y restaurar en un esquema independiente. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion; ninguna E2E reemplaza la aceptacion del usuario.
+**Corte tecnico:** 2026-12-26. MariaDB principal camdix_erp: **117 Ran / 2 Pending** (solo las dos migraciones aditivas del replay; sin ejecutar). Esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion.
 
 ## Cobertura por módulo
 
@@ -11,7 +11,7 @@
 | Maestros y configuración | **Implementado para las necesidades empresariales presentes** | Terceros, productos/servicios, categorías, unidades, almacenes, sucursales, parámetros y series; Feature CRUD y E2E comerciales/inventario. | Fuentes tributarias/catálogos fiscales completos necesitan validación oficial; no inferir código SUNAT por formato. |
 | Comercial | **Parcial** | Cotizaciones, pedidos, despachos, entregas de servicios, listas de precios, descuentos, cantidades bonificadas separadas de cobrables, documentos comerciales no fiscales, CxC, devoluciones, notas de crédito y débito internas con reversión; `VentasApiTest`, `CotizacionesApiTest`, `DocumentosFinancierosVentaApiTest`. | Factura/boleta fiscal y documentos fiscales de bonificación requieren artefactos y validación SUNAT. La bonificación actual es una condición comercial interna no fiscal. |
 | Compras | **Operativa; reconocimiento de deuda separado** | Solicitudes borrador→enviada→aprobada/rechazada→orden borrador, órdenes, recepciones, facturas de proveedor, devoluciones y pagos; anticipos como pagos no aplicados que se pueden aplicar idempotentemente al confirmar CxP. La anulación de borrador de factura es idempotente y append-only; Feature `FacturasProveedorApiTest` y E2E real dirigida actualizada. | La CxP nace solo al confirmar factura. No hay expediente separado de anticipos porque el flujo actual conserva pago, proveedor y aplicación a documentos; un cambio requiere una definición funcional distinta. |
-| Almacenes e inventario | **Parcial; operaciones físicas amplias implementadas** | Existencias, Kardex, transferencias en tránsito, reservas, niveles, conteos, ajustes, lotes, series, FEFO/FIFO, vencimientos, cierres/reaperturas versionados y rechazo transaccional de movimientos dentro de períodos cerrados; `CierreInventario*Test` y E2E React-Laravel-MariaDB. | Los movimientos actuales no aceptan fecha retroactiva del cliente. Valorización/contabilización del cierre sigue fuera del alcance hasta aprobación profesional. Los saldos históricos sin lote/serie no reciben identidades inventadas. |
+| Almacenes e inventario | **Parcial; replay retroactivo versionado implementado** | Kardex fisico/valorizado por version activa; orden determinista por fecha efectiva + ID; recosteo promedio movil; simulacion/hash/idempotencia; control de saldo negativo, periodos cerrados, trazabilidad fisica lote/serie/vencimiento e impactos no automaticos. PHP Feature/Unit, E2E real React-Laravel-MariaDB y carrera InnoDB con dos procesos. | La migracion sigue pendiente en camdix_erp; saldos historicos sin identidad fisica conservan su trazabilidad original. Asientos definitivos y snapshots de fabricacion no se reescriben. Falta completar las brechas indicadas en este modulo y ejecutar aceptacion manual.
 | Fabricación | **Parcial; valuación definitiva bloqueada** | Fórmulas versionadas, órdenes, reservas, consumo real, mermas, avances/reversiones y snapshots versionados de simulación de costo/WIP con entradas, hash e idempotencia. Los reportes de materiales ahora comparan cantidades por material/unidad y sus diferencias, sin sumar unidades incompatibles; `SimulacionCostoProduccionServiceTest`, `OrdenesProduccionPlanificacionApiTest`, `ReporteFabricacionOperativaTest` y E2E dirigida. | Recepción valorizada, WIP liquidado, costo y variaciones no se contabilizan hasta aprobación profesional de política, capacidad y reglas. |
 | Importaciones | **Operativa en gestión documental y cálculo preliminar** | Expedientes, enlaces a órdenes/recepciones, eventos inmutables, gastos, adjuntos privados de gasto y expediente, reparto preliminar por cantidad/valor/peso/volumen, simulaciones versionadas e idempotentes; `SeguimientoImportacionApiTest`, `PoliticaContableApiTest`, `laravel-contabilidad-importaciones-preliminares.spec.js`. Migración de adjuntos generales aplicada en MariaDB. | Capitalizar costos, reconocer tributos/tipo de cambio y crear CxP final requieren política profesional y evidencia externa; las simulaciones no alteran existencias ni asientos. |
 | Tesorería, CxC y CxP | **Parcial, cobertura operativa extensa** | Cuotas, cobros/pagos parciales y multdocumento, anticipos, reembolsos, caja, bancos, conciliación, transferencias FX, reporte operativo de diferencias por fuente y letras vinculadas a cuotas; `ReporteDiferenciasCambioOperativoTest`. | Diferencias cambiarias operativas no se publican en un mayor general; integración contable final requiere aprobación profesional. |
@@ -59,7 +59,7 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Maestros y configuración | 90% |
 | Comercial | 84% |
 | Compras | 83% |
-| Almacenes e inventario | 94% |
+| Almacenes e inventario | 97% |
 | Fabricación | 72% |
 | Importaciones | 94% |
 | Tesorería, CxC y CxP | 88% |
@@ -173,7 +173,7 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 
 - Conteos y ajustes ya estaban implementados con captura separada de aprobacion, snapshots de lotes/series, stale-snapshot checks, aislamiento por empresa y guardas de stock/reservas. Esta etapa no los duplica.
 - Se completo la consulta por estado, almacen, producto y fechas, mas exportacion CSV integral del historial. El archivo incluye diferencia exacta, responsables y snapshots trazables; exige `inventario.ver` y `reportes.exportar`, usa exclusivamente `empresa_actual` y neutraliza formulas en campos de texto.
-- No se eleva el porcentaje de Almacenes e inventario desde 94%: siguen pendientes las brechas de fecha retroactiva, cierres valorizados/contables sujetos a aprobacion y transicion controlada de saldos historicos sin trazabilidad.
+- En el corte de ese bloque no se elevó el porcentaje de Almacenes e inventario desde 94%: siguen pendientes las brechas de fecha retroactiva, cierres valorizados/contables sujetos a aprobacion y transicion controlada de saldos historicos sin trazabilidad.
 - Evidencia de esta ampliacion: `InventarioApiTest` 26/26 (219 aserciones), `ConteoTrazableInventarioTest` 9/9 (77 aserciones), E2E UI dirigida de filtros/exportacion 1/1, ESLint y build Vite aprobados.
 
 ## Cierre de reportes preliminares e inventario/activos — 2026-12-24
@@ -192,3 +192,13 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 - Evidencia: PHPUnit **664/664 (8,498 aserciones)**; clase de documentos **17/17 (334)**; Playwright dirigida **1/1**; frontend **26/26**, ESLint, build, Pint, rutas y diff-check aprobados.
 - No se añadió migración. Base principal **115 Ran / 2 Pending**; no se ejecutó DDL. Programación fiscal estimada **38%**; emisión sigue bloqueada y XSD no demuestra cumplimiento SUNAT.
 - Fecha efectiva retroactiva de inventario permanece como brecha programable condicionada a diseñar replay/versionado del promedio ponderado; no se puede resolver agregando solo un campo sin invalidar snapshots históricos.
+
+## Replay retroactivo y versionado de inventario - 2026-12-26
+
+- La fecha efectiva se registra separada de created_at; las versiones conservan el historial y la asignacion fisica original.
+- El calculador ordena por fecha efectiva y luego ID estable, recalcula promedio ponderado movil y rechaza stock negativo en cada paso.
+- La simulacion presenta diferencias, impactos comerciales/logisticos/productivos y hash. Aplicar exige ese hash, motivo e idempotency key; bloquea la empresa y publica la version y punteros activos en una transaccion.
+- Lectores de Kardex/existencias usan la proyeccion versionada activa. Los periodos cerrados rechazan el cambio hasta una reapertura autorizada; no se reescriben asientos definitivos ni snapshots de fabricacion.
+- Evidencia: PHPUnit 685/685 (8,614 aserciones); frontend 26/26; build Vite aprobado; Pint --test y git diff --check aprobados. E2E React-Laravel-MariaDB 1/1 y concurrencia MariaDB/InnoDB con procesos independientes aprobada. Playwright general: 244 aprobadas / 21 omitidas (integraciones reales opt-in; replay real 1/1 y carrera InnoDB se ejecutaron por separado).
+- Migraciones nuevas: 2026_12_26_010000_create_versioned_inventory_recalculations y 2026_12_26_090000_grant_inventario_recalculos_permissions. Principal: 117 Ran / 2 Pending; esquema aislado de prueba: 119 Ran / 0 Pending. No ejecutar las pendientes en principal sin el preflight y respaldo restaurable requerido.
+- Porcentajes aproximados: inventario 97%. El ERP completo sigue por debajo de 100% de programacion; fabricacion/contabilidad final, integracion tributaria, otros faltantes de la matriz, aceptacion y produccion siguen separados.

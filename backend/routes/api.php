@@ -435,6 +435,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 (require __DIR__.'/solicitudes_compra.php')();
 (require __DIR__.'/activos_fijos.php')();
 require __DIR__.'/reportes_fabricacion.php';
+require __DIR__.'/inventario_recalculos.php';
 
 // Los informes operativos siguen disponibles en modo de solo lectura al vencer la suscripción.
 Route::middleware(['auth:sanctum', 'empresa.contexto'])->group(function (): void {

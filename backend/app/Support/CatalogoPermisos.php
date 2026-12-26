@@ -93,6 +93,8 @@ final class CatalogoPermisos
             'inventario.cierres.ver' => ['modulo' => 'inventario', 'accion' => 'ver_cierres', 'descripcion' => 'Consultar snapshots históricos de inventario y sus versiones.'],
             'inventario.cierres.cerrar' => ['modulo' => 'inventario', 'accion' => 'cerrar_periodos', 'descripcion' => 'Crear snapshots auditables de periodos de inventario finalizados.'],
             'inventario.cierres.reabrir' => ['modulo' => 'inventario', 'accion' => 'reabrir_periodos', 'descripcion' => 'Reabrir un periodo cerrado con motivo y evento de auditoría.'],
+            'inventario.recalculos.simular' => ['modulo' => 'inventario', 'accion' => 'simular_recalculos', 'descripcion' => 'Simular el recalculo cronologico de costo e inventario sin cambiar los saldos.'],
+            'inventario.recalculos.ejecutar' => ['modulo' => 'inventario', 'accion' => 'ejecutar_recalculos', 'descripcion' => 'Aplicar un recalculo previamente simulado, auditado y compatible con los cierres.'],
 
             'compras.ver' => ['modulo' => 'compras', 'accion' => 'ver', 'descripcion' => 'Consultar órdenes, recepciones y compras.'],
             'compras.crear' => ['modulo' => 'compras', 'accion' => 'crear', 'descripcion' => 'Crear órdenes y documentos de compra.'],
@@ -195,7 +197,7 @@ final class CatalogoPermisos
                     'fabricacion.formulas.ver', 'fabricacion.formulas.gestionar',
                     'fabricacion.ordenes.ver', 'fabricacion.ordenes.costos.ver', 'fabricacion.ordenes.planificar', 'fabricacion.ordenes.consumir', 'fabricacion.ordenes.registrar_mermas', 'fabricacion.ordenes.cancelar',
                     'fabricacion.ordenes.registrar_resultados', 'fabricacion.ordenes.revertir_resultados',
-                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.vencimientos.configurar', 'inventario.cierres.ver', 'inventario.cierres.cerrar', 'inventario.cierres.reabrir',
+                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.almacenes.gestionar', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.movimientos.registrar', 'inventario.contar', 'inventario.ajustar', 'inventario.trasladar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.vencimientos.configurar', 'inventario.cierres.ver', 'inventario.cierres.cerrar', 'inventario.cierres.reabrir', 'inventario.recalculos.simular', 'inventario.recalculos.ejecutar',
                     'compras.ver', 'compras.crear', 'compras.editar', 'compras.recibir', 'compras.aprobar', 'compras.anular',
                     'compras.importaciones.ver', 'compras.importaciones.gestionar',
                     'compras.devoluciones.ver', 'compras.devoluciones.registrar',
@@ -222,7 +224,7 @@ final class CatalogoPermisos
                 'descripcion' => 'Supervisa equipos operativos y autoriza ajustes y operaciones designadas.',
                 'permisos' => [
                     'terceros.ver', 'productos.ver', 'sucursales.ver', 'fabricacion.formulas.ver', 'fabricacion.ordenes.ver', 'fabricacion.ordenes.consumir', 'fabricacion.ordenes.registrar_resultados',
-                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.contar', 'inventario.ajustar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.cierres.ver', 'inventario.cierres.cerrar',
+                    'inventario.ver', 'inventario.almacenes.ver', 'inventario.niveles.gestionar', 'inventario.reservas.crear', 'inventario.reservas.liberar', 'inventario.contar', 'inventario.ajustar', 'inventario.aprobar_ajustes', 'inventario.lotes.seleccion_manual', 'inventario.lotes.gestionar', 'inventario.lotes.dar_baja', 'inventario.cierres.ver', 'inventario.cierres.cerrar', 'inventario.recalculos.simular',
                     'compras.ver', 'compras.aprobar', 'compras.anular', 'compras.importaciones.ver',
                     'compras.facturas.ver',
                     'ventas.ver', 'ventas.aprobar', 'ventas.servicios.registrar', 'ventas.descuentos.aplicar', 'ventas.anular',

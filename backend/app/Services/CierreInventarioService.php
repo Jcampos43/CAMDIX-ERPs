@@ -14,6 +14,8 @@ use Illuminate\Validation\ValidationException;
 
 class CierreInventarioService
 {
+    public function __construct(private readonly VersionKardexInventarioQuery $versionKardex) {}
+
     /**
      * Toma un snapshot operativo del Kardex al cierre inclusivo del periodo.
      * La fila de empresa es el primer bloqueo, el mismo orden que usan las escrituras
@@ -137,25 +139,20 @@ class CierreInventarioService
     /** @return array{sha256: string, detalles: array<int, array<int, array<string, mixed>>>} */
     private function crearSnapshot(Empresa $empresa, string $corte): array
     {
-        $ultimos = DB::table('movimientos_inventario')
-            ->selectRaw('empresa_id, almacen_id, producto_id, MAX(id) as movimiento_id')
-            ->where('empresa_id', $empresa->getKey())
-            ->where('created_at', '<=', $corte)
-            ->groupBy('empresa_id', 'almacen_id', 'producto_id');
+        $ultimos = $this->versionKardex->ultimosMovimientosAlCorte($empresa, $corte);
 
-        $consulta = DB::table('movimientos_inventario as m')
-            ->joinSub($ultimos, 'u', fn ($join) => $join->on('u.movimiento_id', '=', 'm.id'))
+        $consulta = DB::query()->fromSub($ultimos, 'u')
             ->join('almacenes as a', function ($join): void {
-                $join->on('a.empresa_id', '=', 'm.empresa_id')->on('a.id', '=', 'm.almacen_id');
+                $join->on('a.empresa_id', '=', 'u.empresa_id')->on('a.id', '=', 'u.almacen_id');
             })
             ->join('productos as p', function ($join): void {
-                $join->on('p.empresa_id', '=', 'm.empresa_id')->on('p.id', '=', 'm.producto_id');
+                $join->on('p.empresa_id', '=', 'u.empresa_id')->on('p.id', '=', 'u.producto_id');
             })
-            ->where('m.empresa_id', $empresa->getKey())
-            ->orderBy('m.almacen_id')
-            ->orderBy('m.producto_id')
+            ->where('u.empresa_id', $empresa->getKey())
+            ->orderBy('u.almacen_id')
+            ->orderBy('u.producto_id')
             ->select([
-                'm.empresa_id', 'm.almacen_id', 'm.producto_id', 'm.cantidad_posterior', 'm.costo_promedio_posterior',
+                'u.empresa_id', 'u.almacen_id', 'u.producto_id', 'u.cantidad', 'u.costo_promedio',
                 'a.codigo as almacen_codigo', 'a.nombre as almacen_nombre',
                 'p.codigo as producto_codigo', 'p.nombre as producto_nombre',
             ]);
@@ -165,8 +162,8 @@ class CierreInventarioService
         $consulta->chunk(500, function ($filas) use (&$detalles, $sha256): void {
             $lote = [];
             foreach ($filas as $fila) {
-                $cantidad = (string) $fila->cantidad_posterior;
-                $costoPromedio = (string) $fila->costo_promedio_posterior;
+                $cantidad = (string) $fila->cantidad;
+                $costoPromedio = (string) $fila->costo_promedio;
                 $costoTotal = (string) BigDecimal::of($cantidad)
                     ->multipliedBy($costoPromedio)
                     ->toScale(10, RoundingMode::HalfUp);

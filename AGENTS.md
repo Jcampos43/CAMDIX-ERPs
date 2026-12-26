@@ -1289,3 +1289,15 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - El corte del 2026-12-25 encontró `camdix_erp`, MariaDB 10.4.32, en 115 Ran / 2 Pending: `2026_12_25_040000_create_anulaciones_facturas_proveedor_table.php` y `2026_12_25_050000_grant_borrador_cancellation_permissions.php`. Las 15 pendientes anteriores están aplicadas. Ambas migraciones nuevas se aplicaron solo al esquema aislado existente; requieren su propio preflight y respaldo restaurable antes de tocar la base principal.
 - La nueva prueba `laravel-caja-desactivacion-concurrencia.spec.js` ejecuta dos conexiones InnoDB y conserva fixtures; usar únicamente un esquema aislado existente permitido por este archivo. No inferir concurrencia real desde SQLite.
 - Cierre del bloque: PHPUnit completo **659/659, 8,432 aserciones** con PHP 8.3.37; `FacturasProveedorApiTest` 13/13. E2E real caja, cierre y fabricación pasaron dirigidas. La corrida Playwright completa registra 241 aprobadas, 20 integraciones opt-in omitidas y un fallo flaky repetido con éxito; no presentar el lote real consolidado 20 como 20/20.
+
+## Replay retroactivo de inventario - reglas permanentes
+
+- Un movimiento tiene created_at de registro y fecha efectiva separada. No editar la fecha original de registro ni las asignaciones de lote/serie para simular una correccion.
+- El orden historico debe ser determinista: fecha efectiva UTC y, como desempate estable, ID del movimiento.
+- Todo cambio retroactivo es una simulacion seguida de aplicacion con hash, motivo, idempotency key, bloqueo por empresa y una version inmutable. Los lectores de saldos/Kardex deben resolver la version activa en una consulta consistente y nunca ver una publicacion parcial.
+- Recalcular existencia fisica y costo promedio movil en el mismo orden; rechazar saldo negativo en cualquier punto. Conservar las asignaciones fisicas originales y reportar incompatibilidades de lote, serie o vencimiento.
+- No modificar asientos contables definitivos ni snapshots de fabricacion. Devolver impactos para regularizacion explicita.
+- No atravesar un periodo de inventario cerrado. Exigir el flujo existente de reapertura autorizado antes de cambiar su secuencia.
+- Para MariaDB 10.4, usar DATETIME para fechas/hora que deben admitir null o carecen de default explicito; no asumir que TIMESTAMP NOT NULL sin default es valido.
+- Las pruebas de carrera usan exclusivamente esquemas MariaDB aislados autorizados y conservan fixtures; SQLite no demuestra locking InnoDB. El harness del replay es backend/tests/Support/mariadb_concurrencia_recalculo_inventario.php.
+- Las migraciones del replay no se aplican automaticamente a camdix_erp: primero clasificar datos, realizar y verificar respaldo restaurable y validar el destino.

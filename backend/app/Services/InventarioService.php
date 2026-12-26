@@ -18,6 +18,7 @@ use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Closure;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 
 class InventarioService
@@ -1444,12 +1445,17 @@ class InventarioService
     /** @param array<string, mixed> $datos */
     private function crearOperacion(Empresa $empresa, User $usuario, string $tipo, array $datos): OperacionInventario
     {
-        return $empresa->operacionesInventario()->create([
+        $campos = [
             'usuario_id' => $usuario->getKey(),
             'tipo' => $tipo,
             'referencia' => $datos['referencia'] ?? null,
             'observacion' => $datos['observacion'] ?? null,
-        ]);
+        ];
+        if (Schema::hasColumn('operaciones_inventario', 'fecha_efectiva')) {
+            $campos['fecha_efectiva'] = now();
+        }
+
+        return $empresa->operacionesInventario()->create($campos);
     }
 
     private function rechazarSiHayAjustePendiente(Empresa $empresa, Almacen $almacen, Producto $producto): void

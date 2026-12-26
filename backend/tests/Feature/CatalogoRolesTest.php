@@ -130,6 +130,17 @@ class CatalogoRolesTest extends TestCase
         );
     }
 
+    public function test_permisos_de_recalculo_son_separados_por_nivel_de_riesgo(): void
+    {
+        $roles = CatalogoPermisos::rolesIniciales();
+
+        $this->assertContains('inventario.recalculos.simular', $roles['gerente']['permisos']);
+        $this->assertContains('inventario.recalculos.ejecutar', $roles['gerente']['permisos']);
+        $this->assertContains('inventario.recalculos.simular', $roles['supervisor']['permisos']);
+        $this->assertNotContains('inventario.recalculos.ejecutar', $roles['supervisor']['permisos']);
+        $this->assertNotContains('inventario.recalculos.ejecutar', $roles['almacenero']['permisos']);
+    }
+
     public function test_empresa_sin_administrador_valido_no_se_repara_ni_se_modifica(): void
     {
         $empresa = $this->crearEmpresa('80333333331');

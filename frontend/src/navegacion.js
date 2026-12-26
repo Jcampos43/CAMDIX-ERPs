@@ -18,6 +18,7 @@ export const RUTAS_ERP = [
   { key: 'kardex', page: 'kardex', label: 'Kardex', group: 'almacenes', route: 'almacenes/kardex', icon: 'layers' },
   { key: 'trazabilidad_inventario', page: 'trazabilidad_inventario', label: 'Lotes, series y vencimientos', group: 'almacenes', route: 'almacenes/trazabilidad', icon: 'box' },
   { key: 'cierres_inventario', page: 'cierres_inventario', label: 'Cierres de inventario', group: 'almacenes', route: 'almacenes/cierres', icon: 'document' },
+  { key: 'recalculos_inventario', page: 'recalculos_inventario', label: 'Recálculo retroactivo', group: 'almacenes', route: 'almacenes/recalculo-retroactivo', icon: 'layers' },
   { key: 'fabricacion_formulas', page: 'fabricacion_formulas', label: 'Fórmulas de producción', group: 'almacenes', route: 'almacenes/formulas-de-produccion', icon: 'layers' },
   { key: 'fabricacion_ordenes', page: 'fabricacion_ordenes', label: 'Órdenes de producción', group: 'almacenes', route: 'almacenes/ordenes-de-produccion', icon: 'check' },
   { key: 'reporte_fabricacion', page: 'reporte_fabricacion', label: 'Reporte de fabricación', group: 'almacenes', route: 'almacenes/reporte-de-fabricacion', icon: 'chart' },

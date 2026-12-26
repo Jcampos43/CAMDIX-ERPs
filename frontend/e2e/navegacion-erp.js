@@ -16,6 +16,7 @@ const ITEMS = [
   { label: 'Niveles de stock', route: 'almacenes/niveles-de-stock', group: 'Almacenes', aliases: ['Niveles de stock'] },
   { label: 'Trazabilidad de inventario', route: 'almacenes/trazabilidad', group: 'Almacenes', aliases: ['Lotes, series y vencimientos', 'Trazabilidad de inventario'] },
   { label: 'Kardex', route: 'almacenes/kardex', group: 'Almacenes', aliases: ['Kardex'] },
+  { label: 'Recálculo retroactivo', route: 'almacenes/recalculo-retroactivo', group: 'Almacenes', aliases: ['Recálculo retroactivo'] },
   { label: 'Fórmulas de producción', route: 'almacenes/formulas-de-produccion', group: 'Almacenes', aliases: ['Fórmulas de producción'] },
   { label: 'Órdenes de producción', route: 'almacenes/ordenes-de-produccion', group: 'Almacenes', aliases: ['Órdenes de producción'] },
   { label: 'Seguimiento de importaciones', route: 'compras/importaciones', group: 'Compras', aliases: ['Seguimiento de importaciones', 'Importaciones'] },

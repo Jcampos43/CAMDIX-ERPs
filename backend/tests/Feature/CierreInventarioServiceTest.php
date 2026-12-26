@@ -40,6 +40,9 @@ class CierreInventarioServiceTest extends TestCase
             // 02:00 UTC del día siguiente sigue dentro del día local de Lima.
             'created_at' => CarbonImmutable::parse($fin, 'UTC')->addDay()->setTime(2, 0)->format('Y-m-d H:i:s'),
         ]);
+        DB::table('operaciones_inventario')->where('id', $operacion->id)->update([
+            'fecha_efectiva' => CarbonImmutable::parse($fin, 'UTC')->addDay()->setTime(2, 0)->format('Y-m-d H:i:s'),
+        ]);
 
         $resultado = app(CierreInventarioService::class)->cerrar(
             $empresa,
@@ -77,6 +80,9 @@ class CierreInventarioServiceTest extends TestCase
         [$inicio, $fin] = $this->periodoFinalizado($empresa);
         DB::table('movimientos_inventario')->where('id', $operacion->movimientos()->firstOrFail()->id)->update([
             'created_at' => $fin.' 12:00:00',
+        ]);
+        DB::table('operaciones_inventario')->where('id', $operacion->id)->update([
+            'fecha_efectiva' => $fin.' 12:00:00',
         ]);
         $servicio = app(CierreInventarioService::class);
 
