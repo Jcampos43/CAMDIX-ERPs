@@ -960,7 +960,9 @@ class SeguimientoImportacionApiTest extends TestCase
     public function test_gastos_importacion_preliminares_requieren_autenticacion(): void
     {
         $this->getJson('/api/compras/embarques/1/gastos-preliminares')->assertUnauthorized();
+        $this->getJson('/api/compras/embarques/1/documentos')->assertUnauthorized();
         $this->postJson('/api/compras/embarques/1/gastos-preliminares', [])->assertUnauthorized();
+        $this->postJson('/api/compras/embarques/1/documentos', [])->assertUnauthorized();
         $this->getJson('/api/compras/embarques/1/liquidaciones-preliminares')->assertUnauthorized();
         $this->postJson('/api/compras/embarques/1/liquidaciones-preliminares/simular', [])->assertUnauthorized();
         $this->getJson('/api/compras/embarques/1/gastos-preliminares/1/documentos')->assertUnauthorized();
@@ -1060,6 +1062,83 @@ class SeguimientoImportacionApiTest extends TestCase
         ])->assertForbidden();
         $this->solicitudConToken($tokenA)->getJson("/api/compras/embarques/{$embarqueA}/gastos-preliminares/{$gastoB}/documentos")->assertNotFound();
         $this->assertDatabaseCount('documentos_gastos_importacion_preliminares', 1);
+    }
+
+    public function test_documentos_generales_de_expediente_se_guardan_privados_y_son_inmutables_e_idempotentes(): void
+    {
+        Storage::fake('local');
+        [$empresa, $usuario, $token] = $this->prepararAdministrador('documentos-expediente');
+        [$orden] = $this->crearOrdenAprobada($empresa, $usuario, 'DOCUMENTOS-EXPEDIENTE');
+        $embarque = $this->crearSeguimiento($token, [$orden->getKey()], 'BL-DOCUMENTOS-EXPEDIENTE');
+        $ruta = "/api/compras/embarques/{$embarque}/documentos";
+        $contenido = "%PDF-1.4\nlista de empaque ficticia\n%%EOF";
+
+        $carga = $this->solicitudConToken($token)->post($ruta, [
+            'tipo_documento' => 'lista_empaque',
+            'archivo' => UploadedFile::fake()->createWithContent('packing-list.pdf', $contenido),
+        ])->assertCreated()
+            ->assertJsonPath('documento.tipo_documento', 'lista_empaque')
+            ->assertJsonPath('documento.nombre_original', 'packing-list.pdf')
+            ->assertJsonPath('documento.tipo_mime', 'application/pdf');
+        $documentoId = $carga->json('documento.id');
+        $this->assertArrayNotHasKey('ruta_privada', $carga->json('documento'));
+        $this->assertArrayNotHasKey('sha256', $carga->json('documento'));
+        $this->assertCount(1, Storage::disk('local')->allFiles('documentos-seguimiento-importacion'));
+
+        $this->solicitudConToken($token)->getJson($ruta)
+            ->assertOk()
+            ->assertJsonPath('documentos_seguimiento_importacion.total', 1)
+            ->assertJsonPath('documentos_seguimiento_importacion.data.0.id', $documentoId);
+        $this->solicitudConToken($token)->get("{$ruta}/{$documentoId}/descargar")
+            ->assertOk()
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $archivoPrivado = Storage::disk('local')->allFiles('documentos-seguimiento-importacion')[0];
+        $this->assertSame($contenido, Storage::disk('local')->get($archivoPrivado));
+
+        $this->solicitudConToken($token)->post($ruta, [
+            'tipo_documento' => 'otro',
+            'archivo' => UploadedFile::fake()->createWithContent('duplicado.pdf', $contenido),
+        ])->assertOk()->assertJsonPath('repetido', true)->assertJsonPath('documento.id', $documentoId);
+        $this->assertDatabaseCount('documentos_seguimientos_importacion', 1);
+        $this->assertCount(1, Storage::disk('local')->allFiles('documentos-seguimiento-importacion'));
+    }
+
+    public function test_documentos_generales_de_expediente_aislan_empresas_y_permisos(): void
+    {
+        Storage::fake('local');
+        [$empresaA, $usuarioA, $tokenA] = $this->prepararAdministrador('documentos-expediente-a');
+        [$empresaB, $usuarioB, $tokenB] = $this->prepararAdministrador('documentos-expediente-b');
+        [$ordenA] = $this->crearOrdenAprobada($empresaA, $usuarioA, 'DOCUMENTOS-EXP-A');
+        [$ordenB] = $this->crearOrdenAprobada($empresaB, $usuarioB, 'DOCUMENTOS-EXP-B');
+        $embarqueA = $this->crearSeguimiento($tokenA, [$ordenA->getKey()], 'BL-DOCUMENTOS-EXP-A');
+        $embarqueB = $this->crearSeguimiento($tokenB, [$ordenB->getKey()], 'BL-DOCUMENTOS-EXP-B');
+        $rutaA = "/api/compras/embarques/{$embarqueA}/documentos";
+
+        $documentoId = $this->solicitudConToken($tokenA)->post($rutaA, [
+            'tipo_documento' => 'conocimiento_embarque',
+            'archivo' => UploadedFile::fake()->createWithContent('bl.pdf', "%PDF-1.4\nBL ficticio\n%%EOF"),
+        ])->assertCreated()->json('documento.id');
+        $this->solicitudConToken($tokenB)->getJson($rutaA)->assertNotFound();
+        $this->solicitudConToken($tokenB)->get("{$rutaA}/{$documentoId}/descargar")->assertNotFound();
+
+        $lector = $this->tokenConPermisos($empresaA, 'lector-expediente-documentos', ['compras.importaciones.ver']);
+        $this->solicitudConToken($lector)->post($rutaA, [
+            'tipo_documento' => 'otro',
+            'archivo' => UploadedFile::fake()->createWithContent('sin-permiso.pdf', "%PDF-1.4\nfixture\n%%EOF"),
+        ])->assertForbidden();
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'empresa_id' => $empresaB->getKey(),
+            'tipo_documento' => 'otro',
+            'archivo' => UploadedFile::fake()->createWithContent('ajeno.pdf', "%PDF-1.4\nfixture\n%%EOF"),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'tipo_documento' => 'comprobante_fiscal_oficial',
+            'archivo' => UploadedFile::fake()->createWithContent('tipo-no-permitido.pdf', "%PDF-1.4\nfixture\n%%EOF"),
+        ])->assertUnprocessable()->assertJsonValidationErrors(['tipo_documento']);
+        $this->solicitudConToken($tokenB)->getJson("/api/compras/embarques/{$embarqueB}/documentos")
+            ->assertOk()->assertJsonPath('documentos_seguimiento_importacion.total', 0);
+        $this->assertDatabaseCount('documentos_seguimientos_importacion', 1);
     }
 
     private function prepararAdministrador(string $nombre): array

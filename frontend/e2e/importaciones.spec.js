@@ -7,7 +7,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   const permissions = ['compras.ver', 'compras.importaciones.ver', 'compras.importaciones.gestionar', 'reportes.exportar'];
   const purchase = { id: 601, numero: 'OC-0601', estado: 'aprobada', fecha: '2026-12-21', moneda: 'USD', tercero_id: 88, proveedor: { id: 88, razon_social: 'Proveedor demo S.A.C.' }, recepciones: [{ id: 711, numero: 'REC-0711', fecha: '2026-12-21', orden_compra_id: 601, orden_compra_numero: 'OC-0601' }] };
   const secondPurchase = { ...purchase, id: 602, numero: 'OC-0602', recepciones: [] };
-  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], liquidationPayload: null, liquidations: [], expenseSummaryRequests: [], expenseSummaryExports: [], expenseDocumentUpload: null, expenseDocuments: [], exportUrl: null, orderRequests: [] };
+  const state = { activa: false, shipments: [], createPayload: null, eventPayload: null, receiptPayload: null, expensePayload: null, expenses: [], liquidationPayload: null, liquidations: [], expenseSummaryRequests: [], expenseSummaryExports: [], expenseDocumentUpload: null, expenseDocuments: [], shipmentDocumentUpload: null, shipmentDocuments: [], exportUrl: null, orderRequests: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -52,6 +52,13 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
       return respond(route, 201, { seguimiento_importacion: shipment });
     }
     if (url.pathname === '/api/compras/embarques/801' && method === 'GET') return respond(route, 200, { seguimiento_importacion: state.shipments[0] });
+    if (url.pathname === '/api/compras/embarques/801/documentos' && method === 'GET') return respond(route, 200, { documentos_seguimiento_importacion: { data: state.shipmentDocuments, current_page: 1, last_page: 1, total: state.shipmentDocuments.length } });
+    if (url.pathname === '/api/compras/embarques/801/documentos' && method === 'POST') {
+      state.shipmentDocumentUpload = { contentType: request.headers()['content-type'], body: request.postData() };
+      state.shipmentDocuments = [{ id: 811, seguimiento_importacion_id: 801, tipo_documento: 'lista_empaque', nombre_original: 'lista-empaque.pdf', tipo_mime: 'application/pdf', tamano_bytes: 128, usuario: user, creado_en: '2026-12-24T12:00:00.000Z' }];
+      return respond(route, 201, { message: 'Documento del expediente registrado.', documento: state.shipmentDocuments[0], repetido: false });
+    }
+    if (url.pathname === '/api/compras/embarques/801/documentos/811/descargar' && method === 'GET') return route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'content-disposition': 'attachment; filename="lista-empaque.pdf"', 'x-content-type-options': 'nosniff' }, body: '%PDF-1.4 fixture' });
     if (url.pathname === '/api/compras/embarques/801/gastos-preliminares/resumen' && method === 'GET') {
       state.expenseSummaryRequests.push(url);
       return respond(route, 200, { resumen_gastos_importacion_preliminares: {
@@ -148,6 +155,17 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
     await expect(page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).resolves.toBe(true);
   }
   await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(detailDialog.getByText('Sin documentos adjuntos al expediente.')).toBeVisible();
+  await detailDialog.getByLabel('Tipo de documento').selectOption('lista_empaque');
+  await detailDialog.getByLabel('Adjuntar documento al expediente').setInputFiles({ name: 'lista-empaque.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fixture') });
+  await expect(detailDialog.getByText('lista-empaque.pdf')).toBeVisible();
+  expect(state.shipmentDocumentUpload.contentType).toContain('multipart/form-data; boundary=');
+  expect(state.shipmentDocumentUpload.body).toContain('tipo_documento');
+  expect(state.shipmentDocumentUpload.body).toContain('lista_empaque');
+  expect(state.shipmentDocumentUpload.body).not.toContain('empresa_id');
+  const descargaDocumentoExpediente = page.waitForEvent('download');
+  await detailDialog.getByRole('button', { name: 'Descargar' }).first().click();
+  expect((await descargaDocumentoExpediente).suggestedFilename()).toBe('lista-empaque.pdf');
   await detailDialog.getByLabel('Concepto').fill('Flete internacional de referencia');
   await detailDialog.getByLabel('Referencia de soporte').fill('COT-FLETE-01');
   await detailDialog.getByLabel('Fecha de referencia').fill('2026-12-21');
@@ -174,7 +192,7 @@ test('registra y actualiza seguimiento de importacion sin confundirlo con invent
   expect(state.expenseDocumentUpload.body).toContain('factura-flete.pdf');
   expect(state.expenseDocumentUpload.body).not.toContain('empresa_id');
   const descargaDocumento = page.waitForEvent('download');
-  await detailDialog.getByRole('button', { name: 'Descargar' }).click();
+  await detailDialog.getByRole('button', { name: 'Descargar' }).last().click();
   expect((await descargaDocumento).suggestedFilename()).toBe('factura-flete.pdf');
   const tablaResumen = detailDialog.getByRole('table', { name: /Resumen de gastos de importación por moneda/ });
   await expect(tablaResumen).toContainText('125.50');
