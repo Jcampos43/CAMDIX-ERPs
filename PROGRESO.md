@@ -3773,3 +3773,11 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Frontend unitario: **26/26**; Playwright: **244 aprobadas / 21 omitidas** (integraciones opt-in que requieren entornos aislados); ESLint, build Vite, Pint y `git diff --check` aprobados.
 - No se ejecutaron migraciones en MariaDB principal: `camdix_erp` continúa **117 Ran / 2 Pending**, ambas migraciones aditivas del replay. El esquema aislado del replay conserva **119 Ran / 0 Pending**.
 - Estado: validación XSD estructural de Invoice/CreditNote/DebitNote implementada, sin almacenamiento ni emisión. No implica conformidad SUNAT. El ERP conserva pendientes funcionales y profesionales de la matriz; no se declara 100%.
+
+## Instalación local del replay y verificación MariaDB - 2026-12-26
+
+- `camdix_erp` se clasificó sin imprimir datos: 161 tablas, 210 filas; `users`, PAT, recuperación, empresas, membresías, plataforma y sesiones sin registros. Como una fila de caché no se inspeccionó y el esquema global conserva configuración/permisos, se cifró el respaldo con DPAPI CurrentUser; el SQL en claro solo se mantuvo en memoria.
+- Se generó `D:\CAMDIX-ERP\backups\camdix_erp_pre_replay_20261226_214113_0ce398b2.sql.dpapi` (SHA-256 cifrado `a2118f6d651e709a30030ca90c3db74db122e631e1f16b653d100e7a1d5a5f97`). El roundtrip DPAPI coincidió y se restauró en el esquema nuevo `camdix_restoreverify_replay_20261226_0ce398b2`; 161 tablas y todos sus conteos coincidieron, total 210 filas. Ambos artefactos se conservan fuera de Git.
+- `migrate --pretend` revisó las dos rutas autorizadas. Se aplicaron individualmente `2026_12_26_010000_create_versioned_inventory_recalculations.php` y `2026_12_26_090000_grant_inventario_recalculos_permissions.php` a `camdix_erp`; `migrate:status` terminó **119 Ran / 0 Pending**.
+- Verificación SQL: `fecha_efectiva` es `DATETIME NULL`; existen las tres tablas de recálculo, cinco índices esperados, nueve claves foráneas y los dos permisos del módulo con guard `web`.
+- La suite backend completa volvió a correr con PHP 8.3.37 después de la migración: **691 aprobadas, 8,695 aserciones**, sin fallos.

@@ -2716,7 +2716,9 @@ Continuacion: concluir Playwright/calidad, revisar la matriz funcional completa 
 
 CreditNote y DebitNote ya se verifican contra los XSD normativos OASIS UBL 2.1 fijados localmente por manifiesto y checksum. Invoice conserva su set estructural SUNAT SFS 2.8. La API/UX no guardan XML, no firman ni transmiten; esto no valida el perfil fiscal peruano. Regresión: backend 691/691 (8,695 aserciones), frontend 26/26, Playwright 244 aprobadas / 21 opt-in omitidas, Pint, ESLint, Vite build y diff-check aprobados.
 
-Pendiente de infraestructura: `camdix_erp` continúa 117 Ran / 2 Pending (migraciones aditivas del replay). No ejecutar hasta clasificar datos y realizar/verificar un respaldo previo restaurable específico. No hay push ni nueva etiqueta candidata; permanecen brechas funcionales en la matriz.
+Preflight y migración local completados: `camdix_erp` quedó 119 Ran / 0 Pending tras clasificar datos con agregados, crear un respaldo DPAPI y cotejar restauración en un esquema nuevo. Evidencia del artefacto y conteos en MATRIZ_COBERTURA_FUNCIONAL.md. No hay push ni nueva etiqueta candidata; permanecen brechas y condiciones pendientes en la matriz.
+
+La regresión backend posterior a la migración terminó en **691/691 (8,695 aserciones)**. Frontend 26/26, Playwright 244 aprobadas / 21 omitidas, ESLint, build Vite, Pint y diff-check también pasaron en el cierre del bloque. La revisión actual de la matriz deja visibles por separado los trabajos dependientes de aprobación profesional, artefactos oficiales, servicios externos, aceptación manual e infraestructura; no se declara 100% mientras siga incompleta la cobertura funcional o la integración.
 
 ## Historial de versiones del replay de inventario - 2026-12-26
 

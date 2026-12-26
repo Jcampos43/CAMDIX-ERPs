@@ -1,6 +1,6 @@
 # Matriz funcional de CAMDIX ERP
 
-**Corte tecnico:** 2026-12-26. MariaDB principal camdix_erp: **117 Ran / 2 Pending** (solo las dos migraciones aditivas del replay; sin ejecutar). Esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion.
+**Corte tecnico:** 2026-12-26. MariaDB principal camdix_erp: **119 Ran / 0 Pending**. Esquema ficticio aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. La matriz separa programacion, integracion, aprobacion profesional, aceptacion y produccion.
 
 ## Cobertura por módulo
 
@@ -11,7 +11,7 @@
 | Maestros y configuración | **Implementado para las necesidades empresariales presentes** | Terceros, productos/servicios, categorías, unidades, almacenes, sucursales, parámetros y series; Feature CRUD y E2E comerciales/inventario. | Fuentes tributarias/catálogos fiscales completos necesitan validación oficial; no inferir código SUNAT por formato. |
 | Comercial | **Parcial** | Cotizaciones, pedidos, despachos, entregas de servicios, listas de precios, descuentos, cantidades bonificadas separadas de cobrables, documentos comerciales no fiscales, CxC, devoluciones, notas de crédito y débito internas con reversión; `VentasApiTest`, `CotizacionesApiTest`, `DocumentosFinancierosVentaApiTest`. | Factura/boleta fiscal y documentos fiscales de bonificación requieren artefactos y validación SUNAT. La bonificación actual es una condición comercial interna no fiscal. |
 | Compras | **Operativa; reconocimiento de deuda separado** | Solicitudes borrador→enviada→aprobada/rechazada→orden borrador, órdenes, recepciones, facturas de proveedor, devoluciones y pagos; anticipos como pagos no aplicados que se pueden aplicar idempotentemente al confirmar CxP. La anulación de borrador de factura es idempotente y append-only; Feature `FacturasProveedorApiTest` y E2E real dirigida actualizada. | La CxP nace solo al confirmar factura. No hay expediente separado de anticipos porque el flujo actual conserva pago, proveedor y aplicación a documentos; un cambio requiere una definición funcional distinta. |
-| Almacenes e inventario | **Parcial; replay retroactivo versionado implementado** | Kardex físico/valorizado por versión activa; orden determinista por fecha efectiva + ID; recálculo de promedio móvil; simulación, diferencias, hash e idempotencia; saldo negativo, periodos cerrados, lotes/series/vencimientos e impactos sin mutación de documentos profesionales. Historial y detalle API paginados, tenant-scoped y visibles en UI; Feature, E2E real y carrera MariaDB/InnoDB separados. | El replay no modifica asientos ni snapshots de fabricación. Las dos migraciones del motor siguen pendientes en camdix_erp; no se aplicaron sin clasificación de datos y respaldo restaurable. Aceptación manual permanece pendiente.
+| Almacenes e inventario | **Parcial; replay retroactivo versionado implementado e instalado** | Kardex físico/valorizado por versión activa; orden determinista por fecha efectiva + ID; recálculo de promedio móvil; simulación, diferencias, hash e idempotencia; saldo negativo, periodos cerrados, lotes/series/vencimientos e impactos sin mutación de documentos profesionales. Historial y detalle API paginados, tenant-scoped y visibles en UI; Feature, E2E real y carrera MariaDB/InnoDB separados. | El replay no modifica asientos ni snapshots de fabricación. `camdix_erp` ya tiene las dos migraciones aplicadas; aceptación manual permanece pendiente.
 | Fabricación | **Parcial; valuación definitiva bloqueada** | Fórmulas versionadas, órdenes, reservas, consumo real, mermas, avances/reversiones y snapshots versionados de simulación de costo/WIP con entradas, hash e idempotencia. Los reportes de materiales ahora comparan cantidades por material/unidad y sus diferencias, sin sumar unidades incompatibles; `SimulacionCostoProduccionServiceTest`, `OrdenesProduccionPlanificacionApiTest`, `ReporteFabricacionOperativaTest` y E2E dirigida. | Recepción valorizada, WIP liquidado, costo y variaciones no se contabilizan hasta aprobación profesional de política, capacidad y reglas. |
 | Importaciones | **Operativa en gestión documental y cálculo preliminar** | Expedientes, enlaces a órdenes/recepciones, eventos inmutables, gastos, adjuntos privados de gasto y expediente, reparto preliminar por cantidad/valor/peso/volumen, simulaciones versionadas e idempotentes; `SeguimientoImportacionApiTest`, `PoliticaContableApiTest`, `laravel-contabilidad-importaciones-preliminares.spec.js`. Migración de adjuntos generales aplicada en MariaDB. | Capitalizar costos, reconocer tributos/tipo de cambio y crear CxP final requieren política profesional y evidencia externa; las simulaciones no alteran existencias ni asientos. |
 | Tesorería, CxC y CxP | **Parcial, cobertura operativa extensa** | Cuotas, cobros/pagos parciales y multdocumento, anticipos, reembolsos, caja, bancos, conciliación, transferencias FX, reporte operativo de diferencias por fuente y letras vinculadas a cuotas; `ReporteDiferenciasCambioOperativoTest`. | Diferencias cambiarias operativas no se publican en un mayor general; integración contable final requiere aprobación profesional. |
@@ -32,7 +32,7 @@
 ## Integración y bases
 
 - PHP oficial: D:\tools\php83\php.exe 8.3.37; MariaDB local XAMPP 10.4.32.
-- `camdix_erp`: **117 Ran / 2 Pending**. Las pendientes son las dos migraciones aditivas del replay; no se ejecutaron en la base principal. El respaldo citado abajo es anterior al replay y no se considera pre-migración para esas dos migraciones.
+- `camdix_erp`: **119 Ran / 0 Pending**. El respaldo DPAPI y la restauración previa al replay se detallan en la sección de instalación local al final de este documento.
 - Esquemas locales aislados conservados: `camdix_restoreverify_anulaciones_20261225_3837eaa5` (restauracion pre-migracion, 115 Ran); `camdix_erp_e2e_20261225_a917c2e4` (117 Ran); `camdix_erp_concurrency_test_20261225_a917c2e4` (117 Ran, fixtures ficticios y E2E). No limpiar ni reutilizar con datos reales.
 - E2E reales React-Laravel-MariaDB: **20/20 casos aprobados** en ocho tandas seriales contra `camdix_erp_concurrency_test_20261225_a917c2e4`, por el throttle real de registro; se usaron dos servidores para los casos concurrentes y `--trace=off`. No se altero el throttle ni se apunto a `camdix_erp`.
 - PHP 8.3.37: suite backend completa **664/664 (8,500 aserciones)**; frontend unitario **26/26**. Playwright UI general previo **241 aprobados / 20 opt-in omitidos / 1 flaky que paso al repetir**; ademas los 20 casos reales de MariaDB opt-in aprobaron 20/20 en ocho tandas seriales. No se modifico codigo fuente en esta validacion; `git diff --check` pasa.
@@ -43,7 +43,7 @@
 | Indicador | Estado actual |
 |---|---|
 | A. Programación funcional | Amplia cobertura. **No está al 100%**: las brechas por módulo arriba aún incluyen código faltante además de validaciones. |
-| B. Integración técnica | MariaDB principal: **117 Ran / 2 Pending** (las dos migraciones aditivas del replay); esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. PHP 8.3.37: **691/691, 8,695 aserciones**; frontend **26/26**; Playwright general **244 aprobadas / 21 omitidas**. E2E real del historial **1/1**, replay **1/1**, UBL dirigido **1/1** y concurrencia InnoDB **aprobada** en ejecuciones aisladas separadas.
+| B. Integración técnica | MariaDB principal: **119 Ran / 0 Pending**; esquema aislado camdix_erp_concurrency_test_20261226_recalculo_83c1: **119 Ran / 0 Pending**. PHP 8.3.37: **691/691, 8,695 aserciones**; frontend **26/26**; Playwright general **244 aprobadas / 21 omitidas**. E2E real del historial **1/1**, replay **1/1**, UBL dirigido **1/1** y concurrencia InnoDB **aprobada** en ejecuciones aisladas separadas.
 | C. Validación contable/tributaria | Pendiente para PCGE/mapeos, WIP, recepción valorizada, liquidaciones y comprobantes fiscales. |
 | D. Aceptación del usuario | Pendiente; queda para el recorrido paso a paso con el usuario. |
 | E. Preparación para producción | Pendiente; este trabajo es local y no se desplegó. |
@@ -69,6 +69,16 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Reportes y exportaciones | 76% |
 | Administración SaaS | 80% |
 | Seguridad, rendimiento y producción | 75% |
+
+Las cifras de programación son aproximaciones contra el alcance completo de cada módulo y se basan en funcionalidades cubiertas, no en la cantidad de pruebas. Un porcentaje menor a 100 puede incluir tanto capacidad aún no implementada como flujos que no se deben cerrar sin una política profesional, artefacto oficial, proveedor/configuración externa, aceptación del usuario o infraestructura. Las filas superiores describen cuál condición aplica.
+
+## Clasificación de brechas tras revisar los módulos
+
+- **Dependientes de aprobación profesional:** posting y ledger PCGE, estados/cierres oficiales, recepción valorizada/WIP/liquidación de fabricación, y capitalización definitiva de costos de importación.
+- **Dependientes de validación tributaria y evidencia oficial:** perfil SUNAT, catálogos/reglas, firmas/certificados, CDR, transmisión, reintentos fiscales y guías fiscales. La validación XSD genérica ya implementada no reemplaza esa revisión.
+- **Dependientes de servicios externos:** entrega real de invitaciones/recuperación por correo y pasarela de suscripción; requieren un proveedor y un entorno aislado configurado.
+- **Dependientes de infraestructura/aceptación:** TLS, dominio, secretos, monitoreo, RPO/RTO y despliegue; más aceptación manual de recorridos y lector de pantalla.
+- No se identificó otra brecha con contrato de negocio suficiente y completamente independiente de esas condiciones en la matriz vigente. El próximo trabajo debe salir de una nueva especificación verificable o de un defecto reproducible, no de inventar reglas.
 
 ## Bloque funcional y de integración — 2026-12-25
 
@@ -220,4 +230,10 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 
 - Se añadieron XSD OASIS UBL 2.1 de CreditNote y DebitNote, descargados del release OS oficial. Las 13 dependencias comunes coinciden por SHA-256 con los XSD UBL 2.1 retenidos; manifiesto local verifica 15 assets y checksums raíz fijados en código.
 - La API detecta Invoice/CreditNote/DebitNote por raíz y namespace; Invoice conserva su validación específica con SUNAT SFS 2.8. La UI identifica claramente la fuente del esquema. No se persiste XML, no hay generación/transmisión, y emisión fiscal permanece deshabilitada.
-- Evidencia dirigida: DocumentosFinancierosVentaApiTest **20/20, 380 aserciones**; Playwright UI **1/1**. Regresión posterior: suite backend **691/691 (8,695 aserciones)**; frontend **26/26**; Playwright **244 aprobadas / 21 omitidas**. Las omitidas requieren servicios o esquemas aislados optativos y no se cuentan como aprobadas. Pint, ESLint, Vite build y `git diff --check` pasaron. MariaDB principal sigue en **117 Ran / 2 Pending**; esta etapa no ejecutó migraciones.
+- Evidencia dirigida: DocumentosFinancierosVentaApiTest **20/20, 380 aserciones**; Playwright UI **1/1**. Regresión posterior: suite backend **691/691 (8,695 aserciones)**; frontend **26/26**; Playwright **244 aprobadas / 21 omitidas**. Las omitidas requieren servicios o esquemas aislados optativos y no se cuentan como aprobadas. Pint, ESLint, Vite build y `git diff --check` pasaron. MariaDB principal quedó en **119 Ran / 0 Pending** tras instalar el replay.
+
+## Instalación local del replay - 2026-12-26
+
+- Se ejecutaron únicamente las rutas `2026_12_26_010000_create_versioned_inventory_recalculations.php` y `2026_12_26_090000_grant_inventario_recalculos_permissions.php`, después de revisar `migrate --pretend`.
+- Se verificó `operaciones_inventario.fecha_efectiva` como `DATETIME NULL`, las tres tablas nuevas, cinco índices de control, nueve claves foráneas y ambos permisos `web` del replay.
+- Respaldo DPAPI CurrentUser, sin dump SQL descifrado en disco: `D:\CAMDIX-ERP\backups\camdix_erp_pre_replay_20261226_214113_0ce398b2.sql.dpapi`, SHA-256 cifrado `a2118f6d651e709a30030ca90c3db74db122e631e1f16b653d100e7a1d5a5f97`. El hash del SQL después del roundtrip coincidió; la restauración de lectura se verificó en `camdix_restoreverify_replay_20261226_0ce398b2` con 161 tablas y conteos idénticos (210 filas).
