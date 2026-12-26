@@ -2694,3 +2694,12 @@ Se añadió consulta/exportación filtrada del historial de conteos, simulación
 Verificación: PHPUnit 642/642 (8,188 aserciones), frontend 26/26, ESLint, build Vite, Pint y `git diff --check`; E2E UI dirigida 1/1 por pantalla y E2E real de presentación financiera 1/1. Se han aprobado 19 pruebas de integración real únicas en corridas seriales separadas sobre `camdix_restoreverify_cierre_20261224_190922_2`. Ese esquema quedó 112 Ran/0 Pending; `camdix_erp` sigue 97 Ran/15 Pending y no fue migrada.
 
 Próximo paso: continuar con la siguiente función programable de la matriz sin repetir estos reportes. Mantener bloqueados el posting contable y la emisión fiscal hasta las aprobaciones pertinentes. Aceptación manual y preparación productiva continúan como indicadores separados.
+
+## Validación estructural UBL Invoice — 2026-12-25
+
+- Cerrada una pieza fiscal local: API/UI aceptan temporalmente un XML del documento financiero de venta y lo validan contra un XSD UBL 2.1 Invoice local, fijado por manifiesto y SHA-256.
+- No se interpreta como cumplimiento SUNAT: el validador no aplica el XLSX de reglas, no valida catálogos ni firma, no produce CDR y no emite ni guarda el XML.
+- El paquete fuente SFS 2.8 proviene del enlace de SUNAT; la descarga dedicada XSD dio HTTP 403. Se conservaron únicamente el XSD Invoice y 13 dependencias locales, no el paquete binario completo.
+- Evidencia: PHP 8.3.37, `artisan test` **664/664 (8,500 aserciones)**, Feature de documentos **17/17 (336)**, Playwright **1/1**, frontend **26/26**, Pint, ESLint, Vite build, route:list y diff-check aprobados. No se creó migración. Base principal 115 Ran / 2 Pending.
+- La descarga directa del ZIP XSL 2.1 oficial enlazado por SUNAT (actualización 2026-11-17) respondió HTTP 403; sin bytes no se puede fijar checksum ni verificar si se trata de un renderizador. El flujo actual tampoco persiste un XML UBL por empresa. Se requiere obtener el artefacto oficial desde una fuente verificable y diseñar la generación del XML desde snapshots y catálogos versionados antes de implementar transformación; no asumir que XSD basta. Continuar mientras tanto con otra brecha programable independiente.
+- En inventario, la fecha efectiva retroactiva sigue pendiente. No implementarla como simple campo: el orden del promedio ponderado exige una estrategia de replay/versionado y reconciliación.

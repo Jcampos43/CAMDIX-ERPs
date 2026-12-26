@@ -36,6 +36,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Confirmar un documento financiero expresamente no fiscal para una parte de lo atendido. Resultado: CxC y cuotas se crean una sola vez; segundo intento no duplica obligación/cantidades.
 - [ ] Registrar devolución parcial permitida y revisar stock/crédito comercial compensatorios. Revertirla siguiendo el orden exigido; historial original permanece.
 - [ ] Confirmar que la opción de nota de débito/facturación fiscal está ausente o bloqueada. No inventar comprobantes fiscales para pasar este paso.
+- [ ] En el detalle de un documento financiero no fiscal, cargar un XML UBL Invoice 2.1 estructuralmente válido y comprobar el resultado local. Repetir con XML malformado y DTD/ENTITY; deben fallar sin guardar el XML ni alterar CxC. El resultado XSD no acredita cumplimiento SUNAT ni habilita emisión.
 
 ## 4. Compras
 

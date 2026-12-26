@@ -8,10 +8,14 @@ use App\Models\PedidoVenta;
 use App\Models\Producto;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use App\Services\ValidacionXmlUblVentaService;
 use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -35,6 +39,107 @@ class DocumentosFinancierosVentaApiTest extends TestCase
     {
         $this->registrar->setPermissionsTeamId(null);
         parent::tearDown();
+    }
+
+    public function test_validacion_local_acepta_invoice_ubl_y_no_persiste_xml_ni_habilita_emision(): void
+    {
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml();
+        $documentosAntes = DB::table('documentos_financieros_venta')->count();
+        $cuentasAntes = DB::table('cuentas_por_cobrar')->count();
+        $cuotasAntes = DB::table('cuentas_por_cobrar_cuotas')->count();
+
+        $respuesta = $this->subirXml($token, (int) $documento->getKey(), $this->invoiceUblMinima())
+            ->assertOk()
+            ->assertJsonPath('validacion_estructural.valido', true)
+            ->assertJsonPath('validacion_estructural.tipo_documento', 'Invoice')
+            ->assertJsonPath('validacion_estructural.emision_fiscal_habilitada', false)
+            ->assertJsonPath('validacion_estructural.xml_persistido', false)
+            ->assertJsonPath('validacion_estructural.documento_financiero_id', $documento->getKey());
+
+        $this->assertSame([], $respuesta->json('validacion_estructural.hallazgos'));
+        $this->assertSame($documentosAntes, DB::table('documentos_financieros_venta')->count());
+        $this->assertSame($cuentasAntes, DB::table('cuentas_por_cobrar')->count());
+        $this->assertSame($cuotasAntes, DB::table('cuentas_por_cobrar_cuotas')->count());
+        $this->assertSame((int) $empresa->getKey(), (int) $documento->empresa_id);
+    }
+
+    public function test_validacion_local_reporta_xml_malformado_raiz_invalida_y_rechaza_doctype_xxe(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+        $urlId = (int) $documento->getKey();
+
+        $this->subirXml($token, $urlId, '<Invoice><cbc:ID>F001-1</Invoice>')
+            ->assertOk()
+            ->assertJsonPath('validacion_estructural.valido', false)
+            ->assertJsonFragment(['codigo' => 'xml_malformado']);
+
+        $this->subirXml($token, $urlId, '<Invoice xmlns="urn:incorrecto"><ID>F001-1</ID></Invoice>')
+            ->assertOk()
+            ->assertJsonPath('validacion_estructural.valido', false)
+            ->assertJsonFragment(['codigo' => 'raiz_ubl_no_admitida']);
+
+        $xxe = '<?xml version="1.0"?><!DOCTYPE Invoice [<!ENTITY xxe SYSTEM "file:///C:/Windows/win.ini">]><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><cbc:ID>&xxe;</cbc:ID></Invoice>';
+        $this->subirXml($token, $urlId, $xxe)
+            ->assertOk()
+            ->assertJsonPath('validacion_estructural.valido', false)
+            ->assertJsonFragment(['codigo' => 'declaracion_dtd_no_permitida'])
+            ->assertDontSee('for 16-bit app support');
+    }
+
+    public function test_validacion_local_rechaza_archivos_superiores_a_cinco_megabytes_antes_de_analizar(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+        $archivo = UploadedFile::fake()->createWithContent('grande.xml', str_repeat('x', 5 * 1024 * 1024 + 1));
+
+        $this->solicitudXml($token, (int) $documento->getKey(), $archivo)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['archivo_xml']);
+    }
+
+    public function test_validacion_local_falla_cerrado_si_un_xsd_local_no_coincide_con_su_checksum(): void
+    {
+        [, $token, $documento] = $this->prepararDocumentoXml();
+        $directorioTemporal = storage_path('framework/testing/sunat-ubl21-'.Str::uuid());
+        $this->assertTrue(File::copyDirectory(resource_path('sunat/ubl21'), $directorioTemporal));
+
+        try {
+            $ruta = $directorioTemporal.DIRECTORY_SEPARATOR.'common'.DIRECTORY_SEPARATOR.'UBL-CommonBasicComponents-2.1.xsd';
+            $original = file_get_contents($ruta);
+            $this->assertIsString($original);
+            $this->assertNotFalse(file_put_contents($ruta, $original."\n<!-- test checksum mismatch -->\n"));
+            $this->app->instance(ValidacionXmlUblVentaService::class, new ValidacionXmlUblVentaService($directorioTemporal));
+
+            $this->subirXml($token, (int) $documento->getKey(), $this->invoiceUblMinima())
+                ->assertServiceUnavailable();
+        } finally {
+            File::deleteDirectory($directorioTemporal);
+        }
+    }
+
+    public function test_validacion_local_respeta_autenticacion_permiso_y_aislamiento_del_documento(): void
+    {
+        [$empresaA, $tokenA, $documentoA] = $this->prepararDocumentoXml();
+        [$empresaB, $tokenB, $documentoB] = $this->prepararDocumentoXml('XML-OTRA');
+        $archivo = UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceUblMinima());
+
+        Auth::forgetGuards();
+        $this->withHeader('Authorization', '')
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/documentos-financieros-venta/'.$documentoA->getKey().'/preparacion-electronica/validar-xml', ['archivo_xml' => $archivo])
+            ->assertUnauthorized();
+
+        $this->solicitudXml($tokenA, (int) $documentoB->getKey(), UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceUblMinima()))
+            ->assertNotFound();
+
+        $usuario = User::factory()->create();
+        $empresaA->usuarios()->attach($usuario->getKey(), ['rol' => 'consulta', 'activo' => true]);
+        $tokenSinPermiso = $this->crearToken($usuario, $empresaA, 'xml-sin-permiso');
+        $this->solicitudXml($tokenSinPermiso, (int) $documentoA->getKey(), UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceUblMinima()))
+            ->assertForbidden();
+
+        $this->assertSame((int) $empresaB->getKey(), (int) $documentoB->empresa_id);
+        $this->assertNotSame((int) $empresaA->getKey(), (int) $empresaB->getKey());
+        $this->assertDatabaseCount('documentos_financieros_venta', 2);
     }
 
     public function test_solo_confirmar_el_documento_financiero_crea_cxc_y_el_reintento_es_idempotente(): void
@@ -791,6 +896,51 @@ class DocumentosFinancierosVentaApiTest extends TestCase
                 'cantidad' => $cantidad,
             ]],
         ];
+    }
+
+    private function prepararDocumentoXml(string $prefijo = 'XML'): array
+    {
+        [$empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto, $almacen] = $this->prepararCatalogo($empresa, $prefijo);
+        $this->registrarStock($token, $almacen, $producto, '1');
+        $pedido = $this->crearPedido($token, (int) $cliente->getKey(), [['producto_id' => $producto->getKey(), 'cantidad' => '1']]);
+        $this->despachar($token, $pedido, $producto, $almacen, '1', 'DESP-'.$prefijo);
+        $respuesta = $this->solicitudConToken($token)
+            ->postJson('/api/ventas/'.$pedido->getKey().'/documentos-financieros/confirmar', $this->datosDocumento($pedido, 'xml-'.$prefijo))
+            ->assertCreated();
+
+        return [$empresa, $token, DocumentoFinancieroVenta::query()->findOrFail($respuesta->json('documento.id'))];
+    }
+
+    private function invoiceUblMinima(): string
+    {
+        return <<<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+  <cbc:ID>F001-1</cbc:ID>
+  <cbc:IssueDate>2026-12-25</cbc:IssueDate>
+  <cac:AccountingSupplierParty><cac:Party/></cac:AccountingSupplierParty>
+  <cac:AccountingCustomerParty><cac:Party/></cac:AccountingCustomerParty>
+  <cac:LegalMonetaryTotal><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount><cbc:TaxExclusiveAmount currencyID="PEN">1.00</cbc:TaxExclusiveAmount><cbc:TaxInclusiveAmount currencyID="PEN">1.00</cbc:TaxInclusiveAmount><cbc:PayableAmount currencyID="PEN">1.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+  <cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="NIU">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount><cac:Item><cbc:Description>Artículo de prueba</cbc:Description></cac:Item><cac:Price><cbc:PriceAmount currencyID="PEN">1.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
+</Invoice>
+XML;
+    }
+
+    private function subirXml(string $token, int $documentoId, string $xml)
+    {
+        return $this->solicitudXml($token, $documentoId, UploadedFile::fake()->createWithContent('invoice.xml', $xml));
+    }
+
+    private function solicitudXml(string $token, int $documentoId, UploadedFile $archivo)
+    {
+        Auth::forgetGuards();
+
+        return $this->withToken($token)
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/documentos-financieros-venta/'.$documentoId.'/preparacion-electronica/validar-xml', [
+                'archivo_xml' => $archivo,
+            ]);
     }
 
     private function crearToken(User $usuario, Empresa $empresa, string $nombre): string

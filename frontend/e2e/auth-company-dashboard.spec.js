@@ -1101,6 +1101,20 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
       });
     }
 
+    if (path === '/api/documentos-financieros-venta/321/preparacion-electronica/validar-xml' && metodo === 'POST') {
+      return responder(200, {
+        validacion_estructural: {
+          valido: true,
+          tipo_documento: 'Invoice',
+          esquema: 'UBL 2.1 Invoice · esquema local de referencia',
+          emision_fiscal_habilitada: false,
+          xml_persistido: false,
+          documento_financiero_id: 321,
+          hallazgos: [],
+        },
+      });
+    }
+
     if (path === '/api/productos') {
       if (simularFalloIndicadorProductos && !controlIndicadorProductos.permitirRecuperacion) {
         controlIndicadorProductos.fallos += 1;
@@ -7075,8 +7089,17 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
   await expect(page.getByText('Falta definir una serie fiscal.')).toBeVisible();
   await expect(page.getByText('El Catálogo SUNAT 03 aplicable no está versionado ni verificado.')).toBeVisible();
   await expect(page.getByText(/obligaci.n existente: 654/)).toBeVisible();
+  await page.getByLabel('Archivo XML para validar').setInputFiles({
+    name: 'invoice.xml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from('<Invoice/>'),
+  });
+  await page.getByRole('button', { name: 'Validar XML localmente' }).click();
+  await expect(page.getByText('Estructura UBL 2.1 válida')).toBeVisible();
+  await expect(page.getByText(/emisión fiscal: no habilitada · XML persistido: no/)).toBeVisible();
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica' && metodo === 'GET')).toBe(true);
-  expect(api.solicitudes.some(({ path, metodo }) => path.includes('/preparacion-electronica') && metodo !== 'GET')).toBe(false);
+  expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica/validar-xml' && metodo === 'POST')).toBe(true);
+  expect(api.solicitudes.some(({ path, metodo }) => path.includes('/preparacion-electronica') && metodo !== 'GET' && !path.endsWith('/validar-xml'))).toBe(false);
 });
 
 test('administra parámetros generales con permisos y API de empresa activa', async ({ page }) => {

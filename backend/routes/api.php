@@ -193,6 +193,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/compras/embarques/{embarque}/costos-importacion/previsualizar', [PrevisualizacionCostosContablesController::class, 'importacionDesdeEmbarque']);
     Route::get('/documentos-financieros-venta', [DocumentoFinancieroVentaController::class, 'index']);
     Route::get('/documentos-financieros-venta/{documento}/preparacion-electronica', [DocumentoFinancieroVentaController::class, 'preparacionElectronica']);
+    Route::post('/documentos-financieros-venta/{documento}/preparacion-electronica/validar-xml', [DocumentoFinancieroVentaController::class, 'validarXmlUbl']);
     Route::get('/documentos-financieros-venta/{documento}', [DocumentoFinancieroVentaController::class, 'show']);
 
     Route::get('/empresa', [ConfiguracionEmpresaController::class, 'empresa']);

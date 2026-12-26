@@ -1,0 +1,88 @@
+﻿{
+    "purpose":  "Structural XML validation only; UBL CPE issuance remains disabled.",
+    "document_type":  "Invoice",
+    "ubl_version":  "2.1",
+    "source_archive":  {
+                           "file":  "SFS_v-2.8.zip",
+                           "url":  "https://www2.sunat.gob.pe/facturador/SFS_v-2.8.zip",
+                           "sha256":  "21B4B1E25E20C976021191BA332A3DA9723967597DFA1ACD7C628F0C97F9975D",
+                           "bytes":  94933657,
+                           "last_modified_utc":  "2026-12-22T11:32:06Z",
+                           "retrieved_local":  "2026-12-25",
+                           "dedicated_xsd_zip_url":  "https://cpe.sunat.gob.pe/sites/default/files/inline-files/Archivos%20XSD%20%281%29.zip",
+                           "dedicated_xsd_zip_access":  "HTTP 403 from official host during this task; no bytes were accepted from that URL."
+                       },
+    "root_schema":  "maindoc/UBL-Invoice-2.1.xsd",
+    "schema_files":  [
+                         {
+                             "path":  "common/CCTS_CCT_SchemaModule-2.1.xsd",
+                             "bytes":  45268,
+                             "sha256":  "DD546E4809DF86B6445589F69F0D6C9DF162840AE386574DDFC1DA7638103E15"
+                         },
+                         {
+                             "path":  "common/UBL-CommonAggregateComponents-2.1.xsd",
+                             "bytes":  2420444,
+                             "sha256":  "939172AD8DD057CD403E7F763F6532184DD5ED4B9DE24C42EBB35DB4792BA613"
+                         },
+                         {
+                             "path":  "common/UBL-CommonBasicComponents-2.1.xsd",
+                             "bytes":  219895,
+                             "sha256":  "BD4AD043EE1D9DA1C7F8018DABF739CFAFDFB59143D0D16B9EF769E6B7C408A7"
+                         },
+                         {
+                             "path":  "common/UBL-CommonExtensionComponents-2.1.xsd",
+                             "bytes":  9491,
+                             "sha256":  "AD7A4E490978ADFBCFC5EC0BB20941CF11AC960CCF0C4DE8791A7C731A8DBE87"
+                         },
+                         {
+                             "path":  "common/UBL-CommonSignatureComponents-2.1.xsd",
+                             "bytes":  5548,
+                             "sha256":  "3DB472305F029BBA5C1AE157BFD0178F715C3F9B94BD8E6C557DBCE5E88DA874"
+                         },
+                         {
+                             "path":  "common/UBL-ExtensionContentDataType-2.1.xsd",
+                             "bytes":  4314,
+                             "sha256":  "FCEE77A11870208E6377EA6311B9F2A050BCA24BDAD8606EA02D71E9F9E72F8D"
+                         },
+                         {
+                             "path":  "common/UBL-QualifiedDataTypes-2.1.xsd",
+                             "bytes":  3590,
+                             "sha256":  "7DCB156E610239C97AE70940CF4653B88E48C3595BF5F56A2204A32E2893E6CF"
+                         },
+                         {
+                             "path":  "common/UBL-SignatureAggregateComponents-2.1.xsd",
+                             "bytes":  7784,
+                             "sha256":  "17BB6B62D709B4FD81449A37655AF36AA6A1276AD4FDB1B2E249A5ED4B7C2172"
+                         },
+                         {
+                             "path":  "common/UBL-SignatureBasicComponents-2.1.xsd",
+                             "bytes":  4207,
+                             "sha256":  "CEF924D7BA3D1D8ADE14469325CDE1364F8C174E46F0198EC02DA8E9E748A489"
+                         },
+                         {
+                             "path":  "common/UBL-UnqualifiedDataTypes-2.1.xsd",
+                             "bytes":  27300,
+                             "sha256":  "09052D406B4293E2A5F9C2BFEE6DF10AD4D8D5F0B36E24A6349D7F7936D89EB6"
+                         },
+                         {
+                             "path":  "common/UBL-XAdESv132-2.1.xsd",
+                             "bytes":  21664,
+                             "sha256":  "A4F726BCF8CC3F7D9FFA4DAB99E005535A8E8B60DCED1E5D94578D2E05AFA96E"
+                         },
+                         {
+                             "path":  "common/UBL-XAdESv141-2.1.xsd",
+                             "bytes":  1316,
+                             "sha256":  "1FA4625E9CEFCB7A9ABB5AC1B64315547450031EECE8A55BD584E4BA4B79DBC1"
+                         },
+                         {
+                             "path":  "common/UBL-xmldsig-core-schema-2.1.xsd",
+                             "bytes":  10750,
+                             "sha256":  "101909C9F06456D61DDCC4FB982F1D40DC357B439F393B1A2EB46E42ACD60809"
+                         },
+                         {
+                             "path":  "maindoc/UBL-Invoice-2.1.xsd",
+                             "bytes":  60205,
+                             "sha256":  "8B60E21EFE6C3822DCB91CD69DF6B8677DF25DF1DFEEF7D7F379441FDE098D09"
+                         }
+                     ]
+}

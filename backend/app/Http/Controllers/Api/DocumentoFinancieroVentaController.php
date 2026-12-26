@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Services\DocumentoFinancieroVentaService;
 use App\Services\PreparacionElectronicaVentaService;
+use App\Services\ValidacionXmlUblVentaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -100,6 +101,24 @@ class DocumentoFinancieroVentaController extends Controller
 
         return response()->json([
             'preparacion' => $preparacion->evaluar($empresa, $registro),
+        ]);
+    }
+
+    public function validarXmlUbl(
+        Request $request,
+        string $documento,
+        ValidacionXmlUblVentaService $validacion,
+    ): JsonResponse {
+        $this->authorize('ventas.documentos_financieros.ver');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'archivo_xml' => ['required', 'file', 'extensions:xml', 'max:5120'],
+        ]);
+        $registro = $empresa->documentosFinancierosVenta()->whereKey($documento)->firstOrFail();
+
+        return response()->json([
+            'validacion_estructural' => $validacion->validar($empresa, $registro, $datos['archivo_xml']),
         ]);
     }
 
