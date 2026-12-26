@@ -110,6 +110,7 @@ test('reservas: React registra, Laravel valida y MariaDB conserva la disponibili
 
   await navegarA(page, /Ventas/);
   await expect(page.getByRole('heading', { name: 'Pedidos de venta' })).toBeVisible();
+  await page.getByPlaceholder('Buscar registros…').fill(pedido.numero);
   const fila = page.getByRole('row').filter({ hasText: pedido.numero });
   await expect(fila).toBeVisible({ timeout: 20_000 });
   await fila.getByRole('button', { name: `Ver detalle de Pedido ${pedido.numero}` }).click();

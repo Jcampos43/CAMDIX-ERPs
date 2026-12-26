@@ -2,23 +2,48 @@ import { expect, test } from '@playwright/test';
 import process from 'node:process';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
-
 test.skip(!enabled, 'Requires a local Laravel server connected to an isolated MariaDB schema.');
+test.use({ trace: 'off' });
 
 test('el portal administra y audita una empresa usando la API real', async ({ page }) => {
+  test.setTimeout(120_000);
+
   const email = process.env.CAMDIX_E2E_PLATFORM_EMAIL;
   const password = process.env.CAMDIX_E2E_PLATFORM_PASSWORD;
-  const companyId = process.env.CAMDIX_E2E_PLATFORM_COMPANY_ID;
-  const companyName = process.env.CAMDIX_E2E_PLATFORM_COMPANY_NAME;
 
   expect(email).toBeTruthy();
   expect(password).toBeTruthy();
-  expect(companyId).toMatch(/^\d+$/);
-  expect(companyName).toBeTruthy();
 
-  await page.addInitScript(() => {
-    window.sessionStorage.setItem('camdix_token', 'tenant-pat-kept-separate');
-  });
+  const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+  const nombreUsuario = `Operador SaaS E2E ${suffix}`;
+  const correoUsuario = `e2e-plataforma-tenant-${suffix}@camdix.test`;
+  const contrasenaUsuario = `Camdix-E2E-${suffix}-Segura`;
+  const companyName = `Empresa E2E plataforma ${suffix}`;
+  const numeroDocumento = `20${String(Date.now()).slice(-9)}`;
+
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Inicia sesión/ })).toBeVisible();
+  await page.getByRole('button', { name: /Crea una cuenta/ }).click();
+  await page.getByLabel('Nombre completo').fill(nombreUsuario);
+  await page.getByLabel('Correo electrónico').fill(correoUsuario);
+  await page.locator('input[type="password"]').nth(0).fill(contrasenaUsuario);
+  await page.locator('input[type="password"]').nth(1).fill(contrasenaUsuario);
+  await page.getByRole('button', { name: /Crear cuenta/ }).click();
+  await expect(page.getByRole('heading', { name: 'Registra tu empresa' })).toBeVisible({ timeout: 20_000 });
+  await page.getByLabel('Razón social').fill(companyName);
+  await page.getByLabel('Nombre comercial').fill(companyName);
+  await page.getByLabel('Número de documento').fill(numeroDocumento);
+  const respuestaEmpresaPendiente = page.waitForResponse((response) => (
+    new URL(response.url()).pathname === '/api/empresas' && response.request().method() === 'POST'
+  ));
+  await page.getByRole('button', { name: /Crear empresa/ }).click();
+  const respuestaEmpresa = await respuestaEmpresaPendiente;
+  expect(respuestaEmpresa.status()).toBe(201);
+  const empresaCreada = await respuestaEmpresa.json();
+  const companyId = String(empresaCreada.empresa.id);
+  await expect(page.locator('.welcome-block strong')).toHaveText(companyName);
+  const tenantToken = await page.evaluate(() => sessionStorage.getItem('camdix_token'));
+  expect(tenantToken).toBeTruthy();
 
   await page.goto('/plataforma');
   await expect(page.getByRole('heading', { name: 'Administración de plataforma' })).toBeVisible();
@@ -84,7 +109,7 @@ test('el portal administra y audita una empresa usando la API real', async ({ pa
   await page.getByRole('button', { name: 'Confirmar suspensión' }).click();
 
   await expect(fila.getByText('Suspendida')).toBeVisible();
-  expect(await page.evaluate(() => sessionStorage.getItem('camdix_token'))).toBe('tenant-pat-kept-separate');
+  expect(await page.evaluate(() => sessionStorage.getItem('camdix_token'))).toBe(tenantToken);
   expect(await page.evaluate(() => sessionStorage.getItem('camdix_plataforma_token'))).toBeTruthy();
 
   await page.getByRole('button', { name: 'Auditoría' }).click();

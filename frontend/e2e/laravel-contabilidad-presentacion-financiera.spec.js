@@ -4,6 +4,7 @@ import process from 'node:process';
 
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = (process.env.CAMDIX_E2E_API_URL || 'http://127.0.0.1:8000/api').replace(/\/$/, '');
+const apiBaseSecundaria = (process.env.CAMDIX_E2E_API_BASE_SECONDARY || process.env.CAMDIX_E2E_API_URL_ALT || apiBase).replace(/\/$/, '');
 
 // The registration credential and PAT are generated per run and must not be retained in a failure trace.
 test.use({ trace: 'off' });
@@ -47,6 +48,9 @@ test('Laravel real: configura y consulta presentación financiera preliminar por
 
   const periodo = await postJson('/contabilidad/periodos', { anio: 2026, mes: 12 });
   const periodoId = periodo.periodo_contable.id;
+  const periodoParaReabrir = await postJson('/contabilidad/periodos', { anio: 2026, mes: 11 });
+  const periodoParaReabrirId = periodoParaReabrir.periodo_contable.id;
+  await postJson(`/contabilidad/periodos/${periodoParaReabrirId}/cerrar`, {}, 200);
   const cuentaDebe = await postJson('/contabilidad/cuentas', {
     codigo: `E2E-${suffix}-D`,
     nombre: `Caja preliminar ${suffix}`,
@@ -57,7 +61,7 @@ test('Laravel real: configura y consulta presentación financiera preliminar por
     nombre: `Ingreso preliminar ${suffix}`,
     descripcion: 'Cuenta ficticia de prueba de integración.',
   });
-  await postJson(`/contabilidad/periodos/${periodoId}/comprobantes-borrador`, {
+  const comprobante = await postJson(`/contabilidad/periodos/${periodoId}/comprobantes-borrador`, {
     fecha,
     codigo_moneda: 'PEN',
     glosa: `Borrador ficticio para presentación financiera ${suffix}`,
@@ -108,4 +112,54 @@ test('Laravel real: configura y consulta presentación financiera preliminar por
   expect(contenido).toContain(cuentaDebe.cuenta_contable.codigo);
   expect(contenido).toContain(cuentaHaber.cuenta_contable.codigo);
   expect(contenido).toContain('125.50');
+
+  const filaPeriodo = page.getByRole('row').filter({ hasText: '2026-11' });
+  await expect(filaPeriodo.getByRole('cell', { name: 'cerrado' })).toBeVisible();
+  await filaPeriodo.getByRole('button', { name: 'Reabrir 2026-11' }).click();
+  await page.getByLabel('Motivo de reapertura del periodo 2026-11').fill('Corregir el cierre preliminar de integración.');
+  await page.getByRole('button', { name: 'Confirmar reapertura preliminar' }).click();
+  await expect(filaPeriodo.getByRole('cell', { name: 'abierto' })).toBeVisible();
+  await filaPeriodo.getByRole('button', { name: 'Historial de reaperturas (1)' }).click();
+  await expect(page.getByText('Corregir el cierre preliminar de integración.')).toBeVisible();
+  await expect(page.getByRole('cell', { name: nombreUsuario })).toBeVisible();
+
+  const periodoConcurrente = await postJson('/contabilidad/periodos', { anio: 2026, mes: 10 });
+  const periodoConcurrenteId = periodoConcurrente.periodo_contable.id;
+  await postJson(`/contabilidad/periodos/${periodoConcurrenteId}/cerrar`, {}, 200);
+  const solicitudReapertura = {
+    motivo: 'Reapertura concurrente idempotente de integración.',
+    clave_idempotencia: `e2e-reapertura-${suffix}`,
+  };
+  const respuestasReapertura = await Promise.all([
+    request.post(`${apiBase}/contabilidad/periodos/${periodoConcurrenteId}/reabrir`, { headers, data: solicitudReapertura }),
+    request.post(`${apiBaseSecundaria}/contabilidad/periodos/${periodoConcurrenteId}/reabrir`, { headers, data: solicitudReapertura }),
+  ]);
+  expect(respuestasReapertura.map((respuesta) => respuesta.status())).toEqual([200, 200]);
+  const cuerposReapertura = await Promise.all(respuestasReapertura.map((respuesta) => respuesta.json()));
+  expect(cuerposReapertura.map((cuerpo) => cuerpo.repetida).sort()).toEqual([false, true]);
+  expect(cuerposReapertura.every((cuerpo) => cuerpo.periodo_contable.estado === 'abierto')).toBe(true);
+  const historialConcurrente = await request.get(`${apiBase}/contabilidad/periodos/${periodoConcurrenteId}/reaperturas`, { headers });
+  expect(historialConcurrente.status()).toBe(200);
+  expect((await historialConcurrente.json()).reaperturas.total).toBe(1);
+
+  const comprobanteId = comprobante.comprobante_contable_borrador.id;
+  const solicitudCancelacion = {
+    motivo: 'Cancelación concurrente idempotente de comprobante preliminar.',
+    clave_idempotencia: `e2e-cancelacion-${suffix}`,
+  };
+  const respuestasCancelacion = await Promise.all([
+    request.post(`${apiBase}/contabilidad/comprobantes-borrador/${comprobanteId}/cancelar`, { headers, data: solicitudCancelacion }),
+    request.post(`${apiBaseSecundaria}/contabilidad/comprobantes-borrador/${comprobanteId}/cancelar`, { headers, data: solicitudCancelacion }),
+  ]);
+  expect(respuestasCancelacion.map((respuesta) => respuesta.status())).toEqual([200, 200]);
+  const cuerposCancelacion = await Promise.all(respuestasCancelacion.map((respuesta) => respuesta.json()));
+  expect(cuerposCancelacion.map((cuerpo) => cuerpo.repetida).sort()).toEqual([false, true]);
+  expect(cuerposCancelacion.every((cuerpo) => cuerpo.comprobante_contable_borrador.estado === 'cancelado')).toBe(true);
+  expect(new Set(cuerposCancelacion.map((cuerpo) => cuerpo.comprobante_contable_borrador.cancelacion.id)).size).toBe(1);
+  const comprobanteCancelado = await request.get(`${apiBase}/contabilidad/comprobantes-borrador/${comprobanteId}`, { headers });
+  expect(comprobanteCancelado.status()).toBe(200);
+  const auditoriaCancelacion = (await comprobanteCancelado.json()).comprobante_contable_borrador;
+  expect(auditoriaCancelacion.estado).toBe('cancelado');
+  expect(auditoriaCancelacion.cancelacion.motivo).toBe(solicitudCancelacion.motivo);
+  expect(auditoriaCancelacion.cancelacion.id).toBe(cuerposCancelacion[0].comprobante_contable_borrador.cancelacion.id);
 });

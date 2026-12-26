@@ -327,6 +327,35 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   }
 
   await navegarA(page, /Facturas de proveedor/);
+  await page.getByRole('button', { name: /Nueva factura/ }).click();
+  await page.getByRole('combobox', { name: /Orden de compra recibida/ }).selectOption(String(ordenesConsolidadas[0].id));
+  await page.getByLabel(`Cantidad a facturar Producto E2E ${sufijoCodigo}`).fill('1.000000');
+  await page.getByLabel(`Importe de línea Producto E2E ${sufijoCodigo}`).fill('4.00');
+  const numeroFacturaAnulada = `ANU-${sufijoCodigo}`;
+  await page.getByLabel('Número del comprobante').fill(numeroFacturaAnulada);
+  await page.getByLabel('Fecha del documento').fill(fecha);
+  await page.getByRole('button', { name: 'Guardar borrador' }).click();
+  const filaFacturaAnulada = page.getByRole('row').filter({ hasText: numeroFacturaAnulada });
+  await expect(filaFacturaAnulada).toBeVisible({ timeout: 15_000 });
+  await filaFacturaAnulada.getByRole('button', { name: `Anular borrador de factura 01-F001-${numeroFacturaAnulada}` }).click();
+  const dialogoAnulacionFactura = page.getByRole('dialog', { name: 'Anular borrador de factura' });
+  await dialogoAnulacionFactura.getByLabel('Motivo').fill('Borrador reemplazado antes del reconocimiento de la obligación.');
+  const respuestaAnulacionFacturaPromise = page.waitForResponse((response) => (
+    response.url().endsWith(`/api/facturas-proveedor/${response.request().url().split('/').at(-2)}/anular`)
+      && response.request().method() === 'POST'
+  ));
+  await dialogoAnulacionFactura.getByRole('button', { name: 'Confirmar anulación' }).click();
+  const respuestaAnulacionFactura = await respuestaAnulacionFacturaPromise;
+  expect(respuestaAnulacionFactura.status()).toBe(201);
+  const cuerpoAnulacionFactura = respuestaAnulacionFactura.request().postDataJSON();
+  expect(cuerpoAnulacionFactura.motivo).toBe('Borrador reemplazado antes del reconocimiento de la obligación.');
+  expect(cuerpoAnulacionFactura.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(cuerpoAnulacionFactura).not.toHaveProperty('empresa_id');
+  await expect(filaFacturaAnulada.getByText('anulada')).toBeVisible();
+  const cuentasTrasAnularFactura = await consultarJson('/cuentas-por-pagar?por_pagina=100');
+  expect(cuentasTrasAnularFactura.cuentas_por_pagar.data.some((cuenta) => cuenta.factura_proveedor?.documento_numero === numeroFacturaAnulada)).toBe(false);
+
+  await navegarA(page, /Facturas de proveedor/);
   await page.getByRole('button', { name: '＋ Nueva factura' }).click();
   await page.getByRole('combobox', { name: /Orden de compra recibida/ }).selectOption(String(ordenesConsolidadas[0].id));
   const etiquetaOrdenAdicional = `${ordenesConsolidadas[1].numero} · Proveedor E2E ${sufijoCodigo}`;

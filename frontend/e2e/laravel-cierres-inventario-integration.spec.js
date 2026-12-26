@@ -50,7 +50,7 @@ test('Laravel y MariaDB: cierra, consulta y reabre el período desde la pantalla
   ]));
 
   await page.goto('/#/almacenes/cierres');
-  await expect(page.getByRole('heading', { name: 'Cierres de inventario' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cierres de inventario' })).toBeVisible({ timeout: 20_000 });
   await page.getByLabel('Desde').fill(periodoInicio);
   await page.getByLabel('Hasta').fill(periodoFin);
   const cierreResponse = page.waitForResponse((response) => (

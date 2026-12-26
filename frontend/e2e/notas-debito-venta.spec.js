@@ -4,6 +4,7 @@ import { navegarA } from './navegacion-erp.js';
 test('registra y revierte una nota de débito comercial interna sin crear cuenta duplicada', async ({ page }) => {
   const user = { id: 701, name: 'Contabilidad demo', email: 'contabilidad-notas@example.test' };
   const company = { id: 71, razon_social: 'Empresa demo S.A.C.', numero_documento: '20999999991', codigo_moneda: 'PEN', zona_horaria: 'America/Lima' };
+  const fechaHoy = new Date().toLocaleDateString('en-CA', { timeZone: company.zona_horaria });
   const permissions = ['cuentas_por_cobrar.ver', 'cuentas_por_cobrar.registrar_ajustes', 'cuentas_por_cobrar.anular_ajustes'];
   const account = {
     id: 801,
@@ -13,7 +14,7 @@ test('registra y revierte una nota de débito comercial interna sin crear cuenta
     importe_total: '100.00',
     saldo_pendiente: '40.00',
     cliente: { id: 88, razon_social: 'Cliente de prueba S.A.C.' },
-    documento: { id: 901, numero: 'FV-0001-000901', naturaleza: 'comercial_no_fiscal', confirmado_at: '2026-12-24T10:00:00.000000Z', cliente: { razon_social: 'Cliente de prueba S.A.C.' } },
+    documento: { id: 901, numero: 'FV-0001-000901', naturaleza: 'comercial_no_fiscal', confirmado_at: `${fechaHoy}T10:00:00.000000Z`, cliente: { razon_social: 'Cliente de prueba S.A.C.' } },
   };
   const state = { active: false, create: null, reverse: null, notes: [] };
   const respond = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -72,12 +73,12 @@ test('registra y revierte una nota de débito comercial interna sin crear cuenta
   const dialog = page.getByRole('dialog', { name: 'Nueva nota de débito' });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel('Cuenta por cobrar / documento').selectOption(String(account.id));
-  await dialog.getByLabel('Fecha').fill('2026-12-24');
+  await dialog.getByLabel('Fecha').fill(fechaHoy);
   await dialog.getByLabel('Importe adicional').fill('25.00');
   await dialog.getByLabel('Motivo', { exact: true }).fill('Diferencia comercial acordada');
   await dialog.getByRole('button', { name: 'Confirmar nota interna' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'ND-0001-000001' })).toContainText('25.00');
-  expect(state.create).toMatchObject({ documento_financiero_venta_id: 901, fecha: '2026-12-24', motivo: 'Diferencia comercial acordada', importe: '25.00' });
+  expect(state.create).toMatchObject({ documento_financiero_venta_id: 901, fecha: fechaHoy, motivo: 'Diferencia comercial acordada', importe: '25.00' });
   expect(state.create).not.toHaveProperty('empresa_id');
   expect(state.create.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
 
@@ -85,6 +86,6 @@ test('registra y revierte una nota de débito comercial interna sin crear cuenta
   await row.getByLabel('Motivo de reversión').fill('Corrección acordada');
   await row.getByRole('button', { name: 'Revertir' }).click();
   await expect(row).toContainText('Revertida');
-  expect(state.reverse).toMatchObject({ fecha: '2026-12-24', motivo: 'Corrección acordada' });
+  expect(state.reverse).toMatchObject({ fecha: fechaHoy, motivo: 'Corrección acordada' });
   expect(state.reverse).not.toHaveProperty('empresa_id');
 });

@@ -236,5 +236,33 @@ test('Laravel real: regla contable preliminar e importación con documento priva
   const repetido = await cargaRepetida.json();
   expect(repetido).toMatchObject({ repetido: true, documento: { id: documento.id } });
   expect((await getJson(rutaDocumentos)).documentos.total).toBe(1);
+
+  const rutaDocumentosExpediente = `/compras/embarques/${embarqueId}/documentos`;
+  const archivoExpediente = {
+    name: `lista-empaque-${suffix}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\nFictional shipment packing list\n%%EOF'),
+  };
+  const cargaExpediente = await request.post(`${apiBase}${rutaDocumentosExpediente}`, {
+    headers: authorization,
+    multipart: { tipo_documento: 'lista_empaque', archivo: archivoExpediente },
+  });
+  expect(cargaExpediente.status(), 'adjuntar documento operativo al expediente').toBe(201);
+  const documentoExpediente = (await cargaExpediente.json()).documento;
+  expect(documentoExpediente).toMatchObject({
+    seguimiento_importacion_id: embarqueId,
+    tipo_documento: 'lista_empaque',
+    nombre_original: archivoExpediente.name,
+    tipo_mime: 'application/pdf',
+  });
+  expect(documentoExpediente).not.toHaveProperty('ruta_privada');
+  expect(documentoExpediente).not.toHaveProperty('sha256');
+  const documentosExpediente = await getJson(rutaDocumentosExpediente);
+  expect(documentosExpediente.documentos_seguimiento_importacion.total).toBe(1);
+  const descargaExpediente = await request.get(`${apiBase}${rutaDocumentosExpediente}/${documentoExpediente.id}/descargar`, { headers: authorization });
+  expect(descargaExpediente.status(), 'descargar documento operativo del expediente').toBe(200);
+  expect(descargaExpediente.headers()['x-content-type-options']).toBe('nosniff');
+  expect(Buffer.from(await descargaExpediente.body()).toString()).toBe(archivoExpediente.buffer.toString());
+
   expect((await getJson('/contabilidad/comprobantes-borrador?por_pagina=1')).comprobantes_contables_borrador.total).toBe(comprobantesAntes);
 });

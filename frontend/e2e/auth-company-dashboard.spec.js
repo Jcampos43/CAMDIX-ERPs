@@ -97,7 +97,7 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
   const devolucionesVenta = { registradas: [], creditos: [], reversionesCredito: [], reversionesDevolucion: [] };
   const tesoreria = { transferencia: null, cobro: null, pago: null, aplicacionesCobros: [], aplicacionesPagos: [], reembolsosCobros: [] };
   const controlAplicacionAnticipo = { pendiente: false, liberar: null };
-  const documentosProveedor = { body: null, retrasarBorradores: false };
+  const documentosProveedor = { body: null, retrasarBorradores: false, anulacion: null };
   const parametrosConfiguracion = {
     valores: [{ id: 1, clave: 'zona_horaria', tipo: 'texto', valor: 'America/Bogota', updated_at: '2026-12-09 10:00:00' }],
     escrituras: [],
@@ -602,6 +602,13 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
     }
 
     if (path === '/api/facturas-proveedor' && metodo === 'GET') {
+      if (permisos.includes('test.facturas.anular')) {
+        return responder(200, { facturas_proveedor: { data: [{
+          id: 44, documento_tipo: '01', documento_serie: 'F001', documento_numero: 'ANUL-0001', fecha_documento: '2026-12-25',
+          proveedor: { razon_social: 'Proveedor demo' }, orden_compra: { numero: 'OC-00501' }, condicion_pago: 'contado', moneda: 'PEN', total: '20.00', estado: 'borrador',
+          detalles: [], cuotas: [],
+        }], current_page: 1, last_page: 1, per_page: 25, total: 1 } });
+      }
       if (permisos.includes('test.facturas.pagination')) {
         const estado = url.searchParams.get('estado');
         const pagina = Number(url.searchParams.get('page') || 1);
@@ -625,6 +632,11 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
     if (path === '/api/facturas-proveedor' && metodo === 'POST' && permisos.includes('test.factura.proveedor.validation')) {
       documentosProveedor.body = request.postDataJSON();
       return responder(422, { message: 'The given data was invalid.', errors: { 'detalles.0.cantidad': ['La cantidad supera lo recibido.'] } });
+    }
+
+    if (path === '/api/facturas-proveedor/44/anular' && metodo === 'POST' && permisos.includes('test.facturas.anular')) {
+      documentosProveedor.anulacion = request.postDataJSON();
+      return responder(201, { message: 'Borrador anulado.', anulacion: { factura_proveedor_id: 44, motivo: documentosProveedor.anulacion.motivo } });
     }
 
     if (path === '/api/cobros' && metodo === 'POST' && permisos.includes('test.cobro.validation')) {
@@ -6953,6 +6965,25 @@ test('facturas de proveedor ignora una respuesta tardia de un filtro anterior', 
   await expect(page.getByText('01-F001-ANTIGUO')).toHaveCount(0);
 });
 
+test('anula un borrador de factura de proveedor con motivo e idempotencia desde la interfaz', async ({ page }) => {
+  const api = await interceptarApi(page, ['compras.facturas.ver', 'compras.facturas.anular', 'test.facturas.anular']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Facturas de proveedor');
+
+  const fila = page.getByRole('row').filter({ hasText: 'ANUL-0001' });
+  await expect(fila).toBeVisible();
+  await fila.getByRole('button', { name: 'Anular borrador de factura 01-F001-ANUL-0001' }).click();
+  const dialogo = page.getByRole('dialog', { name: 'Anular borrador de factura' });
+  await dialogo.getByLabel('Motivo').fill('Borrador reemplazado por el proveedor.');
+  await dialogo.getByRole('button', { name: 'Confirmar anulaci\u00f3n' }).click();
+
+  await expect.poll(() => api.documentosProveedor.anulacion).not.toBeNull();
+  expect(api.documentosProveedor.anulacion.motivo).toBe('Borrador reemplazado por el proveedor.');
+  expect(api.documentosProveedor.anulacion.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(api.documentosProveedor.anulacion).not.toHaveProperty('empresa_id');
+  expect(api.solicitudes.some(({ path, metodo }) => path === '/api/facturas-proveedor/44/anular' && metodo === 'POST')).toBe(true);
+});
+
 test('prepara una transferencia entre PEN y USD con importe y tipo de cambio del destino', async ({ page }) => {
   const api = await interceptarApi(page, [
     'caja.ver', 'caja.registrar_ingresos', 'caja.registrar_egresos',
@@ -8461,7 +8492,8 @@ test('oculta la exportacion del catalogo sin permiso de reportes', async ({ page
 test('prepara un comprobante contable preliminar desde el flujo empresarial', async ({ page }) => {
   const api = await interceptarApi(page, [
     'contabilidad.cuentas.ver', 'contabilidad.periodos.ver', 'contabilidad.comprobantes.ver',
-    'contabilidad.comprobantes.borrador.crear', 'contabilidad.reglas_integracion.ver',
+    'contabilidad.comprobantes.borrador.crear', 'contabilidad.comprobantes.borrador.editar',
+    'contabilidad.comprobantes.borrador.cancelar', 'contabilidad.reglas_integracion.ver',
     'contabilidad.reglas_integracion.gestionar', 'reportes.exportar',
   ]);
   const cuentas = [
@@ -8469,7 +8501,7 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
     { id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', activo: true },
   ];
   const periodo = { id: 903, anio: 2026, mes: 12, estado: 'abierto', fecha_inicio: '2026-12-01', fecha_fin: '2026-12-31' };
-  const estado = { cuerpo: null, comprobantes: [], regla: null, reglaCuerpo: null, consultasBalanza: [], exportacionesBalanza: [] };
+  const estado = { cuerpo: null, actualizacion: null, cancelacion: null, comprobantes: [], regla: null, reglaCuerpo: null, consultasBalanza: [], exportacionesBalanza: [] };
   const paginada = (datos) => ({ data: datos, current_page: 1, last_page: 1, per_page: 25, total: datos.length });
   await page.route('**/api/contabilidad/**', async (route) => {
     const request = route.request();
@@ -8478,6 +8510,11 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
     if (path === '/api/contabilidad/cuentas' && request.method() === 'GET') return responder(200, { cuentas_contables: paginada(cuentas) });
     if (path === '/api/contabilidad/periodos' && request.method() === 'GET') return responder(200, { periodos_contables: paginada([periodo]) });
     if (path === '/api/contabilidad/comprobantes-borrador' && request.method() === 'GET') return responder(200, { comprobantes_contables_borrador: paginada(estado.comprobantes) });
+    const detalleBorrador = path.match(/^\/api\/contabilidad\/comprobantes-borrador\/(\d+)$/);
+    if (detalleBorrador && request.method() === 'GET') {
+      const comprobante = estado.comprobantes.find((item) => Number(item.id) === Number(detalleBorrador[1]));
+      return comprobante ? responder(200, { comprobante_contable_borrador: comprobante }) : responder(404, { message: 'No encontrado.' });
+    }
     if (path === '/api/contabilidad/reglas-integracion' && request.method() === 'GET') return responder(200, { reglas_integracion_contable_preliminares: paginada(estado.regla ? [estado.regla] : []) });
     if (path === '/api/contabilidad/reglas-integracion' && request.method() === 'POST') {
       estado.reglaCuerpo = request.postDataJSON();
@@ -8487,19 +8524,30 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
     if (path === '/api/contabilidad/reportes/balanza-preliminar' && request.method() === 'GET') {
       const url = new URL(request.url());
       estado.consultasBalanza.push(url);
+      const vigentes = estado.comprobantes.filter((comprobante) => comprobante.estado === 'borrador');
       return responder(200, { balanza_preliminar: {
         periodo: { id: 903, anio: 2026, mes: 12, estado: 'abierto' }, solo_borradores: true, oficial: false,
-        monedas: [{ codigo_moneda: 'PEN', cantidad_comprobantes: 1, total_debe: '125.50', total_haber: '125.49', descuadre: '0.01', cuadrada: false, cuentas: [{ cuenta_contable_id: 901, codigo: '6101', nombre: 'Gastos operativos', debe: '125.50', haber: '0.00', saldo_neto: '125.50' }, { cuenta_contable_id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', debe: '0.00', haber: '125.49', saldo_neto: '-125.49' }] }],
+        monedas: vigentes.length ? [{ codigo_moneda: 'PEN', cantidad_comprobantes: vigentes.length, total_debe: '125.50', total_haber: '125.49', descuadre: '0.01', cuadrada: false, cuentas: [{ cuenta_contable_id: 901, codigo: '6101', nombre: 'Gastos operativos', debe: '125.50', haber: '0.00', saldo_neto: '125.50' }, { cuenta_contable_id: 902, codigo: '4211', nombre: 'Obligaciones preliminares', debe: '0.00', haber: '125.49', saldo_neto: '-125.49' }] }] : [],
       } });
     }
     if (path === '/api/contabilidad/reportes/balanza-preliminar/exportar' && request.method() === 'GET') {
       estado.exportacionesBalanza.push(new URL(request.url()));
-      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFperiodo,moneda,codigo_cuenta,cuenta,debe,haber\\r\\n2026-12,PEN,6101,Gastos operativos,125.50,125.50\\r\\n' });
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFperiodo,moneda,codigo_cuenta,cuenta,debe,haber\\r\\n' });
     }
     if (path === '/api/contabilidad/periodos/903/comprobantes-borrador' && request.method() === 'POST') {
       estado.cuerpo = request.postDataJSON();
-      estado.comprobantes = [{ id: 904, fecha: estado.cuerpo.fecha, glosa: estado.cuerpo.glosa, codigo_moneda: estado.cuerpo.codigo_moneda, total_debe: '125.50', total_haber: '125.50', descuadre: '0.00', estado: 'borrador', periodo }];
+      estado.comprobantes = [{ id: 904, periodo_contable_id: 903, fecha: estado.cuerpo.fecha, glosa: estado.cuerpo.glosa, codigo_moneda: estado.cuerpo.codigo_moneda, total_debe: '125.50', total_haber: '125.50', descuadre: '0.00', estado: 'borrador', cancelacion: null, lineas: [{ id: 906, cuenta_contable_id: 901, centro_costo_id: null, glosa: 'Debe', debe: '125.50', haber: '0.00' }, { id: 907, cuenta_contable_id: 902, centro_costo_id: null, glosa: 'Haber', debe: '0.00', haber: '125.50' }], periodo }];
       return responder(201, { message: 'Comprobante preliminar guardado.', comprobante_contable_borrador: estado.comprobantes[0] });
+    }
+    if (path === '/api/contabilidad/comprobantes-borrador/904' && request.method() === 'PUT') {
+      estado.actualizacion = request.postDataJSON();
+      estado.comprobantes[0] = { ...estado.comprobantes[0], ...estado.actualizacion, lineas: estado.actualizacion.lineas.map((linea, index) => ({ ...linea, id: 906 + index })), total_debe: '130.00', total_haber: '130.00', descuadre: '0.00', periodo };
+      return responder(200, { message: 'Borrador actualizado.', comprobante_contable_borrador: estado.comprobantes[0] });
+    }
+    if (path === '/api/contabilidad/comprobantes-borrador/904/cancelar' && request.method() === 'POST') {
+      estado.cancelacion = request.postDataJSON();
+      estado.comprobantes[0] = { ...estado.comprobantes[0], estado: 'cancelado', cancelacion: { id: 908, motivo: estado.cancelacion.motivo, usuario: { id: usuario.id, nombre: usuario.name } } };
+      return responder(200, { message: 'Borrador cancelado con auditoría.', repetida: false, comprobante_contable_borrador: estado.comprobantes[0] });
     }
     return responder(200, {});
   });
@@ -8536,11 +8584,25 @@ test('prepara un comprobante contable preliminar desde el flujo empresarial', as
   expect(estado.cuerpo.lineas).toHaveLength(2);
   expect(estado.cuerpo.lineas[0]).toMatchObject({ cuenta_contable_id: 901, debe: '125.50', haber: '0' });
   expect(estado.cuerpo.lineas[1]).toMatchObject({ cuenta_contable_id: 902, debe: '0', haber: '125.50' });
+  await page.getByRole('button', { name: 'Editar borrador 904' }).click();
+  await expect(page.getByRole('heading', { name: 'Editar borrador 904' })).toBeVisible();
+  await page.locator('.accounting-draft-form').getByLabel('Glosa', { exact: true }).fill('Registro preliminar corregido');
+  await page.getByRole('button', { name: 'Guardar cambios' }).click();
+  await expect(page.getByText('Registro preliminar corregido')).toBeVisible();
+  expect(estado.actualizacion).toMatchObject({ fecha: '2026-12-23', codigo_moneda: 'PEN', glosa: 'Registro preliminar corregido' });
+  expect(estado.actualizacion).not.toHaveProperty('empresa_id');
+  expect(estado.actualizacion).not.toHaveProperty('clave_idempotencia');
+  await page.getByRole('button', { name: 'Cancelar borrador 904' }).click();
+  await page.getByLabel('Motivo para cancelar el borrador 904').fill('Documento preliminar duplicado');
+  await page.getByRole('button', { name: 'Confirmar cancelación' }).click();
+  await expect(page.getByText(/cancelado.*Motivo: Documento preliminar duplicado/)).toBeVisible();
+  expect(estado.cancelacion).toMatchObject({ motivo: 'Documento preliminar duplicado' });
+  expect(estado.cancelacion).not.toHaveProperty('empresa_id');
+  expect(estado.cancelacion.clave_idempotencia).toMatch(/^[0-9a-f-]{36}$/i);
   await page.getByLabel('Periodo de borradores').selectOption('903');
   await page.getByRole('button', { name: 'Consultar balanza' }).click();
   await expect(page.getByRole('heading', { name: 'Balanza preliminar por borradores' })).toBeVisible();
-  await expect(page.getByText('PEN · 1 comprobantes')).toBeVisible();
-  await expect(page.getByRole('table', { name: /Balanza preliminar de PEN/ })).toContainText('Descuadre');
+  await expect(page.getByText('Sin líneas de borrador')).toBeVisible();
   const exportacion = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Exportar balanza CSV' }).click();
   expect((await exportacion).suggestedFilename()).toBe('balanza_preliminar_2026_12.csv');
