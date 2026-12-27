@@ -232,16 +232,17 @@ $env:CAMDIX_CPE_PRUEBA_HABILITADA = 'true'
 $env:CAMDIX_CPE_PRUEBA_EMPRESAS_PERMITIDAS = '1'
 $env:SAAS_SIMULADOR_HABILITADO = 'true'
 $env:SAAS_SIMULADOR_EMPRESAS_PERMITIDAS = '1'
-$bytes = [byte[]]::new(32)
+$bytes = New-Object byte[] 32
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 try {
     $rng.GetBytes($bytes)
     $env:SAAS_SIMULADOR_CLAVE = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+    .\iniciar-camdix.ps1 -BaseDatos 'camdix_erp_demo_20261216_d4388109'
 } finally {
+    Remove-Item Env:SAAS_SIMULADOR_CLAVE -ErrorAction SilentlyContinue
     $rng.Dispose()
     [Array]::Clear($bytes, 0, $bytes.Length)
 }
-.\iniciar-camdix.ps1 -BaseDatos 'camdix_erp_demo_20261216_d4388109'
 ```
 
 El script comprueba PHP 8.3.37, MariaDB 10.4.32 de XAMPP, el esquema indicado y los puertos. No ejecuta migraciones ni escribe `.env`. Accesos: React `http://127.0.0.1:5173`, API `http://127.0.0.1:8000`, salud `http://127.0.0.1:8000/ready`, buzón `http://127.0.0.1:8025`, portal de plataforma `http://127.0.0.1:5173/plataforma`. El worker de cola se inicia con el conjunto local de servicios.
