@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Contracts\PasarelaSaasPruebaAdapter;
+use App\Services\SimuladorPasarelaSaasAdapter;
 use App\Support\PermisosPorEmpresaRegistrar;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -17,7 +19,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(PasarelaSaasPruebaAdapter::class, SimuladorPasarelaSaasAdapter::class);
     }
 
     /**

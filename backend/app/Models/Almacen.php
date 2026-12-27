@@ -14,6 +14,7 @@ class Almacen extends Model
     protected $table = 'almacenes';
 
     protected $fillable = [
+        'sucursal_id',
         'codigo',
         'nombre',
         'direccion',
@@ -24,6 +25,7 @@ class Almacen extends Model
     {
         return [
             'empresa_id' => 'integer',
+            'sucursal_id' => 'integer',
             'activo' => 'boolean',
         ];
     }
@@ -31,6 +33,11 @@ class Almacen extends Model
     public function empresa(): BelongsTo
     {
         return $this->belongsTo(Empresa::class, 'empresa_id');
+    }
+
+    public function sucursal(): BelongsTo
+    {
+        return $this->belongsTo(Sucursal::class, 'sucursal_id');
     }
 
     public function existencias(): HasMany

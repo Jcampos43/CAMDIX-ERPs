@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
@@ -203,6 +204,56 @@ class ActivosFijosApiTest extends TestCase
         $this->assertDatabaseHas('activos_fijos', ['empresa_id' => $empresaA->id, 'codigo' => 'EQ-PORT-A1']);
     }
 
+    public function test_exportacion_csv_del_portafolio_recorre_todas_las_paginas_y_respeta_el_tenant(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador();
+        [, $empresaB, $tokenB] = $this->prepararAdministrador();
+        $activoA1 = $this->crearActivo($empresaA, 'EQ-CSV-A1');
+        $this->crearActivo($empresaA, 'EQ-CSV-A2');
+        $this->crearActivo($empresaB, 'EQ-CSV-B');
+        $activoA1->update(['nombre' => ' =HYPERLINK("https://example.invalid")']);
+
+        $csv = $this->solicitud($tokenA)
+            ->get('/api/activos-fijos/depreciacion/simulacion/exportar?fecha_corte=2026-12-31&por_pagina=1')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+
+        $this->assertStringContainsString("\xEF\xBB\xBFfecha_corte,codigo_activo,activo,moneda", $csv);
+        $this->assertStringContainsString('EQ-CSV-A1', $csv);
+        $this->assertStringContainsString('EQ-CSV-A2', $csv);
+        $this->assertStringNotContainsString('EQ-CSV-B', $csv);
+        $this->assertStringContainsString("' =HYPERLINK", $csv);
+        $this->assertSame(3, count(array_filter(explode("\n", trim($csv))))); // Header and both company A assets.
+
+        $this->solicitud($tokenB)
+            ->getJson('/api/activos-fijos/depreciacion/simulacion/exportar?fecha_corte=2026-12-31&empresa_id='.$empresaA->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->assertDatabaseCount('movimientos_activos_fijos', 3);
+        $this->assertDatabaseMissing('movimientos_activos_fijos', ['tipo' => 'depreciacion']);
+    }
+
+    public function test_exportacion_de_simulacion_exige_permiso_de_simular_y_exportar(): void
+    {
+        [, $empresa] = $this->prepararAdministrador();
+        $usuario = User::factory()->create();
+        $empresa->usuarios()->attach($usuario->id, ['rol' => 'usuario', 'activo' => true]);
+        $this->registrar->setPermissionsTeamId($empresa->id);
+        try {
+            $rol = Role::findOrCreate('activos-simular-sin-exportar', 'web');
+            $rol->givePermissionTo(Permission::findOrCreate('activos_fijos.simular_depreciacion', 'web'));
+            $usuario->assignRole($rol);
+        } finally {
+            $this->registrar->setPermissionsTeamId(null);
+            $usuario->unsetRelation('roles')->unsetRelation('permissions');
+        }
+        $token = $this->crearToken($usuario, $empresa, 'solo-simula');
+
+        $this->solicitud($token)
+            ->get('/api/activos-fijos/depreciacion/simulacion/exportar?fecha_corte=2026-12-31')
+            ->assertForbidden();
+    }
+
     public function test_simulacion_por_porcentaje_de_saldo_rechaza_tasa_ausente_fuera_de_rango_o_con_precision_excesiva(): void
     {
         [, , $token] = $this->prepararAdministrador();
@@ -298,6 +349,7 @@ class ActivosFijosApiTest extends TestCase
                 'activos_fijos.ver', 'activos_fijos.crear', 'activos_fijos.editar',
                 'activos_fijos.transferir', 'activos_fijos.dar_baja',
                 'activos_fijos.gestionar_depreciacion', 'activos_fijos.simular_depreciacion',
+                'reportes.exportar',
             ] as $nombre) {
                 $rol->givePermissionTo(Permission::findOrCreate($nombre, 'web'));
             }

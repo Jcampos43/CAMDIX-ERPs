@@ -115,6 +115,34 @@ class AlmacenesApiTest extends TestCase
         $this->assertDatabaseHas('almacenes', ['id' => $almacen->id, 'deleted_at' => null]);
     }
 
+    public function test_almacen_se_asocia_solo_a_una_sucursal_activa_de_la_misma_empresa(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('92333333332');
+        [, $empresaB] = $this->prepararAdministrador('92333333333');
+        $sucursalA = $empresaA->sucursales()->create([
+            'codigo' => 'A-01', 'nombre' => 'Sucursal A', 'activo' => true,
+        ]);
+        $sucursalAjena = $empresaB->sucursales()->create([
+            'codigo' => 'B-01', 'nombre' => 'Sucursal B', 'activo' => true,
+        ]);
+
+        $this->solicitudConToken($tokenA)->postJson('/api/almacenes', [
+            'codigo' => 'AJENO', 'nombre' => 'No asignado', 'sucursal_id' => $sucursalAjena->id,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sucursal_id']);
+
+        $this->solicitudConToken($tokenA)->postJson('/api/almacenes', [
+            'codigo' => 'LOCAL', 'nombre' => 'Local A', 'sucursal_id' => $sucursalA->id,
+        ])->assertCreated();
+
+        $this->solicitudConToken($tokenA)->getJson('/api/almacenes')
+            ->assertOk()
+            ->assertJsonPath('almacenes.data.0.sucursal.id', $sucursalA->id)
+            ->assertJsonPath('almacenes.data.0.sucursal.nombre', 'Sucursal A');
+        $this->assertDatabaseHas('almacenes', [
+            'empresa_id' => $empresaA->id, 'codigo' => 'LOCAL', 'sucursal_id' => $sucursalA->id,
+        ]);
+    }
+
     public function test_permiso_de_consulta_no_permite_administrar_almacenes(): void
     {
         [, $empresa] = $this->prepararAdministrador('92444444441');

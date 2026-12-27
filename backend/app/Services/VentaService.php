@@ -240,6 +240,7 @@ class VentaService
             $despacho = $empresaBloqueada->despachosVenta()->create([
                 'pedido_venta_id' => $pedido->getKey(),
                 'almacen_id' => $almacen->getKey(),
+                'sucursal_id' => $almacen->sucursal_id,
                 'usuario_id' => $usuario->getKey(),
                 'numero' => $datos['numero'],
                 'fecha' => $datos['fecha'],

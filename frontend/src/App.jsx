@@ -33,6 +33,7 @@ const NotasDebitoVentaPage = lazy(() => import('./NotasDebitoVentaPage.jsx'));
 const FabricacionFormulasPage = lazy(() => import('./FabricacionFormulasPage.jsx'));
 const FabricacionOrdenesPage = lazy(() => import('./FabricacionOrdenesPage.jsx'));
 const ReporteFabricacionOperativaPage = lazy(() => import('./ReporteFabricacionOperativaPage.jsx'));
+const ReportesEmpresarialesPanel = lazy(() => import('./ReportesEmpresarialesPanel.jsx'));
 const ContabilidadPreliminarPage = lazy(() => import('./ContabilidadPreliminarPage.jsx'));
 const PoliticaContablePage = lazy(() => import('./PoliticaContablePage.jsx'));
 const SolicitudesCompraPanel = lazy(() => import('./SolicitudesCompraPanel.jsx'));
@@ -124,8 +125,8 @@ const MODULES = [
     { name: 'vigente_desde', label: 'Vigente desde', type: 'date', required: true }, { name: 'vigente_hasta', label: 'Vigente hasta', type: 'date' }, { name: 'activo', label: 'Activa', type: 'checkbox', defaultValue: true },
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withPrice: true, label: 'Precios por producto' }, columns: [['codigo', 'Código'], ['nombre', 'Lista'], ['moneda', 'Moneda'], ['vigente_desde', 'Desde'], ['vigente_hasta', 'Hasta'], ['detalles_count', 'Precios'], ['activo', 'Activa']], },
   { id: 'almacenes', label: 'Almacenes', icon: '▥', permission: 'inventario.almacenes.ver', endpoint: '/almacenes', key: 'almacenes', recordKey: 'almacen', createPermission: 'inventario.almacenes.gestionar', editPermission: 'inventario.almacenes.gestionar', deletePermission: 'inventario.almacenes.gestionar', fields: [
-    { name: 'codigo', label: 'Código', required: true }, { name: 'nombre', label: 'Nombre', required: true }, { name: 'direccion', label: 'Dirección' }, { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
-  ], columns: [['codigo', 'Código'], ['nombre', 'Almacén'], ['direccion', 'Dirección'], ['activo', 'Activo']], },
+    { name: 'codigo', label: 'Código', required: true }, { name: 'nombre', label: 'Nombre', required: true }, { name: 'sucursal_id', label: 'Sucursal (opcional)', type: 'select', optional: true, optionsEndpoint: '/sucursales?activo=1', optionsKey: 'sucursales', optionLabel: 'nombre', optionValue: 'id', selectedLabelPath: 'sucursal.nombre' }, { name: 'direccion', label: 'Dirección' }, { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
+  ], columns: [['codigo', 'Código'], ['nombre', 'Almacén'], ['sucursal.nombre', 'Sucursal'], ['direccion', 'Dirección'], ['activo', 'Activo']], },
   { id: 'existencias', label: 'Existencias', icon: '▧', permission: 'inventario.ver', endpoint: '/inventario/existencias', key: 'existencias', columns: [
     ['almacen.nombre', 'Almacén'], ['producto.codigo', 'Código'], ['producto.nombre', 'Producto'], ['cantidad', 'Saldo'], ['costo_promedio', 'Costo promedio'],
   ] },
@@ -2010,6 +2011,7 @@ function ReportsPage({ token, company, permissions, onNotice }) {
     </>}
     {operacionSaldoSeleccionada && canViewAvailableBalances && (operacionSaldoSeleccionada.tipo === 'cobro' ? canApplyCustomerAdvances : canApplySupplierAdvances) && <Suspense fallback={<div className="table-loading" role="status" aria-live="polite">Cargando detalle del anticipo…</div>}><OperacionDetalle token={token} company={company} tipo={operacionSaldoSeleccionada.tipo} record={{ id: operacionSaldoSeleccionada.id }} permissions={permissions} onClose={() => setOperacionSaldoSeleccionada(null)} onUpdated={load} ocultarReversion /></Suspense>}
     {canAccessFxReport && <Suspense fallback={<div className="fx-operational-loading" role="status" aria-live="polite">Cargando reporte cambiario…</div>}><DiferenciasCambioOperativasPanel token={token} company={company} permissions={permissions} /></Suspense>}
+    <Suspense fallback={<div className="table-loading" role="status" aria-live="polite">Cargando reportes empresariales…</div>}><ReportesEmpresarialesPanel key={`${company.id}-reportes-dimensiones`} token={token} company={company} permissions={permissions} /></Suspense>
   </section>;
 }
 

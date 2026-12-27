@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiRequest } from './api.js';
+import { apiBlob, apiRequest } from './api.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import './activos-fijos.css';
 
@@ -51,6 +51,7 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
   const [portfolioCompanyId, setPortfolioCompanyId] = useState(null);
   const [portfolioPage, setPortfolioPage] = useState(1);
   const [portfolioLoading, setPortfolioLoading] = useState(false);
+  const [portfolioExporting, setPortfolioExporting] = useState(false);
   const [portfolioError, setPortfolioError] = useState('');
   const version = useRef(0);
   const canView = tienePermiso(permissions, 'activos_fijos.ver');
@@ -60,6 +61,7 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
   const canDispose = !readOnly && tienePermiso(permissions, 'activos_fijos.dar_baja');
   const canManageDepreciation = !readOnly && tienePermiso(permissions, 'activos_fijos.gestionar_depreciacion');
   const canSimulate = tienePermiso(permissions, 'activos_fijos.simular_depreciacion');
+  const canExportPortfolio = canSimulate && tienePermiso(permissions, 'reportes.exportar');
   const endpoint = ENDPOINT;
   const currentCompanyId = company?.id ?? null;
   const currentAssets = assetsCompanyId === currentCompanyId ? assets : [];
@@ -258,6 +260,27 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
     }
   }
 
+  async function exportarSimulacionPortafolio() {
+    setPortfolioExporting(true);
+    setPortfolioError('');
+    try {
+      const blob = await apiBlob(`${endpoint}/depreciacion/simulacion/exportar?fecha_corte=${encodeURIComponent(portfolioDate)}`, { token });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `simulacion_depreciacion_activos_${portfolioDate}.csv`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotice?.('Se descargó la simulación preliminar del portafolio.');
+    } catch (requestError) {
+      setPortfolioError(errorLegible(requestError));
+    } finally {
+      setPortfolioExporting(false);
+    }
+  }
+
   function editar(asset) {
     setRecord(asset);
     setForm({ nombre: asset.nombre, descripcion: asset.descripcion ?? '', categoria: asset.categoria });
@@ -288,6 +311,7 @@ export default function ActivosFijosPage({ token, company, permissions = [], rea
             <form className="fixed-assets-portfolio-controls" onSubmit={ejecutarSimulacionPortafolio}>
               <label>Fecha de corte<input required type="date" value={portfolioDate} onChange={(event) => setPortfolioDate(event.target.value)} /></label>
               <button className="secondary-button" type="submit" disabled={portfolioLoading}>{portfolioLoading ? 'Simulando…' : 'Simular activos'}</button>
+              {canExportPortfolio && <button className="secondary-button" type="button" onClick={exportarSimulacionPortafolio} disabled={portfolioExporting || portfolioLoading} aria-busy={portfolioExporting}>{portfolioExporting ? 'Exportando…' : 'Exportar CSV'}</button>}
             </form>
           </div>
           {portfolioError && <p className="form-error" role="alert">{portfolioError}</p>}

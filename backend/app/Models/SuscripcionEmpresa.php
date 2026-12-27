@@ -23,6 +23,9 @@ class SuscripcionEmpresa extends Model
         'limites',
         'fecha_inicio',
         'fecha_fin',
+        'cancelacion_modo',
+        'cancelacion_solicitada_en',
+        'cancelacion_efectiva_en',
         'clave_idempotencia',
         'solicitud_hash',
     ];
@@ -36,6 +39,8 @@ class SuscripcionEmpresa extends Model
             'limites' => 'array',
             'fecha_inicio' => 'immutable_datetime',
             'fecha_fin' => 'immutable_datetime',
+            'cancelacion_solicitada_en' => 'immutable_datetime',
+            'cancelacion_efectiva_en' => 'immutable_datetime',
         ];
     }
 

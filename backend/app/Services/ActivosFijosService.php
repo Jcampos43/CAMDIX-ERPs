@@ -302,13 +302,13 @@ class ActivosFijosService
      *
      * @return LengthAwarePaginator<int, array<string, mixed>>
      */
-    public function simularDepreciacionPortafolio(Empresa $empresa, string $fechaCorte, int $porPagina): LengthAwarePaginator
+    public function simularDepreciacionPortafolio(Empresa $empresa, string $fechaCorte, int $porPagina, ?int $pagina = null): LengthAwarePaginator
     {
         $corte = CarbonImmutable::parse($fechaCorte)->startOfDay();
 
         return ActivoFijo::query()->where('empresa_id', $empresa->getKey())->where('estado', 'activo')
-            ->with('politicasDepreciacion')
-            ->orderBy('codigo')->paginate($porPagina)
+            ->with('politicasDepreciacion')->orderBy('codigo')
+            ->paginate($porPagina, ['*'], 'page', $pagina)
             ->through(function (ActivoFijo $activo) use ($fechaCorte, $corte): array {
                 $politica = $activo->politicasDepreciacion
                     ->filter(fn (PoliticaDepreciacionActivo $version): bool => $version->vigente_desde->startOfDay()->lessThanOrEqualTo($corte))

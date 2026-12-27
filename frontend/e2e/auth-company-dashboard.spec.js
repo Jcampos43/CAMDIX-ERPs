@@ -5064,7 +5064,7 @@ test('no inventa moneda base cuando falla el resumen y la empresa no la informa'
   const empresaSinMonedaBase = { ...empresa, codigo_moneda: null };
   const api = await interceptarApi(page, ['reportes.ver', 'ventas.ver', 'inventario.ver'], { empresas: [empresaSinMonedaBase] });
   api.controlReporteVentas.fallarResumenHastaReintentar = true;
-  await page.route('**/api/reportes/ventas**', (route) => route.fulfill({
+  await page.route(/\/api\/reportes\/ventas(?:\?.*)?$/, (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
     body: JSON.stringify({ reporte: {
@@ -5076,6 +5076,7 @@ test('no inventa moneda base cuando falla el resumen y la empresa no la informa'
 
   await iniciarSesionYSeleccionarEmpresa(page);
   await navegarA(page, /Reportes/);
+  await expect.poll(() => api.solicitudes.some(({ path }) => path === '/api/reportes/resumen')).toBe(true);
   await expect(page.getByRole('alert')).toContainText('Resumen general');
 
   const tablaVentas = page.getByRole('table', { name: 'Ventas despachadas por moneda' });

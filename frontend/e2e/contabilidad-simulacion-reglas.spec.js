@@ -20,7 +20,7 @@ async function montarPaginaContable(page) {
 }
 
 test('simula una regla con datos ficticios, muestra el snapshot no contabilizable y omite empresa_id', async ({ page }) => {
-  const state = { simulations: [], request: null };
+  const state = { simulations: [], request: null, reportRequest: null, failReport: false };
   const responder = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const rule = {
     id: 71, codigo: 'VENTA-DEMO', nombre: 'Mapeo demostrativo', descripcion: null,
@@ -56,6 +56,24 @@ test('simula una regla con datos ficticios, muestra el snapshot no contabilizabl
     }
     return responder(route, 404, { message: `Ruta de simulación no definida: ${pathname}` });
   });
+  await page.route('**/api/contabilidad/reportes/libro-simulado**', async (route) => {
+    state.reportRequest = new URL(route.request().url());
+    if (state.failReport) return responder(route, 422, { message: 'No se pudo consultar el escenario de prueba.' });
+    return responder(route, 200, { libro_simulado: {
+      tipo: state.reportRequest.searchParams.get('tipo'), es_simulacion: true, oficial: false, contabilizable: false,
+      publicado: false, politicas_contables_definitivas_habilitadas: false, simulaciones_seleccionadas: 1,
+      lineas: [
+        { simulacion_id: 501, fecha_supuesto: '2026-12-24', regla_codigo: 'VENTA-DEMO', version_simulacion: 1, cuenta_contable_id: 81, cuenta_codigo: '10-01', cuenta_nombre: 'Cuenta de referencia', codigo_moneda: 'PEN', debe: '90.55', haber: '0.00', descripcion_hipotetica: 'Caso de demostración' },
+        { simulacion_id: 501, fecha_supuesto: '2026-12-24', regla_codigo: 'VENTA-DEMO', version_simulacion: 1, cuenta_contable_id: 82, cuenta_codigo: '70-01', cuenta_nombre: 'Cuenta de contrapartida', codigo_moneda: 'PEN', debe: '0.00', haber: '90.55', descripcion_hipotetica: 'Caso de demostración' },
+      ],
+      balanza_por_cuenta_y_moneda: [
+        { cuenta_contable_id: 81, cuenta_codigo: '10-01', cuenta_nombre: 'Cuenta de referencia', codigo_moneda: 'PEN', debe: '90.55', haber: '0.00', movimiento_neto_debe_menos_haber: '90.55' },
+        { cuenta_contable_id: 82, cuenta_codigo: '70-01', cuenta_nombre: 'Cuenta de contrapartida', codigo_moneda: 'PEN', debe: '0.00', haber: '90.55', movimiento_neto_debe_menos_haber: '-90.55' },
+      ],
+      totales_por_moneda: [{ codigo_moneda: 'PEN', debe: '90.55', haber: '90.55', balanceado: true }],
+      advertencia: 'Informe hipotético. No es libro oficial ni presenta estados financieros.',
+    } });
+  });
 
   await montarPaginaContable(page);
   await page.getByRole('button', { name: 'Simular' }).click();
@@ -69,6 +87,20 @@ test('simula una regla con datos ficticios, muestra el snapshot no contabilizabl
 
   await expect(page.getByText(/Snapshot 501, versión 1/)).toBeVisible();
   await expect(page.getByText(/Debe 90\.55 PEN; haber 90\.55 PEN/)).toBeVisible();
+  await expect(page.getByText('Sin snapshots seleccionados')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Incluir snapshot 501 en libro simulado' }).check();
+  await expect(page.getByText('Sin snapshots seleccionados')).toHaveCount(0);
+  await expect(page.getByText('1 snapshot seleccionado.')).toBeVisible();
+  await expect(page.getByText(/SIMULACIÓN · NO OFICIAL/)).toBeVisible();
+  await page.getByRole('button', { name: 'Consultar libro simulado' }).click();
+  await expect(page.getByRole('table', { name: /Líneas del diario hipotético/ })).toBeVisible();
+  await expect(page.getByText(/Debe 90\.55 · Haber 90\.55 · Balanceado/)).toBeVisible();
+  expect(state.reportRequest?.searchParams.get('tipo')).toBe('diario');
+  expect(state.reportRequest?.searchParams.getAll('simulacion_ids[]')).toEqual(['501']);
+  expect(state.reportRequest?.searchParams.has('empresa_id')).toBe(false);
+  state.failReport = true;
+  await page.getByRole('button', { name: 'Consultar libro simulado' }).click();
+  await expect(page.getByRole('alert')).toContainText('No se pudo consultar el escenario de prueba.');
   expect(state.request).toMatchObject({
     fecha_supuesto: '2026-12-24', codigo_moneda: 'PEN', importe_referencia: '90.55',
     descripcion_hipotetica: 'Caso de demostración',

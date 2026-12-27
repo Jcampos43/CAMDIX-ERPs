@@ -49,6 +49,11 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const [simulacionResultado, setSimulacionResultado] = useState(null);
   const [simulacionError, setSimulacionError] = useState('');
   const [simulacionCargando, setSimulacionCargando] = useState(false);
+  const [seleccionLibroSimulado, setSeleccionLibroSimulado] = useState({ empresaId: null, items: [] });
+  const [tipoLibroSimulado, setTipoLibroSimulado] = useState('diario');
+  const [cuentaLibroSimuladoId, setCuentaLibroSimuladoId] = useState('');
+  const [estadoLibroSimulado, setEstadoLibroSimulado] = useState({ empresaId: null, resultado: null, error: '' });
+  const [libroSimuladoCargando, setLibroSimuladoCargando] = useState(false);
   const sequence = useRef(0);
   const idempotency = useRef(null);
   const canSeeAccounts = permissions.includes('contabilidad.cuentas.ver');
@@ -70,6 +75,13 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   const drafts = collectionFrom(borradoresResult, 'comprobantes_contables_borrador');
   const integrationRules = collectionFrom(reglasResult, 'reglas_integracion_contable_preliminares');
   const pagination = paginationFrom(borradoresResult, 'comprobantes_contables_borrador');
+  const empresaSimulacionId = company?.id == null ? null : Number(company.id);
+  const simulacionesSeleccionadas = useMemo(
+    () => seleccionLibroSimulado.empresaId === empresaSimulacionId ? seleccionLibroSimulado.items : [],
+    [empresaSimulacionId, seleccionLibroSimulado],
+  );
+  const libroSimulado = estadoLibroSimulado.empresaId === empresaSimulacionId ? estadoLibroSimulado.resultado : null;
+  const libroSimuladoError = estadoLibroSimulado.empresaId === empresaSimulacionId ? estadoLibroSimulado.error : '';
   const activeAccounts = useMemo(() => accounts.filter((account) => account.activo), [accounts]);
   const activeCostCenters = useMemo(() => costCenters.filter((center) => center.activo), [costCenters]);
   const openPeriods = useMemo(() => periods.filter((period) => period.estado === 'abierto'), [periods]);
@@ -277,6 +289,55 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     finally { setSimulacionCargando(false); }
   }
 
+  function toggleBookSimulation(simulation) {
+    const simulationId = Number(simulation.id);
+    const isSelected = simulacionesSeleccionadas.some((item) => item.id === simulationId);
+    if (isSelected) {
+      setSeleccionLibroSimulado({ empresaId: empresaSimulacionId, items: simulacionesSeleccionadas.filter((item) => item.id !== simulationId) });
+    } else {
+      const cuentas = (simulation.lineas || []).map((line, index) => {
+        const fallback = line.lado === 'haber' || index === 1 ? simulacionRegla?.cuenta_haber : simulacionRegla?.cuenta_debe;
+        return {
+          id: Number(line.cuenta_contable_id || fallback?.id),
+          codigo: line.cuenta_codigo || fallback?.codigo || `Cuenta ${line.cuenta_contable_id || fallback?.id || ''}`,
+          nombre: line.cuenta_nombre || fallback?.nombre || 'Cuenta de simulación',
+        };
+      }).filter((account) => Number.isInteger(account.id) && account.id > 0);
+      setSeleccionLibroSimulado({ empresaId: empresaSimulacionId, items: [...simulacionesSeleccionadas, {
+        id: simulationId,
+        version: Number(simulation.version),
+        fecha: simulation.fecha_supuesto,
+        importe: simulation.importe_referencia,
+        moneda: simulation.codigo_moneda,
+        regla: simulacionRegla?.codigo || '',
+        cuentas,
+      }] });
+    }
+    setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: '' });
+  }
+
+  async function consultarLibroSimulado(event) {
+    event?.preventDefault?.();
+    if (!simulacionesSeleccionadas.length || (tipoLibroSimulado === 'mayor' && !cuentaLibroSimuladoId)) return;
+    const parametros = new URLSearchParams({ tipo: tipoLibroSimulado });
+    simulacionesSeleccionadas.forEach((simulation) => parametros.append('simulacion_ids[]', String(simulation.id)));
+    if (tipoLibroSimulado === 'mayor') parametros.set('cuenta_contable_id', cuentaLibroSimuladoId);
+    setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: '' });
+    setLibroSimuladoCargando(true);
+    try {
+      const response = await apiRequest(`/contabilidad/reportes/libro-simulado?${parametros.toString()}`, { token });
+      setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: response?.libro_simulado || null, error: '' });
+    } catch (failure) {
+      setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: failure.message || 'No se pudo consultar el libro simulado.' });
+    } finally { setLibroSimuladoCargando(false); }
+  }
+
+  const cuentasLibroSimulado = useMemo(() => {
+    const cuentas = new Map();
+    simulacionesSeleccionadas.forEach((simulation) => simulation.cuentas.forEach((account) => cuentas.set(account.id, account)));
+    return [...cuentas.values()].sort((left, right) => left.codigo.localeCompare(right.codigo));
+  }, [simulacionesSeleccionadas]);
+
   function changeLine(index, field, value) {
     setBorradorForm((actual) => ({ ...actual, lineas: actual.lineas.map((line, position) => position === index ? { ...line, [field]: value } : line) }));
     idempotency.current = null;
@@ -464,8 +525,31 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       {simulacionError && <ApiError error={simulacionError} />}
       {simulacionCargando && <div className="table-loading" role="status">Procesando la simulación hipotética…</div>}
       {simulacionResultado && <div className="inline-info" role="status">Snapshot {simulacionResultado.id}, versión {simulacionResultado.version}. Debe {simulacionResultado.lineas?.[0]?.debe} {simulacionResultado.codigo_moneda}; haber {simulacionResultado.lineas?.[1]?.haber} {simulacionResultado.codigo_moneda}. No oficial · no contabilizable.</div>}
-      {collectionFrom(simulacionesResult, 'data').length > 0 && <div className="table-scroll"><table><caption className="sr-only">Snapshots de simulación hipotética de la regla seleccionada</caption><thead><tr><th>Versión</th><th>Fecha supuesta</th><th>Importe</th><th>Huella de regla</th><th>Estado</th></tr></thead><tbody>{collectionFrom(simulacionesResult, 'data').map((simulacion) => <tr key={simulacion.id}><td>{simulacion.version}</td><td>{simulacion.fecha_supuesto}</td><td>{simulacion.importe_referencia} {simulacion.codigo_moneda}</td><td><code>{simulacion.hash_regla?.slice(0, 12)}</code></td><td>No oficial · no contabilizable</td></tr>)}</tbody></table></div>}
+      {collectionFrom(simulacionesResult, 'data').length > 0 && <div className="table-scroll"><table><caption className="sr-only">Snapshots de simulación hipotética de la regla seleccionada</caption><thead><tr><th>Versión</th><th>Fecha supuesta</th><th>Importe</th><th>Huella de regla</th><th>Estado</th><th>Seleccionar</th></tr></thead><tbody>{collectionFrom(simulacionesResult, 'data').map((simulacion) => {
+        const seleccionado = simulacionesSeleccionadas.some((item) => item.id === Number(simulacion.id));
+        return <tr key={simulacion.id}><td>{simulacion.version}</td><td>{simulacion.fecha_supuesto}</td><td>{simulacion.importe_referencia} {simulacion.codigo_moneda}</td><td><code>{simulacion.hash_regla?.slice(0, 12)}</code></td><td>No oficial · no contabilizable</td><td><label className="accounting-simulation-check"><input type="checkbox" aria-label={`${seleccionado ? 'Retirar' : 'Incluir'} snapshot ${simulacion.id} en libro simulado`} checked={seleccionado} disabled={!seleccionado && simulacionesSeleccionadas.length >= 100} onChange={() => toggleBookSimulation(simulacion)} /><span>{seleccionado ? 'Incluido' : 'Incluir'}</span></label></td></tr>;
+      })}</tbody></table></div>}
     </section>}
+    <section className="accounting-drafts-section accounting-simulated-book" aria-labelledby="accounting-simulated-book-title">
+      <header className="accounting-section-heading"><div><h3 id="accounting-simulated-book-title">Libro diario, mayor y balanza simulados</h3><p>La consulta utiliza exclusivamente snapshots hipotéticos que selecciones arriba.</p></div></header>
+      <div className="inline-info" role="note"><strong>SIMULACIÓN · NO OFICIAL.</strong> No es libro legal, no publica asientos, no genera saldos de apertura ni habilita contabilización definitiva.</div>
+      {simulacionesSeleccionadas.length === 0 ? <div className="empty-state"><strong>Sin snapshots seleccionados</strong><p>Abre una regla, carga su historial y marca uno o más snapshots para formar el escenario de consulta.</p></div> : <>
+        <p className="muted" aria-live="polite">{simulacionesSeleccionadas.length} snapshot{simulacionesSeleccionadas.length === 1 ? '' : 's'} seleccionado{simulacionesSeleccionadas.length === 1 ? '' : 's'}.</p>
+        <form className="accounting-inline-form" onSubmit={consultarLibroSimulado}>
+          <label><span>Informe simulado</span><select value={tipoLibroSimulado} onChange={(event) => { setTipoLibroSimulado(event.target.value); setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: '' }); }}><option value="diario">Libro diario simulado</option><option value="mayor">Mayor de una cuenta simulado</option><option value="balanza">Balanza simulada</option></select></label>
+          {tipoLibroSimulado === 'mayor' && <label><span>Cuenta incluida en snapshots</span><select required value={cuentaLibroSimuladoId} onChange={(event) => { setCuentaLibroSimuladoId(event.target.value); setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: '' }); }}><option value="">Selecciona cuenta</option>{cuentasLibroSimulado.map((account) => <option key={account.id} value={account.id}>{account.codigo} · {account.nombre}</option>)}</select></label>}
+          <button type="submit" className="primary-button" disabled={libroSimuladoCargando || !simulacionesSeleccionadas.length || (tipoLibroSimulado === 'mayor' && !cuentasLibroSimulado.some((account) => String(account.id) === cuentaLibroSimuladoId))}>{libroSimuladoCargando ? 'Consultando…' : 'Consultar libro simulado'}</button>
+          <button type="button" className="secondary-button" onClick={() => { setSeleccionLibroSimulado({ empresaId: empresaSimulacionId, items: [] }); setEstadoLibroSimulado({ empresaId: empresaSimulacionId, resultado: null, error: '' }); }}>Quitar snapshots seleccionados</button>
+        </form>
+        {libroSimuladoError && <ApiError error={libroSimuladoError} retry={() => void consultarLibroSimulado()} />}
+        {libroSimuladoCargando && <div className="table-loading" role="status">Consultando snapshots seleccionados…</div>}
+        {libroSimulado && <div className="accounting-simulated-book-results" aria-live="polite">
+          <p className="inline-info" role="note">{libroSimulado.advertencia}</p>
+          {libroSimulado.totales_por_moneda?.map((total) => <p className="accounting-simulated-book-total" key={total.codigo_moneda}><strong>{total.codigo_moneda}</strong> · Debe {total.debe} · Haber {total.haber} · {total.balanceado ? 'Balanceado para los snapshots seleccionados' : 'Descuadrado'}</p>)}
+          {tipoLibroSimulado === 'balanza' ? <div className="table-scroll"><table><caption className="sr-only">Balanza contable simulada por cuenta y moneda; no oficial</caption><thead><tr><th>Código</th><th>Cuenta</th><th>Moneda</th><th>Debe</th><th>Haber</th><th>Movimiento neto debe menos haber</th></tr></thead><tbody>{libroSimulado.balanza_por_cuenta_y_moneda?.map((line) => <tr key={`${line.codigo_moneda}-${line.cuenta_contable_id}`}><td>{line.cuenta_codigo}</td><td>{line.cuenta_nombre}</td><td>{line.codigo_moneda}</td><td>{line.debe}</td><td>{line.haber}</td><td>{line.movimiento_neto_debe_menos_haber}</td></tr>)}</tbody></table></div> : <div className="table-scroll"><table><caption className="sr-only">{tipoLibroSimulado === 'mayor' ? 'Movimientos hipotéticos de mayor por cuenta' : 'Líneas del diario hipotético'}, no oficial</caption><thead><tr><th>Fecha supuesta</th><th>Snapshot / regla</th><th>Cuenta</th><th>Moneda</th><th>Debe</th><th>Haber</th><th>Descripción ficticia</th></tr></thead><tbody>{libroSimulado.lineas?.map((line) => <tr key={`${line.simulacion_id}-${line.linea}`}><td>{line.fecha_supuesto}</td><td>{line.simulacion_id} · {line.regla_codigo} v{line.version_simulacion}</td><td>{line.cuenta_codigo} · {line.cuenta_nombre}</td><td>{line.codigo_moneda}</td><td>{line.debe}</td><td>{line.haber}</td><td>{line.descripcion_hipotetica || '—'}</td></tr>)}</tbody></table></div>}
+        </div>}
+      </>}
+    </section>
   </section>;
 
   return <section className="content-page accounting-preliminary-page" aria-labelledby="accounting-preliminary-title">

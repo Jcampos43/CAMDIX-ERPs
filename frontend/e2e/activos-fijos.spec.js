@@ -4,6 +4,7 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
   const permissions = [
     'activos_fijos.ver', 'activos_fijos.crear', 'activos_fijos.editar', 'activos_fijos.transferir',
     'activos_fijos.dar_baja', 'activos_fijos.gestionar_depreciacion', 'activos_fijos.simular_depreciacion',
+    'reportes.exportar',
   ];
   const state = { asset: null, created: null, policy: { id: 81, version: 1, metodo: 'lineal', vida_util_meses: 12, tasa_periodica_porcentaje: null, valor_residual: '0.00', inicio_periodo: 'mes_siguiente', vigente_desde: '2025-01-15' }, policyCreated: null };
   const present = (id, data = state.created ?? {}) => ({
@@ -43,6 +44,9 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
           depreciacion_acumulada_preliminar: '200.00', valor_libros_preliminar: '1000.00',
         } }], current_page: Number(url.searchParams.get('page') || 1), last_page: 1, total: 1,
       } });
+    }
+    if (path === '/api/activos-fijos/depreciacion/simulacion/exportar' && request.method() === 'GET') {
+      return route.fulfill({ status: 200, contentType: 'text/csv; charset=UTF-8', body: '\uFEFFfecha_corte,codigo_activo,activo,moneda\n2025-03-31,EQ-01,Equipo de prueba,PEN\n' });
     }
     if (path === '/api/activos-fijos/501/depreciacion/simulacion') {
       const decreasing = url.searchParams.get('politica_id') === '82';
@@ -94,6 +98,9 @@ test('activos fijos: UI usa la API aislada, simula depreciación y se adapta a m
   await portfolio.getByRole('button', { name: 'Simular activos' }).click();
   await expect(portfolio.getByRole('cell', { name: 'EQ-01' })).toBeVisible();
   await expect(portfolio.getByRole('cell', { name: '200.00' })).toBeVisible();
+  const descarga = page.waitForEvent('download');
+  await portfolio.getByRole('button', { name: 'Exportar CSV' }).click();
+  expect((await descarga).suggestedFilename()).toBe('simulacion_depreciacion_activos_2025-03-31.csv');
 
   await page.getByRole('button', { name: 'Ver detalle' }).click();
   const detail = page.getByRole('dialog', { name: 'Activo EQ-01' });

@@ -10,6 +10,7 @@ return static function (): void {
             Route::post('/', [ActivoFijoController::class, 'store'])->middleware('suscripcion.escritura')->name('activos-fijos.store');
             Route::get('/ubicaciones', [ActivoFijoController::class, 'ubicaciones'])->name('activos-fijos.ubicaciones');
             Route::get('/depreciacion/simulacion', [ActivoFijoController::class, 'simularPortafolioDepreciacion'])->name('activos-fijos.depreciacion.portafolio');
+            Route::get('/depreciacion/simulacion/exportar', [ActivoFijoController::class, 'exportarPortafolioDepreciacion'])->name('activos-fijos.depreciacion.portafolio.exportar');
             Route::get('/{activo}', [ActivoFijoController::class, 'show'])->whereNumber('activo')->name('activos-fijos.show');
             Route::patch('/{activo}', [ActivoFijoController::class, 'update'])->whereNumber('activo')->middleware('suscripcion.escritura')->name('activos-fijos.update');
             Route::post('/{activo}/transferencias', [ActivoFijoController::class, 'transferir'])->whereNumber('activo')->middleware('suscripcion.escritura')->name('activos-fijos.transferir');

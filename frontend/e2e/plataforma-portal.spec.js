@@ -25,12 +25,17 @@ test('gestiona planes, periodo de prueba y activación manual de suscripciones d
       return responder(200, { empresas: { data: [demo], current_page: Number(url.searchParams.get('page') ?? 1), last_page: 2, total: 26 } });
     }
     if (url.pathname === '/api/plataforma/planes' && request.method() === 'GET') return responder(200, { planes });
+    if (url.pathname === '/api/plataforma/indicadores-saas' && request.method() === 'GET') return responder(200, { indicadores: { corte_utc: '2026-12-26 12:00:00', zona_horaria: 'UTC', empresas: { total: 12, activas: 10, suspendidas: 2, sin_suscripcion: 1 }, suscripciones: { con_registro_actual: 11, por_estado: { prueba: 2, activa: 7, cancelacion_pendiente: 1, vencida: 1, cancelada: 0, programada: 0, otro: 0 }, por_plan: [{ plan: 'Profesional', total: 4, por_estado: { activa: 4 } }], vencen_en_7_dias: 1, vencen_en_30_dias: 3 }, naturaleza: 'Indicadores operativos agregados de administración de plataforma; no son ingresos, facturación ni métricas contables.' } });
     if (url.pathname === '/api/plataforma/configuracion-saas' && request.method() === 'GET') return responder(200, { configuracion: { dias_prueba: diasPrueba } });
+    if (url.pathname === '/api/plataforma/pasarela-prueba/estado' && request.method() === 'GET') return responder(200, { simulador: { habilitado: false, solo_local: true, sin_cobros: true } });
     if (url.pathname === '/api/plataforma/suscripciones' && request.method() === 'GET') {
       const pagina = Number(url.searchParams.get('page') ?? 1);
       if (url.searchParams.get('empresa_id') === '8') return responder(200, { suscripciones: { data: [], current_page: 1, last_page: 1, total: 0 } });
       const datos = pagina === 1 ? suscripciones : [{ id: 8, empresa_id: 7, plan_id: 1, plan_nombre: 'Básico', estado: 'vencida', periodicidad: 'anual', precio: '190.00', moneda: 'PEN', fecha_inicio: '2025-12-16T00:00:00Z', fecha_fin: '2026-12-16T00:00:00Z' }];
       return responder(200, { suscripciones: { data: datos, current_page: pagina, last_page: 2, total: 26 } });
+    }
+    if (url.pathname === '/api/plataforma/pasarela-prueba/eventos' && request.method() === 'GET') {
+      return responder(200, { eventos: { data: [], current_page: 1, last_page: 1, total: 0 } });
     }
     if (url.pathname === '/api/plataforma/configuracion-saas' && request.method() === 'PATCH') {
       diasPrueba = request.postDataJSON().dias_prueba;
@@ -54,6 +59,8 @@ test('gestiona planes, periodo de prueba y activación manual de suscripciones d
   await expect(page.getByRole('heading', { name: 'Empresas' })).toBeVisible();
   await page.getByRole('navigation', { name: 'Navegación de plataforma' }).getByRole('button', { name: 'Planes y suscripciones' }).click();
   await expect(page.getByRole('heading', { name: 'Planes y suscripciones' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Indicadores SaaS de plataforma' })).toBeVisible();
+  await expect(page.getByText('Vencen en 7 días')).toBeVisible();
 
   const prueba = page.locator('.plataforma-saas-section').filter({ has: page.getByRole('heading', { name: 'Periodo de prueba' }) });
   await prueba.getByLabel('Días configurados').fill('20');
@@ -94,6 +101,51 @@ test('gestiona planes, periodo de prueba y activación manual de suscripciones d
   expect(solicitudes.find(({ path, method }) => path === '/api/plataforma/configuracion-saas' && method === 'PATCH').body).toMatchObject({ dias_prueba: 20 });
   expect(solicitudes.find(({ path, method }) => path === '/api/plataforma/empresas/7/suscripciones/activar' && method === 'POST').body).toMatchObject({ plan_id: 2, periodicidad: 'mensual', motivo: 'Activación manual de prueba E2E.' });
   expect(solicitudes.find(({ path, method, page: requestedPage }) => path === '/api/plataforma/suscripciones' && method === 'GET' && requestedPage === '2')).toBeTruthy();
+});
+
+test('el sandbox de pasarela solo envía operaciones rotuladas como simulación y conserva el evento idempotente', async ({ page }) => {
+  const solicitudes = [];
+  let eventos = [];
+  const suscripcion = { id: 19, empresa_id: 7, plan_nombre: 'Profesional Demo', estado: 'activa', periodicidad: 'mensual', precio: '49.90', moneda: 'PEN', fecha_inicio: '2026-12-01T00:00:00Z', fecha_fin: '2027-01-01T00:00:00Z' };
+  await page.addInitScript(() => window.sessionStorage.setItem('camdix_plataforma_token', 'pat-plataforma-sandbox'));
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const responder = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname === '/api/plataforma/auth/me') return responder(200, { administrador: { id: 1, name: 'Operador Sandbox', email: 'sandbox@camdix.test' } });
+    if (url.pathname === '/api/plataforma/empresas' && request.method() === 'GET') return responder(200, { empresas: { data: [{ id: 7, razon_social: 'Empresa Demo S.A.C.', nombre_comercial: 'Empresa Demo' }], current_page: 1, last_page: 1, total: 1 } });
+    if (url.pathname === '/api/plataforma/planes' && request.method() === 'GET') return responder(200, { planes: [{ id: 2, codigo: 'profesional', nombre: 'Profesional', precio_mensual: '49.90', precio_anual: '499.00', moneda: 'PEN', limites: {}, activo: true }] });
+    if (url.pathname === '/api/plataforma/indicadores-saas' && request.method() === 'GET') return responder(200, { indicadores: { corte_utc: '2026-12-26 12:00:00', zona_horaria: 'UTC', empresas: { total: 1, activas: 1, suspendidas: 0, sin_suscripcion: 0 }, suscripciones: { con_registro_actual: 1, por_estado: { prueba: 0, activa: 1, cancelacion_pendiente: 0, vencida: 0, cancelada: 0, programada: 0, otro: 0 }, por_plan: [{ plan: 'Profesional', total: 1, por_estado: { activa: 1 } }], vencen_en_7_dias: 1, vencen_en_30_dias: 1 }, naturaleza: 'Indicadores operativos agregados de administración de plataforma; no son ingresos, facturación ni métricas contables.' } });
+    if (url.pathname === '/api/plataforma/configuracion-saas' && request.method() === 'GET') return responder(200, { configuracion: { dias_prueba: 15 } });
+    if (url.pathname === '/api/plataforma/pasarela-prueba/estado' && request.method() === 'GET') return responder(200, { simulador: { habilitado: true, solo_local: true, sin_cobros: true } });
+    if (url.pathname === '/api/plataforma/suscripciones' && request.method() === 'GET') return responder(200, { suscripciones: { data: [suscripcion], current_page: 1, last_page: 1, total: 1 } });
+    if (url.pathname === '/api/plataforma/pasarela-prueba/eventos' && request.method() === 'GET') return responder(200, { eventos: { data: eventos, current_page: 1, last_page: 1, total: eventos.length } });
+    if (url.pathname === '/api/plataforma/pasarela-prueba/simular' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      solicitudes.push({ path: url.pathname, body, headers: request.headers() });
+      eventos = [{ id: 101, evento_id: body.evento_id, tipo_evento: body.tipo_evento, resultado: { suscripcion: { estado: body.modo_cancelacion === 'inmediata' ? 'cancelada' : 'cancelacion_pendiente' } }, procesado_en: '2026-12-26T15:00:00Z' }];
+      suscripcion.estado = eventos[0].resultado.suscripcion.estado;
+      return responder(201, { message: 'Cancelación simulada y auditada.', evento: { ...eventos[0].resultado, ...eventos[0], repetido: false, simulacion: true } });
+    }
+    return responder(404, { message: `Ruta simulada no prevista: ${url.pathname}` });
+  });
+
+  await page.goto('/plataforma');
+  await page.getByRole('navigation', { name: 'Navegación de plataforma' }).getByRole('button', { name: 'Planes y suscripciones' }).click();
+  const empresa = page.locator('#suscripcion-empresa');
+  await expect(empresa.locator('option[value="7"]')).toBeAttached();
+  await empresa.selectOption('7');
+  await page.getByLabel('Evento de prueba').selectOption('suscripcion.cancelada');
+  await page.getByLabel('Suscripción').selectOption('19');
+  await expect(page.getByLabel('Aplicación')).toHaveValue('fin_periodo');
+  await page.getByRole('button', { name: 'Enviar evento de prueba' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'suscripcion.cancelada' }).filter({ hasText: 'cancelacion_pendiente' })).toBeVisible();
+
+  expect(solicitudes).toHaveLength(1);
+  expect(solicitudes[0].body).toMatchObject({ tipo_evento: 'suscripcion.cancelada', empresa_id: 7, suscripcion_empresa_id: 19, modo_cancelacion: 'fin_periodo' });
+  expect(solicitudes[0].body.evento_id).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(JSON.stringify(solicitudes[0].body)).not.toMatch(/secret|firma|token|precio/i);
+  expect(solicitudes[0].headers.authorization).toBe('Bearer pat-plataforma-sandbox');
 });
 
 test('un PAT de plataforma revocado cierra solo el portal y conserva la sesion empresarial', async ({ page }) => {

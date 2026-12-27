@@ -14,6 +14,7 @@ class DespachoVenta extends Model
     protected $fillable = [
         'pedido_venta_id',
         'almacen_id',
+        'sucursal_id',
         'usuario_id',
         'numero',
         'fecha',
@@ -26,6 +27,7 @@ class DespachoVenta extends Model
             'empresa_id' => 'integer',
             'pedido_venta_id' => 'integer',
             'almacen_id' => 'integer',
+            'sucursal_id' => 'integer',
             'usuario_id' => 'integer',
             'fecha' => 'date:Y-m-d',
         ];
@@ -45,6 +47,11 @@ class DespachoVenta extends Model
     public function almacen(): BelongsTo
     {
         return $this->belongsTo(Almacen::class, 'almacen_id')->withTrashed();
+    }
+
+    public function sucursal(): BelongsTo
+    {
+        return $this->belongsTo(Sucursal::class, 'sucursal_id')->withTrashed();
     }
 
     public function usuario(): BelongsTo

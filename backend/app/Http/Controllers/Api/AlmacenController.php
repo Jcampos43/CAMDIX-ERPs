@@ -25,6 +25,7 @@ class AlmacenController extends Controller
         ]);
 
         $consulta = $this->empresaDelContexto($request)->almacenes()
+            ->with('sucursal:id,empresa_id,codigo,nombre')
             ->orderBy('nombre')
             ->orderBy('id');
 
@@ -63,7 +64,7 @@ class AlmacenController extends Controller
     {
         $this->authorize('inventario.almacenes.ver');
 
-        return response()->json(['almacen' => $this->almacenDeEmpresa($request, $almacen)]);
+        return response()->json(['almacen' => $this->almacenDeEmpresa($request, $almacen)->load('sucursal')]);
     }
 
     public function update(Request $request, string $almacen): JsonResponse
@@ -165,6 +166,13 @@ class AlmacenController extends Controller
 
         return [
             'empresa_id' => ['prohibited'],
+            'sucursal_id' => [
+                'sometimes', 'nullable', 'integer',
+                Rule::exists('sucursales', 'id')
+                    ->where('empresa_id', $empresa->getKey())
+                    ->where('activo', true)
+                    ->whereNull('deleted_at'),
+            ],
             'codigo' => [$actual ? 'sometimes' : 'required', 'required', 'string', 'max:30', $codigoUnico],
             'nombre' => [$actual ? 'sometimes' : 'required', 'required', 'string', 'max:150'],
             'direccion' => ['sometimes', 'nullable', 'string', 'max:255'],

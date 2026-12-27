@@ -2,11 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\ProcesarIntentoSimulacionElectronicaDePrueba;
 use App\Models\DocumentoFinancieroVenta;
 use App\Models\Empresa;
 use App\Models\PedidoVenta;
 use App\Models\Producto;
+use App\Models\SimulacionDocumentoElectronico;
 use App\Models\User;
+use App\Services\FacturacionElectronica\AdaptadorElectronicoDePrueba;
+use App\Services\FacturacionElectronica\CpePruebaLocalGuard;
+use App\Services\FacturacionElectronica\ProcesadorRespuestaElectronicaDePruebaService;
 use App\Services\ProvisionarAdministradorInicialService;
 use App\Services\ValidacionXmlUblVentaService;
 use Brick\Math\BigDecimal;
@@ -14,8 +19,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -201,6 +210,265 @@ class DocumentosFinancierosVentaApiTest extends TestCase
         $this->assertDatabaseCount('documentos_financieros_venta', 2);
     }
 
+    public function test_simulacion_electronica_guarda_solo_metadatos_sinteticos_y_no_guarda_xml_clave_ni_certificado(): void
+    {
+        Queue::fake();
+        $this->assertTrue(Schema::hasTable(config('queue.connections.database.table', 'jobs')));
+        config()->set('cpe_prueba.habilitada', true);
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('SIM-META');
+        $this->permitirEmpresaPrueba($empresa);
+        $xml = '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>SIM-META-1</ID></Invoice>';
+        $claveIdempotencia = 'simulacion-cpe-metadatos-1';
+        $ruta = '/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba';
+
+        $respuesta = $this->solicitudConToken($token)
+            ->withHeader('Accept', 'application/json')
+            ->post($ruta, [
+                'clave_idempotencia' => $claveIdempotencia,
+                'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', $xml),
+            ])
+            ->assertOk()
+            ->assertJsonPath('simulacion.es_simulacion', true)
+            ->assertJsonPath('simulacion.emision_fiscal_habilitada', false)
+            ->assertJsonPath('simulacion.cdr_fiscal', false)
+            ->assertJsonPath('simulacion.estado', 'procesando_simulado')
+            ->assertJsonPath('simulacion.version', 1)
+            ->assertJsonPath('simulacion.intentos.0.numero_intento', 1)
+            ->assertJsonMissing(['clave_idempotencia' => $claveIdempotencia]);
+
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 1);
+        $this->assertDatabaseCount('intentos_simulacion_documentos_electronicos', 1);
+        $simulacion = DB::table('simulaciones_documentos_electronicos')->first();
+        $this->assertSame(hash('sha256', $xml), $simulacion->hash_entrada);
+        $this->assertSame(hash('sha256', $claveIdempotencia), $simulacion->clave_idempotencia_hash);
+        $this->assertNotSame($xml, $simulacion->hash_entrada);
+        $this->assertTrue((bool) $simulacion->es_simulacion);
+
+        $columnas = array_merge(
+            Schema::getColumnListing('simulaciones_documentos_electronicos'),
+            Schema::getColumnListing('intentos_simulacion_documentos_electronicos'),
+        );
+        foreach (['xml', 'archivo_xml', 'clave_privada', 'certificado_pem', 'firma_base64', 'cdr'] as $nombreProhibido) {
+            $this->assertFalse(collect($columnas)->contains(fn (string $columna): bool => str_contains($columna, $nombreProhibido)));
+        }
+        $this->assertStringNotContainsString($xml, $respuesta->getContent());
+        $this->assertStringNotContainsString($claveIdempotencia, $respuesta->getContent());
+
+        $repetida = $this->solicitudConToken($token)->withHeader('Accept', 'application/json')->post($ruta, [
+            'clave_idempotencia' => $claveIdempotencia,
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', $xml),
+        ])->assertOk();
+        $this->assertSame($respuesta->json('simulacion.id'), $repetida->json('simulacion.id'));
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 1);
+        $this->assertDatabaseCount('intentos_simulacion_documentos_electronicos', 1);
+        Queue::assertPushed(ProcesarIntentoSimulacionElectronicaDePrueba::class, 2);
+        Queue::assertPushed(ProcesarIntentoSimulacionElectronicaDePrueba::class, fn (ProcesarIntentoSimulacionElectronicaDePrueba $trabajo): bool => $trabajo->afterCommit === true);
+
+        foreach (Queue::pushed(ProcesarIntentoSimulacionElectronicaDePrueba::class) as $trabajo) {
+            $this->ejecutarTrabajoCpe($trabajo);
+        }
+        $this->assertDatabaseHas('simulaciones_documentos_electronicos', [
+            'id' => $respuesta->json('simulacion.id'),
+            'estado' => 'aceptado_simulado',
+            'cantidad_intentos' => 1,
+        ]);
+        $this->assertDatabaseHas('intentos_simulacion_documentos_electronicos', [
+            'simulacion_documento_electronico_id' => $respuesta->json('simulacion.id'),
+            'numero_intento' => 1,
+            'estado' => 'aceptado_simulado',
+        ]);
+    }
+
+    public function test_reintento_de_simulacion_es_idempotente_por_clave_y_usa_versiones_separadas(): void
+    {
+        Queue::fake();
+        config()->set('cpe_prueba.habilitada', true);
+        config()->set('cpe_prueba.secuencia_estados', ['reintento_simulado', 'aceptado_simulado']);
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('SIM-RETRY');
+        $this->permitirEmpresaPrueba($empresa);
+        $ruta = '/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba';
+        $xmlInicial = '<Invoice><ID>SIM-RETRY-1</ID></Invoice>';
+        $primera = $this->solicitudConToken($token)->withHeader('Accept', 'application/json')->post($ruta, [
+            'clave_idempotencia' => 'simulacion-cpe-reintento-1',
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', $xmlInicial),
+        ])->assertOk()->assertJsonPath('simulacion.estado', 'procesando_simulado');
+        $trabajos = Queue::pushed(ProcesarIntentoSimulacionElectronicaDePrueba::class)->values();
+        $this->ejecutarTrabajoCpe($trabajos[0]);
+        $simulacionId = $primera->json('simulacion.id');
+        $rutaReintento = $ruta.'/'.$simulacionId.'/reintentar';
+        $claveReintento = 'simulacion-cpe-retry-2';
+
+        $this->solicitudConToken($token)
+            ->getJson($ruta)
+            ->assertOk()
+            ->assertJsonPath('simulaciones.0.estado', 'reintento_simulado');
+
+        $segundo = $this->solicitudConToken($token)->postJson($rutaReintento, [
+            'clave_idempotencia' => $claveReintento,
+        ])->assertOk()->assertJsonPath('simulacion.estado', 'procesando_simulado')
+            ->assertJsonPath('simulacion.cantidad_intentos', 2);
+        $trabajos = Queue::pushed(ProcesarIntentoSimulacionElectronicaDePrueba::class)->values();
+        $this->ejecutarTrabajoCpe($trabajos[1]);
+        $repetido = $this->solicitudConToken($token)->postJson($rutaReintento, [
+            'clave_idempotencia' => $claveReintento,
+        ])->assertOk()->assertJsonPath('simulacion.cantidad_intentos', 2);
+
+        $this->assertSame('aceptado_simulado', $repetido->json('simulacion.estado'));
+
+        $repeticionFinal = $this->solicitudConToken($token)->postJson($rutaReintento, [
+            'clave_idempotencia' => $claveReintento,
+        ])->assertOk();
+        $this->assertSame($repetido->json('simulacion.intentos'), $repeticionFinal->json('simulacion.intentos'));
+        Queue::assertPushed(ProcesarIntentoSimulacionElectronicaDePrueba::class, 2);
+        $this->assertDatabaseCount('intentos_simulacion_documentos_electronicos', 2);
+
+        $versionDos = $this->solicitudConToken($token)->post($ruta, [
+            'clave_idempotencia' => 'simulacion-cpe-nueva-version',
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', '<Invoice><ID>SIM-RETRY-2</ID></Invoice>'),
+        ])->assertOk()->assertJsonPath('simulacion.version', 2);
+        $this->assertNotSame($simulacionId, $versionDos->json('simulacion.id'));
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 2);
+    }
+
+    public function test_simulacion_rechaza_clave_reutilizada_con_xml_distinto_y_no_cruza_empresas(): void
+    {
+        config()->set('cpe_prueba.habilitada', true);
+        [$empresaA, $tokenA, $documentoA] = $this->prepararDocumentoXml('SIM-A');
+        [$empresaB, , $documentoB] = $this->prepararDocumentoXml('SIM-B');
+        $this->permitirEmpresaPrueba($empresaA);
+        $rutaA = '/api/documentos-financieros-venta/'.$documentoA->getKey().'/simulaciones-cpe-prueba';
+        $rutaB = '/api/documentos-financieros-venta/'.$documentoB->getKey().'/simulaciones-cpe-prueba';
+        $clave = 'simulacion-cpe-tenant-a';
+
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'clave_idempotencia' => $clave,
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', '<Invoice><ID>A</ID></Invoice>'),
+        ])->assertOk();
+        $this->solicitudConToken($tokenA)->withHeader('Accept', 'application/json')->post($rutaA, [
+            'clave_idempotencia' => $clave,
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', '<Invoice><ID>OTRO</ID></Invoice>'),
+        ])->assertConflict();
+        $this->solicitudConToken($tokenA)->getJson($rutaB)->assertNotFound();
+        $this->assertSame((int) $empresaA->getKey(), (int) DB::table('simulaciones_documentos_electronicos')->value('empresa_id'));
+    }
+
+    public function test_trabajo_cpe_revierte_actualizacion_parcial_y_registra_error_seguro(): void
+    {
+        Queue::fake();
+        config()->set('cpe_prueba.habilitada', true);
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('SIM-ROLLBACK');
+        $this->permitirEmpresaPrueba($empresa);
+        $ruta = '/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba';
+
+        $respuesta = $this->solicitudConToken($token)->post($ruta, [
+            'clave_idempotencia' => 'simulacion-cpe-rollback',
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', '<Invoice><ID>ROLLBACK</ID></Invoice>'),
+        ])->assertOk()->assertJsonPath('simulacion.estado', 'procesando_simulado');
+        $trabajo = Queue::pushed(ProcesarIntentoSimulacionElectronicaDePrueba::class)->first();
+        $simulacionId = (int) $respuesta->json('simulacion.id');
+        $error = new RuntimeException('Fallo controlado de persistencia en prueba.');
+
+        Event::listen('eloquent.saving: '.SimulacionDocumentoElectronico::class, function (SimulacionDocumentoElectronico $simulacion) use ($simulacionId, $error): void {
+            if ((int) $simulacion->getKey() === $simulacionId && $simulacion->estado === 'aceptado_simulado') {
+                throw $error;
+            }
+        });
+
+        try {
+            $this->ejecutarTrabajoCpe($trabajo);
+            $this->fail('El fallo simulado debía propagarse y revertir la transacción del trabajo.');
+        } catch (RuntimeException $excepcion) {
+            $this->assertSame($error, $excepcion);
+        } finally {
+            Event::forget('eloquent.saving: '.SimulacionDocumentoElectronico::class);
+        }
+
+        $this->assertDatabaseHas('simulaciones_documentos_electronicos', [
+            'id' => $simulacionId,
+            'estado' => 'procesando_simulado',
+        ]);
+        $this->assertDatabaseHas('intentos_simulacion_documentos_electronicos', [
+            'simulacion_documento_electronico_id' => $simulacionId,
+            'numero_intento' => 1,
+            'estado' => 'pendiente_simulado',
+        ]);
+
+        $trabajo->failed($error);
+        $this->assertDatabaseHas('simulaciones_documentos_electronicos', [
+            'id' => $simulacionId,
+            'estado' => 'error_simulado',
+        ]);
+        $this->assertDatabaseHas('intentos_simulacion_documentos_electronicos', [
+            'simulacion_documento_electronico_id' => $simulacionId,
+            'numero_intento' => 1,
+            'estado' => 'error_simulado',
+            'codigo_simulado' => 'ERROR_TRABAJO_PRUEBA',
+        ]);
+    }
+
+    public function test_queue_worker_database_once_procesa_intento_cpe_en_sqlite(): void
+    {
+        $this->assertTrue(Schema::hasTable('jobs'));
+        config()->set('queue.default', 'database');
+        config()->set('queue.connections.database.connection', config('database.default'));
+        config()->set('queue.connections.database.table', 'jobs');
+        config()->set('cpe_prueba.habilitada', true);
+
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('SIM-WORKER');
+        $this->permitirEmpresaPrueba($empresa);
+        $ruta = '/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba';
+        $respuesta = $this->solicitudConToken($token)->post($ruta, [
+            'clave_idempotencia' => 'simulacion-cpe-worker',
+            'archivo_xml' => UploadedFile::fake()->createWithContent('prueba.xml', '<Invoice><ID>WORKER</ID></Invoice>'),
+        ])->assertOk()->assertJsonPath('simulacion.estado', 'procesando_simulado');
+
+        $simulacionId = (int) $respuesta->json('simulacion.id');
+        $intento = DB::table('intentos_simulacion_documentos_electronicos')
+            ->where('simulacion_documento_electronico_id', $simulacionId)
+            ->firstOrFail();
+        $this->assertDatabaseCount('jobs', 1);
+
+        $this->artisan('queue:work', [
+            'connection' => 'database',
+            '--queue' => 'default',
+            '--once' => true,
+            '--tries' => 1,
+        ])->assertExitCode(0);
+
+        $this->assertDatabaseHas('simulaciones_documentos_electronicos', [
+            'id' => $simulacionId,
+            'estado' => 'aceptado_simulado',
+        ]);
+        $this->assertDatabaseHas('intentos_simulacion_documentos_electronicos', [
+            'id' => $intento->id,
+            'estado' => 'aceptado_simulado',
+        ]);
+        $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_simulacion_cpe_permanece_apagada_si_no_se_habilita_el_flag(): void
+    {
+        config()->set('cpe_prueba.habilitada', false);
+        [, $token, $documento] = $this->prepararDocumentoXml('SIM-OFF');
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba')
+            ->assertNotFound();
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 0);
+    }
+
+    public function test_simulacion_cpe_rechaza_empresas_que_no_estan_en_la_lista_explicita(): void
+    {
+        config()->set('cpe_prueba.habilitada', true);
+        config()->set('cpe_prueba.empresas_permitidas', []);
+        [, $token, $documento] = $this->prepararDocumentoXml('SIM-NO-ALLOWLIST');
+
+        $this->solicitudConToken($token)
+            ->getJson('/api/documentos-financieros-venta/'.$documento->getKey().'/simulaciones-cpe-prueba')
+            ->assertNotFound();
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 0);
+    }
+
     public function test_solo_confirmar_el_documento_financiero_crea_cxc_y_el_reintento_es_idempotente(): void
     {
         [$empresa, $token] = $this->prepararAdministrador();
@@ -243,6 +511,7 @@ class DocumentosFinancierosVentaApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('preparacion.modo', 'solo_lectura')
             ->assertJsonPath('preparacion.emision_fiscal_habilitada', false)
+            ->assertJsonPath('preparacion.simulacion_prueba_habilitada', false)
             ->assertJsonPath('preparacion.estandar_referencial', 'UBL 2.1')
             ->assertJsonPath('preparacion.fuente_financiera.cuenta_por_cobrar_id', $respuesta->json('documento.cuenta_por_cobrar.id'))
             ->assertJsonPath('preparacion.fuente_financiera.naturaleza', 'comercial_no_fiscal')
@@ -1022,6 +1291,20 @@ XML;
         $token->accessToken->forceFill(['empresa_id' => $empresa->getKey()])->save();
 
         return $token->plainTextToken;
+    }
+
+    private function permitirEmpresaPrueba(Empresa $empresa): void
+    {
+        config()->set('cpe_prueba.empresas_permitidas', [(int) $empresa->getKey()]);
+    }
+
+    private function ejecutarTrabajoCpe(ProcesarIntentoSimulacionElectronicaDePrueba $trabajo): void
+    {
+        $trabajo->handle(
+            app(CpePruebaLocalGuard::class),
+            app(AdaptadorElectronicoDePrueba::class),
+            app(ProcesadorRespuestaElectronicaDePruebaService::class),
+        );
     }
 
     private function solicitudConToken(string $token): self

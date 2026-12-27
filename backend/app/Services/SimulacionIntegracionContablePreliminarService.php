@@ -54,6 +54,7 @@ class SimulacionIntegracionContablePreliminarService
 
             $cuentaDebe = $cuentas->get((int) $regla->cuenta_debe_id);
             $cuentaHaber = $cuentas->get((int) $regla->cuenta_haber_id);
+            $politica = app(PoliticaContableService::class)->vigente($empresaBloqueada);
             $snapshotCuentas = [
                 'debe' => [
                     'id' => (int) $cuentaDebe->getKey(),
@@ -80,6 +81,12 @@ class SimulacionIntegracionContablePreliminarService
                 'estado_revision' => $regla->estado_revision,
                 'activada' => false,
                 'cuentas' => $snapshotCuentas,
+                'politica_contable' => [
+                    'version' => $politica['version'],
+                    'estado' => $politica['estado'],
+                    'configuracion' => $politica['configuracion'],
+                    'contabilizacion_definitiva_habilitada' => false,
+                ],
                 'actualizada_en' => $regla->updated_at?->toISOString(),
             ];
             $hashRegla = $this->huella($snapshotRegla);

@@ -7,9 +7,12 @@ use App\Models\Almacen;
 use App\Models\Empresa;
 use App\Models\Sucursal;
 use App\Services\ActivosFijosService;
+use App\Support\CsvSeguro;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ActivoFijoController extends Controller
 {
@@ -90,6 +93,65 @@ class ActivoFijoController extends Controller
             ),
             'alcance' => 'Escenario matemático preliminar por activo y moneda. Usa la última versión vigente y no acumula depreciación de versiones anteriores. No genera asientos ni modifica saldos.',
         ]);
+    }
+
+    public function exportarPortafolioDepreciacion(Request $request): StreamedResponse
+    {
+        $this->authorize('activos_fijos.simular_depreciacion');
+        $this->authorize('reportes.exportar');
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'fecha_corte' => ['required', 'date_format:Y-m-d'],
+            // This controls the read chunk only; the export always walks every page.
+            'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
+        ]);
+        $empresa = $this->empresaActual($request);
+        $fechaCorte = $datos['fecha_corte'];
+        $porPagina = (int) ($datos['por_pagina'] ?? 100);
+
+        return response()->streamDownload(function () use ($empresa, $fechaCorte, $porPagina): void {
+            $salida = fopen('php://output', 'wb');
+            if ($salida === false) {
+                return;
+            }
+
+            fwrite($salida, "\xEF\xBB\xBF");
+            fputcsv($salida, [
+                'fecha_corte', 'codigo_activo', 'activo', 'moneda', 'estado_simulacion',
+                'politica_version', 'metodo', 'vigente_desde', 'valor_adquisicion_preliminar',
+                'base_depreciable_preliminar', 'depreciacion_acumulada_preliminar', 'valor_libros_preliminar', 'oficial',
+            ]);
+
+            DB::transaction(function () use ($salida, $empresa, $fechaCorte, $porPagina): void {
+                $pagina = 1;
+                do {
+                    $resultado = $this->activos->simularDepreciacionPortafolio($empresa, $fechaCorte, $porPagina, $pagina);
+                    foreach ($resultado->items() as $item) {
+                        $simulacion = $item['simulacion'];
+                        $politica = $simulacion['politica'] ?? null;
+                        fputcsv($salida, [
+                            $fechaCorte,
+                            CsvSeguro::texto($item['activo']['codigo']),
+                            CsvSeguro::texto($item['activo']['nombre']),
+                            CsvSeguro::texto($item['activo']['moneda']),
+                            $simulacion === null ? 'sin_politica_vigente' : 'simulacion_preliminar',
+                            $politica['version'] ?? '',
+                            CsvSeguro::texto($politica['metodo'] ?? ''),
+                            CsvSeguro::texto($politica['vigente_desde'] ?? ''),
+                            $simulacion['valor_adquisicion'] ?? '',
+                            $simulacion['base_depreciable_preliminar'] ?? '',
+                            $simulacion['depreciacion_acumulada_preliminar'] ?? '',
+                            $simulacion['valor_libros_preliminar'] ?? '',
+                            'no',
+                        ]);
+                    }
+                    $ultimaPagina = max(1, $resultado->lastPage());
+                    $pagina++;
+                } while ($pagina <= $ultimaPagina);
+            });
+
+            fclose($salida);
+        }, 'simulacion_depreciacion_activos_'.$fechaCorte.'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public function update(Request $request, string $activo): JsonResponse

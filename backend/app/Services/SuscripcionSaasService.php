@@ -57,13 +57,20 @@ class SuscripcionSaasService
     {
         $suscripcion = $this->suscripcionActual($empresa);
         $ahora = CarbonImmutable::now();
+        $cancelada = $suscripcion !== null && (
+            $suscripcion->estado === 'cancelada'
+            || ($suscripcion->estado === 'cancelacion_pendiente'
+                && $suscripcion->cancelacion_efectiva_en !== null
+                && $suscripcion->cancelacion_efectiva_en->lessThanOrEqualTo($ahora))
+        );
         $vigente = $suscripcion !== null
             && $suscripcion->fecha_inicio->lessThanOrEqualTo($ahora)
             && $suscripcion->fecha_fin->greaterThan($ahora)
-            && in_array($suscripcion->estado, ['prueba', 'activa'], true);
+            && in_array($suscripcion->estado, ['prueba', 'activa', 'cancelacion_pendiente'], true)
+            && ! $cancelada;
 
         return [
-            'estado' => $suscripcion === null ? 'sin_suscripcion' : ($vigente ? $suscripcion->estado : 'vencida'),
+            'estado' => $suscripcion === null ? 'sin_suscripcion' : ($cancelada ? 'cancelada' : ($vigente ? $suscripcion->estado : 'vencida')),
             'puede_escribir' => $vigente && (bool) $empresa->activo,
             'solo_lectura' => ! $vigente || ! (bool) $empresa->activo,
             'limites' => $suscripcion?->limites ?? [],
@@ -79,6 +86,9 @@ class SuscripcionSaasService
                 'moneda' => $suscripcion->moneda,
                 'fecha_inicio' => $suscripcion->fecha_inicio,
                 'fecha_fin' => $suscripcion->fecha_fin,
+                'cancelacion_modo' => $suscripcion->cancelacion_modo,
+                'cancelacion_solicitada_en' => $suscripcion->cancelacion_solicitada_en,
+                'cancelacion_efectiva_en' => $suscripcion->cancelacion_efectiva_en,
             ],
         ];
     }
@@ -170,7 +180,11 @@ class SuscripcionSaasService
 
             $actual = $this->suscripcionActual($empresaBloqueada);
             $ahora = CarbonImmutable::now();
-            $vigente = $actual !== null && $actual->fecha_fin->greaterThan($ahora) && in_array($actual->estado, ['prueba', 'activa'], true);
+            $vigente = $actual !== null && $actual->fecha_fin->greaterThan($ahora)
+                && in_array($actual->estado, ['prueba', 'activa', 'cancelacion_pendiente'], true)
+                && ! ($actual->estado === 'cancelacion_pendiente'
+                    && $actual->cancelacion_efectiva_en !== null
+                    && $actual->cancelacion_efectiva_en->lessThanOrEqualTo($ahora));
 
             if (! $renovar && $vigente && $actual->estado === 'activa') {
                 throw new HttpException(409, 'La empresa ya tiene una suscripción vigente. Usa la operación de renovación.');

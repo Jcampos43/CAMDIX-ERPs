@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\EmpresaActivaController;
 use App\Http\Controllers\Api\EmpresaController;
 use App\Http\Controllers\Api\FacturaProveedorController;
 use App\Http\Controllers\Api\FormulaProduccionController;
+use App\Http\Controllers\Api\IndicadoresSaasPlataformaController;
 use App\Http\Controllers\Api\InventarioController;
 use App\Http\Controllers\Api\InventarioReservaController;
 use App\Http\Controllers\Api\InventarioTrazabilidadController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\Api\PrevisualizacionCostosContablesController;
 use App\Http\Controllers\Api\ProductoController;
 use App\Http\Controllers\Api\RecuperacionContrasenaController;
 use App\Http\Controllers\Api\ReportesController;
+use App\Http\Controllers\Api\ReportesEmpresarialesController;
 use App\Http\Controllers\Api\ResultadoPreliminarProduccionController;
 use App\Http\Controllers\Api\ReversionDevolucionCompraController;
 use App\Http\Controllers\Api\ReversionDevolucionVentaController;
@@ -94,11 +96,13 @@ Route::prefix('plataforma')->group(function (): void {
         Route::get('/configuracion-saas', [SuscripcionesPlataformaController::class, 'configuracion']);
         Route::patch('/configuracion-saas', [SuscripcionesPlataformaController::class, 'actualizarConfiguracion']);
         Route::get('/suscripciones', [SuscripcionesPlataformaController::class, 'suscripciones']);
+        Route::get('/indicadores-saas', [IndicadoresSaasPlataformaController::class, '__invoke']);
         Route::get('/auditorias-suscripcion', [SuscripcionesPlataformaController::class, 'auditorias']);
         Route::post('/empresas/{empresa}/suscripciones/activar', [SuscripcionesPlataformaController::class, 'activar']);
         Route::post('/empresas/{empresa}/suscripciones/renovar', [SuscripcionesPlataformaController::class, 'renovar']);
     });
 });
+(require __DIR__.'/saas_pasarela_prueba.php')();
 
 // Ruta original de Laravel para consultar al usuario autenticado
 Route::get('/user', function (Request $request) {
@@ -411,6 +415,16 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/reportes/vencimientos', [ReportesController::class, 'vencimientos']);
     Route::get('/reportes/vencimientos/exportar', [ReportesController::class, 'exportarVencimientos']);
     Route::get('/reportes/ventas', [ReportesController::class, 'ventas']);
+    Route::get('/reportes/ventas/dimensiones', [ReportesEmpresarialesController::class, 'ventasPorDimension']);
+    Route::get('/reportes/ventas/dimensiones/exportar', [ReportesEmpresarialesController::class, 'exportarVentasPorDimension']);
+    Route::get('/reportes/pendientes-operativos', [ReportesEmpresarialesController::class, 'pendientesOperativos']);
+    Route::get('/reportes/pendientes-operativos/exportar', [ReportesEmpresarialesController::class, 'exportarPendientesOperativos']);
+    Route::get('/reportes/tesoreria/flujo', [ReportesEmpresarialesController::class, 'flujoTesoreria']);
+    Route::get('/reportes/tesoreria/flujo/exportar', [ReportesEmpresarialesController::class, 'exportarFlujoTesoreria']);
+    Route::get('/reportes/compras/dimensiones', [ReportesEmpresarialesController::class, 'comprasPorDimension']);
+    Route::get('/reportes/compras/dimensiones/exportar', [ReportesEmpresarialesController::class, 'exportarComprasPorDimension']);
+    Route::get('/reportes/inventario/rotacion-reposicion', [ReportesEmpresarialesController::class, 'rotacionYReposicion']);
+    Route::get('/reportes/inventario/rotacion-reposicion/exportar', [ReportesEmpresarialesController::class, 'exportarRotacionYReposicion']);
     Route::get('/reportes/ventas/exportar', [ReportesController::class, 'exportarVentas']);
     Route::get('/reportes/documentos-financieros-venta', [ReportesController::class, 'documentosFinancierosVenta']);
     Route::get('/reportes/documentos-financieros-venta/exportar', [ReportesController::class, 'exportarDocumentosFinancierosVenta']);
@@ -440,5 +454,6 @@ require __DIR__.'/inventario_recalculos.php';
 // Los informes operativos siguen disponibles en modo de solo lectura al vencer la suscripción.
 Route::middleware(['auth:sanctum', 'empresa.contexto'])->group(function (): void {
     (require __DIR__.'/reportes_diferencias_cambio_operativo.php')();
+    (require __DIR__.'/contabilidad_libro_simulado.php')();
 });
 (require __DIR__.'/bonificaciones_venta.php')();

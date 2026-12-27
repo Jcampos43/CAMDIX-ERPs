@@ -948,7 +948,322 @@ class ReportesApiTest extends TestCase
         return [$empresa, $token];
     }
 
-    private function registrarVentaDespachada(string $prefijo, string $cantidad, string $costo): array
+    public function test_reportes_dimensionales_separan_moneda_devoluciones_operativas_y_aislan_empresas(): void
+    {
+        [$empresaA, $tokenA, $sucursalA] = $this->registrarVentaDespachada('REPORTE-DIM-A', '2', '3.00', true);
+        [$empresaB, $tokenB] = $this->registrarVentaDespachada('REPORTE-DIM-B', '5', '2.00');
+        $this->confirmarUltimoDocumentoVenta($empresaA, $tokenA, 'reporte-dim-a', '2');
+        $this->confirmarUltimoDocumentoVenta($empresaB, $tokenB, 'reporte-dim-b', '5');
+        $documentoA = DB::table('documentos_financieros_venta')->where('empresa_id', $empresaA->id)->first();
+        $this->conToken($tokenA)->postJson('/api/notas-debito-venta', [
+            'documento_financiero_venta_id' => $documentoA->id,
+            'fecha' => '2026-12-07',
+            'motivo' => 'Ajuste comercial probado',
+            'importe' => '5.00',
+            'clave_idempotencia' => 'reporte-dim-debito-01',
+        ])->assertCreated();
+
+        $cliente = $this->conToken($tokenA)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=cliente&desde=2026-12-07&hasta=2026-12-07&moneda=PEN')
+            ->assertOk()
+            ->assertJsonPath('reporte.datos.0.dimension', 'Cliente REPORTE-DIM-A')
+            ->assertJsonPath('reporte.datos.0.importe_total_confirmado', '20.00')
+            ->assertJsonPath('reporte.datos.0.importe_notas_debito_no_revertidas', '5.00')
+            ->assertJsonPath('reporte.datos.0.venta_neta_operativa', '25.00');
+        $this->assertStringNotContainsString('REPORTE-DIM-B', $cliente->getContent());
+
+        $this->conToken($tokenA)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=vendedor&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('reporte.atribucion_vendedor', 'Se agrupa por pedidos_venta.usuario_solicita_id (solicitante operativo). No representa comisión, vendedor fiscal ni atribución legal de venta.')
+            ->assertJsonPath('reporte.datos.0.importe_notas_debito_no_revertidas', '5.00')
+            ->assertJsonPath('reporte.datos.0.venta_neta_operativa', '25.00');
+
+        $this->conToken($tokenA)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=producto&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('reporte.datos.0.dimension', 'SKU-REPORTE-DIM-A')
+            ->assertJsonPath('reporte.datos.0.subtotal', '20.00')
+            ->assertJsonPath('reporte.datos.0.venta_neta_operativa', null)
+            ->assertJsonPath('reporte.notas_debito_sin_desglose_por_moneda.0.importe_debito_no_asignado', '5.00');
+
+        $this->conToken($tokenA)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=sucursal&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('reporte.datos.0.sucursal_id', $sucursalA->id)
+            ->assertJsonPath('reporte.datos.0.sucursal', 'Sucursal REPORTE-DIM-A')
+            ->assertJsonPath('reporte.datos.0.importe_referencial_sin_impuestos', '20.00')
+            ->assertJsonPath('reporte.notas_debito_sin_desglose_por_moneda.0.importe_debito_no_asignado', '5.00');
+
+        $this->conToken($tokenA)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=cliente&desde=2026-12-07&hasta=2026-12-07&empresa_id='.$empresaB->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        DB::table('terceros')->where('empresa_id', $empresaA->id)->where('es_cliente', true)
+            ->update(['razon_social' => '=HYPERLINK("https://example.invalid")']);
+        $csv = $this->conToken($tokenA)
+            ->get('/api/reportes/ventas/dimensiones/exportar?dimension=cliente&desde=2026-12-07&hasta=2026-12-07&moneda=PEN')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+        $this->assertStringContainsString('importe_total_confirmado,notas_credito,notas_debito,venta_neta_operativa', $csv);
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertStringNotContainsString('REPORTE-DIM-B', $csv);
+
+        $productoCsv = $this->conToken($tokenA)
+            ->get('/api/reportes/ventas/dimensiones/exportar?dimension=producto&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('nota_debito_sin_desglose', $productoCsv);
+        $this->assertStringContainsString('5.00', $productoCsv);
+    }
+
+    public function test_pendientes_operativos_exponen_solo_lineas_abiertas_de_la_empresa_activa(): void
+    {
+        [$empresaA, $tokenA] = $this->registrarVentaDespachada('REPORTE-PEND-A', '2', '3.00');
+        [$empresaB, $tokenB] = $this->registrarVentaDespachada('REPORTE-PEND-B', '5', '2.00');
+        $producto = DB::table('productos')->where('empresa_id', $empresaA->id)->first();
+        $cliente = DB::table('terceros')->where('empresa_id', $empresaA->id)->where('es_cliente', true)->first();
+        $pedido = $this->conToken($tokenA)->postJson('/api/ventas', [
+            'numero' => 'PED-PEND-A', 'tercero_id' => $cliente->id, 'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $producto->id, 'cantidad' => '4']],
+        ])->assertCreated()->json('pedido');
+        $this->conToken($tokenA)->postJson('/api/ventas/'.$pedido['id'].'/aprobar')->assertOk();
+
+        $proveedor = $empresaA->terceros()->create([
+            'tipo_documento' => 'RUC', 'numero_documento' => 'REPORTE-PEND-PRO',
+            'razon_social' => 'Proveedor pendiente A', 'es_proveedor' => true, 'activo' => true,
+        ]);
+        $ordenCompra = $this->conToken($tokenA)->postJson('/api/compras', [
+            'numero' => 'OC-PEND-A', 'tercero_id' => $proveedor->id, 'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $producto->id, 'cantidad' => '3', 'precio_unitario' => '7.00']],
+        ])->assertCreated()->json('compra');
+        $this->conToken($tokenA)->postJson('/api/compras/'.$ordenCompra['id'].'/aprobar')->assertOk();
+
+        $respuesta = $this->conToken($tokenA)
+            ->getJson('/api/reportes/pendientes-operativos?desde=2026-12-07&hasta=2026-12-07&moneda=PEN')
+            ->assertOk()
+            ->assertJsonPath('reporte.despachos_pendientes.paginacion.total', 1)
+            ->assertJsonPath('reporte.despachos_pendientes.datos.0.cantidad_pendiente', '4.000000')
+            ->assertJsonPath('reporte.recepciones_pendientes.paginacion.total', 1)
+            ->assertJsonPath('reporte.recepciones_pendientes.datos.0.cantidad_pendiente', '3.000000');
+        $this->assertStringNotContainsString('REPORTE-PEND-B', $respuesta->getContent());
+        $this->conToken($tokenB)
+            ->getJson('/api/reportes/pendientes-operativos?desde=2026-12-07&hasta=2026-12-07&empresa_id='.$empresaA->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $csv = $this->conToken($tokenA)
+            ->get('/api/reportes/pendientes-operativos/exportar?desde=2026-12-07&hasta=2026-12-07&moneda=PEN')
+            ->assertOk()->assertHeader('content-type', 'text/csv; charset=UTF-8')->streamedContent();
+        $this->assertStringContainsString('tipo_registro,documento,fecha_orden', $csv);
+        $this->assertStringContainsString('despacho,', $csv);
+        $this->assertStringContainsString('SKU-REPORTE-PEND-A', $csv);
+        $this->assertStringContainsString('recepcion,OC-PEND-A', $csv);
+        $this->assertStringNotContainsString('REPORTE-PEND-B', $csv);
+    }
+
+    public function test_reportes_empresariales_exigen_permisos_de_fuente_y_autenticacion(): void
+    {
+        [$empresa] = $this->prepararEmpresa('REPORTE-DIM-PERMISOS');
+        $soloVentas = $this->tokenConPermisos($empresa, 'ventas operativas dimension', ['reportes.ver', 'ventas.ver']);
+
+        $this->getJson('/api/reportes/ventas/dimensiones?dimension=sucursal&desde=2026-12-01&hasta=2026-12-02')->assertUnauthorized();
+        $this->conToken($soloVentas)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=cliente&desde=2026-12-01&hasta=2026-12-02')
+            ->assertForbidden();
+        $this->conToken($soloVentas)
+            ->getJson('/api/reportes/ventas/dimensiones?dimension=sucursal&desde=2026-12-01&hasta=2026-12-02')
+            ->assertOk();
+        $this->conToken($soloVentas)
+            ->getJson('/api/reportes/pendientes-operativos?desde=2026-12-01&hasta=2026-12-02')
+            ->assertOk()
+            ->assertJsonStructure(['reporte' => ['despachos_pendientes']]);
+    }
+
+    public function test_flujo_tesoreria_exige_permiso_de_caja_o_bancos_y_rechaza_empresa_enviada(): void
+    {
+        [$empresa] = $this->prepararEmpresa('REPORTE-FLUJO-PERMISOS');
+        $lectorCaja = $this->tokenConPermisos($empresa, 'lector caja reporte flujo', ['reportes.ver', 'caja.ver']);
+        $exportadorCaja = $this->tokenConPermisos($empresa, 'exportador caja reporte flujo', ['reportes.exportar', 'caja.ver']);
+        $sinTesoreria = $this->tokenConPermisos($empresa, 'lector reporte sin tesoreria', ['reportes.ver']);
+
+        $this->getJson('/api/reportes/tesoreria/flujo?desde=2026-12-01&hasta=2026-12-02')->assertUnauthorized();
+        $this->conToken($sinTesoreria)
+            ->getJson('/api/reportes/tesoreria/flujo?desde=2026-12-01&hasta=2026-12-02')
+            ->assertForbidden();
+        $this->conToken($lectorCaja)
+            ->getJson('/api/reportes/tesoreria/flujo?desde=2026-12-01&hasta=2026-12-02&empresa_id='.$empresa->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $this->conToken($lectorCaja)
+            ->getJson('/api/reportes/tesoreria/flujo?desde=2026-12-01&hasta=2026-12-02&moneda=USD')
+            ->assertOk()
+            ->assertJsonPath('reporte.por_moneda', [])
+            ->assertJsonPath('reporte.moneda_filtro', 'USD');
+        $this->conToken($lectorCaja)
+            ->get('/api/reportes/tesoreria/flujo/exportar?desde=2026-12-01&hasta=2026-12-02')
+            ->assertForbidden();
+        $csv = $this->conToken($exportadorCaja)
+            ->get('/api/reportes/tesoreria/flujo/exportar?desde=2026-12-01&hasta=2026-12-02&moneda=PEN')
+            ->assertOk()
+            ->assertHeader('content-type', 'text/csv; charset=UTF-8')
+            ->streamedContent();
+        $this->assertStringContainsString('tipo_registro,moneda,tipo,sentido', $csv);
+    }
+
+    public function test_compras_por_proveedor_y_producto_separan_moneda_y_aislan_la_empresa_activa(): void
+    {
+        [$empresaA, $tokenA] = $this->registrarRecepcionCompra('REPORTE-COMPRA-DIM-A', '4.00');
+        [$empresaB, $tokenB] = $this->registrarRecepcionCompra('REPORTE-COMPRA-DIM-B', '9.00');
+        $proveedorA = DB::table('terceros')->where('empresa_id', $empresaA->id)->where('es_proveedor', true)->first();
+        $productoA = DB::table('productos')->where('empresa_id', $empresaA->id)->first();
+        $almacenA = DB::table('almacenes')->where('empresa_id', $empresaA->id)->first();
+        $ordenUsd = $this->conToken($tokenA)->postJson('/api/compras', [
+            'numero' => 'OC-REPORTE-DIM-USD', 'tercero_id' => $proveedorA->id, 'fecha' => '2026-12-07',
+            'detalles' => [['producto_id' => $productoA->id, 'cantidad' => '1', 'precio_unitario' => '4.00']],
+        ])->assertCreated()->json('compra');
+        DB::table('ordenes_compra')->where('empresa_id', $empresaA->id)->where('id', $ordenUsd['id'])->update(['moneda' => 'USD']);
+        $this->conToken($tokenA)->postJson('/api/compras/'.$ordenUsd['id'].'/aprobar')->assertOk();
+        $detalleUsd = DB::table('compra_detalles')->where('empresa_id', $empresaA->id)->where('orden_compra_id', $ordenUsd['id'])->first();
+        $this->conToken($tokenA)->postJson('/api/compras/'.$ordenUsd['id'].'/recepciones', [
+            'numero' => 'REC-REPORTE-DIM-USD', 'almacen_id' => $almacenA->id, 'fecha' => '2026-12-07',
+            'detalles' => [['detalle_id' => $detalleUsd->id, 'cantidad' => '1', 'costo_unitario' => '4.00']],
+        ])->assertCreated();
+
+        $proveedor = $this->conToken($tokenA)
+            ->getJson('/api/reportes/compras/dimensiones?dimension=proveedor&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('reporte.dimension', 'proveedor')
+            ->assertJsonPath('reporte.datos.0.dimension', 'Proveedor REPORTE-COMPRA-DIM-A')
+            ->assertJsonPath('reporte.datos.0.cantidad_recepciones', 2)
+            ->assertJsonPath('reporte.datos.0.importe_recibido_operativo', '8.00');
+        $this->assertSame(['PEN', 'USD'], array_column($proveedor->json('reporte.datos'), 'moneda'));
+        $this->assertSame(['8.00', '4.00'], array_column($proveedor->json('reporte.datos'), 'importe_recibido_operativo'));
+        $this->assertStringNotContainsString('REPORTE-COMPRA-DIM-B', $proveedor->getContent());
+
+        $producto = $this->conToken($tokenA)
+            ->getJson('/api/reportes/compras/dimensiones?dimension=producto&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()
+            ->assertJsonPath('reporte.datos.0.codigo_producto', 'SKU-REPORTE-COMPRA-DIM-A')
+            ->assertJsonPath('reporte.datos.0.cantidad_recibida', '2.000000')
+            ->assertJsonPath('reporte.datos.0.importe_recibido_operativo', '8.00');
+        $this->assertSame(['PEN', 'USD'], array_column($producto->json('reporte.datos'), 'moneda'));
+        $this->assertStringNotContainsString('REPORTE-COMPRA-DIM-B', $producto->getContent());
+
+        $this->conToken($tokenB)
+            ->getJson('/api/reportes/compras/dimensiones?dimension=proveedor&desde=2026-12-07&hasta=2026-12-07&empresa_id='.$empresaA->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $soloReportes = $this->tokenConPermisos($empresaA, 'solo reportes compra dim', ['reportes.ver']);
+        $this->conToken($soloReportes)
+            ->getJson('/api/reportes/compras/dimensiones?dimension=proveedor&desde=2026-12-07&hasta=2026-12-07')
+            ->assertForbidden();
+
+        DB::table('terceros')->where('empresa_id', $empresaA->id)->where('es_proveedor', true)
+            ->update(['razon_social' => '=HYPERLINK("https://example.invalid")']);
+        $csv = $this->conToken($tokenA)
+            ->get('/api/reportes/compras/dimensiones/exportar?dimension=proveedor&desde=2026-12-07&hasta=2026-12-07')
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('dimension,dimension_id,dimension_nombre', $csv);
+        $this->assertStringContainsString("'=HYPERLINK", $csv);
+        $this->assertStringNotContainsString('REPORTE-COMPRA-DIM-B', $csv);
+        $this->assertNotNull($empresaB);
+    }
+
+    public function test_rotacion_y_reposicion_usa_kardex_efectivo_y_existencia_disponible_menos_reservas(): void
+    {
+        [$empresa, $token] = $this->registrarVentaDespachada('REPORTE-ROTACION', '2', '3.00');
+        $producto = DB::table('productos')->where('empresa_id', $empresa->id)->first();
+        $almacen = DB::table('almacenes')->where('empresa_id', $empresa->id)->first();
+        $usuarioId = DB::table('empresa_usuario')->where('empresa_id', $empresa->id)->value('user_id');
+        $empresa->refresh();
+        $fechaCorte = now($empresa->zona_horaria ?: 'UTC')->toDateString();
+        $pedido = DB::table('pedidos_venta')->where('empresa_id', $empresa->id)->first();
+        $detalle = DB::table('pedido_venta_detalles')->where('empresa_id', $empresa->id)->where('pedido_venta_id', $pedido->id)->first();
+
+        DB::table('operaciones_inventario')->where('empresa_id', $empresa->id)->where('tipo', 'saldo_inicial')
+            ->update(['fecha_efectiva' => '2026-12-01 12:00:00']);
+        DB::table('operaciones_inventario')->where('empresa_id', $empresa->id)->where('tipo', 'salida')
+            ->update(['fecha_efectiva' => '2026-12-07 12:00:00']);
+        DB::table('inventario_niveles_stock')->insert([
+            'empresa_id' => $empresa->id, 'almacen_id' => $almacen->id, 'producto_id' => $producto->id,
+            'cantidad_minima' => '6.000000', 'cantidad_maxima' => '10.000000', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('inventario_reservas')->insert([
+            'empresa_id' => $empresa->id, 'pedido_venta_id' => $pedido->id, 'pedido_venta_detalle_id' => $detalle->id,
+            'almacen_id' => $almacen->id, 'producto_id' => $producto->id, 'usuario_id' => $usuarioId,
+            'cantidad_reservada' => '4.000000', 'cantidad_consumida' => '0.000000', 'cantidad_liberada' => '0.000000',
+            'estado' => 'activa', 'clave_idempotencia' => 'reporte-rotacion-reserva', 'hash_solicitud' => str_repeat('a', 64),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $unidad = DB::table('unidades_medida')->where('empresa_id', $empresa->id)->first();
+        $productoFinal = $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->id, 'codigo' => 'SKU-FINAL-REPORTE-ROTACION', 'nombre' => 'Producto final de prueba',
+            'tipo' => 'producto', 'precio_venta' => '10.00', 'controla_existencias' => true, 'activo' => true,
+        ]);
+        $formula = $this->conToken($token)->postJson('/api/fabricacion/formulas', [
+            'codigo' => 'FORM-REPORTE-ROTACION', 'nombre' => 'Formula de prueba para reserva', 'producto_id' => $productoFinal->id,
+            'version' => [
+                'rendimiento' => '1.000000', 'unidad_medida_id' => $unidad->id,
+                'componentes' => [['producto_id' => $producto->id, 'cantidad' => '1.000000', 'merma_porcentaje' => '0.0000']],
+            ],
+        ])->assertCreated();
+        $formulaId = (int) $formula->json('formula.id');
+        $versionId = (int) DB::table('formulas_produccion_versiones')->where('empresa_id', $empresa->id)->where('formula_id', $formulaId)->value('id');
+        $this->conToken($token)->postJson("/api/fabricacion/formulas/{$formulaId}/versiones/{$versionId}/publicar")->assertOk();
+        $ordenProduccion = $this->conToken($token)->postJson('/api/fabricacion/ordenes', [
+            'codigo' => 'OP-REPORTE-ROTACION', 'formula_produccion_id' => $formulaId, 'version_id' => $versionId,
+            'cantidad_objetivo' => '2.000000',
+        ])->assertCreated();
+        $ordenProduccionId = (int) $ordenProduccion->json('orden.id');
+        $componenteId = (int) DB::table('orden_produccion_componentes')->where('empresa_id', $empresa->id)
+            ->where('orden_produccion_id', $ordenProduccionId)->value('id');
+        $this->conToken($token)->postJson("/api/fabricacion/ordenes/{$ordenProduccionId}/reservas", [
+            'componente_id' => $componenteId, 'almacen_id' => $almacen->id, 'cantidad' => '2.000000',
+            'clave_idempotencia' => 'reporte-rotacion-reserva-produccion',
+        ])->assertCreated();
+        $productoNuevo = $empresa->productos()->create([
+            'unidad_medida_id' => $unidad->id, 'codigo' => 'SKU-ROT-ENTRADA-PERIODO', 'nombre' => 'Producto con entrada en periodo',
+            'tipo' => 'producto', 'precio_venta' => '10.00', 'controla_existencias' => true, 'activo' => true,
+        ]);
+        $this->conToken($token)->postJson('/api/inventario/entradas', [
+            'almacen_id' => $almacen->id, 'producto_id' => $productoNuevo->id, 'cantidad' => '5.000000',
+            'costo_unitario' => '2.000000', 'referencia' => 'REPORTE-ENTRADA-PERIODO',
+        ])->assertCreated();
+        DB::table('operaciones_inventario')->where('empresa_id', $empresa->id)->where('referencia', 'REPORTE-ENTRADA-PERIODO')
+            ->update(['fecha_efectiva' => '2026-12-05 12:00:00']);
+
+        $respuesta = $this->conToken($token)
+            ->getJson('/api/reportes/inventario/rotacion-reposicion?desde=2026-12-02&hasta=2026-12-07&fecha_corte='.$fechaCorte)
+            ->assertOk()
+            ->assertJsonPath('reporte.fecha_corte_reposicion', $fechaCorte)
+            ->assertJsonPath('reporte.datos.0.salidas_rotacion_operativa', '2.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_inicial_periodo', '10.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_final_periodo', '8.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_promedio_periodo', '9.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_fisica_corte', '8.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_reservada_corte', '6.000000')
+            ->assertJsonPath('reporte.datos.0.cantidad_disponible_corte', '2.000000')
+            ->assertJsonPath('reporte.datos.0.estado_reposicion', 'bajo')
+            ->assertJsonPath('reporte.datos.0.cantidad_reposicion_sugerida', '8.000000');
+        $this->assertStringContainsString('promedio simple', $respuesta->json('reporte.naturaleza'));
+        $filaEntrada = collect($respuesta->json('reporte.datos'))->firstWhere('producto_codigo', 'SKU-ROT-ENTRADA-PERIODO');
+        $this->assertSame('0.000000', $filaEntrada['cantidad_inicial_periodo']);
+        $this->assertSame('5.000000', $filaEntrada['cantidad_final_periodo']);
+
+        $this->conToken($token)
+            ->getJson('/api/reportes/inventario/rotacion-reposicion?desde=2026-12-02&hasta=2026-12-07&empresa_id='.$empresa->id)
+            ->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+        $sinInventario = $this->tokenConPermisos($empresa, 'solo reportes rotacion', ['reportes.ver']);
+        $this->conToken($sinInventario)
+            ->getJson('/api/reportes/inventario/rotacion-reposicion?desde=2026-12-02&hasta=2026-12-07')
+            ->assertForbidden();
+
+        $csv = $this->conToken($token)
+            ->get('/api/reportes/inventario/rotacion-reposicion/exportar?desde=2026-12-02&hasta=2026-12-07&fecha_corte='.$fechaCorte)
+            ->assertOk()->streamedContent();
+        $this->assertStringContainsString('cantidad_fisica_corte,cantidad_reservada_corte,cantidad_disponible_corte', $csv);
+        $this->assertStringContainsString('6.000000', $csv);
+    }
+
+    private function registrarVentaDespachada(string $prefijo, string $cantidad, string $costo, bool $conSucursal = false): array
     {
         [$empresa, $token] = $this->prepararEmpresa($prefijo);
         $cliente = $empresa->terceros()->create([
@@ -973,9 +1288,15 @@ class ReportesApiTest extends TestCase
             'controla_existencias' => true,
             'activo' => true,
         ]);
+        $sucursal = $conSucursal ? $empresa->sucursales()->create([
+            'codigo' => 'SUC-'.$prefijo,
+            'nombre' => 'Sucursal '.$prefijo,
+            'activo' => true,
+        ]) : null;
         $almacen = $empresa->almacenes()->create([
             'codigo' => 'ALM-'.$prefijo,
             'nombre' => 'Almacen '.$prefijo,
+            'sucursal_id' => $sucursal?->getKey(),
             'activo' => true,
         ]);
 
@@ -1002,7 +1323,7 @@ class ReportesApiTest extends TestCase
             'detalles' => [['detalle_id' => $pedido['detalles'][0]['id'], 'cantidad' => $cantidad]],
         ])->assertCreated();
 
-        return [$empresa, $token];
+        return [$empresa, $token, $sucursal];
     }
 
     private function confirmarUltimoDocumentoVenta(Empresa $empresa, string $token, string $clave, string $cantidad): void

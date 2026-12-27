@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Services\DocumentoFinancieroVentaService;
+use App\Services\FacturacionElectronica\CpePruebaLocalGuard;
 use App\Services\PreparacionElectronicaVentaService;
 use App\Services\ValidacionXmlUblVentaService;
 use Illuminate\Http\JsonResponse;
@@ -94,13 +95,16 @@ class DocumentoFinancieroVentaController extends Controller
         Request $request,
         string $documento,
         PreparacionElectronicaVentaService $preparacion,
+        CpePruebaLocalGuard $guardiaCpe,
     ): JsonResponse {
         $this->authorize('ventas.documentos_financieros.ver');
         $empresa = $this->empresaDelContexto($request);
         $registro = $empresa->documentosFinancierosVenta()->whereKey($documento)->firstOrFail();
+        $resultado = $preparacion->evaluar($empresa, $registro);
+        $resultado['simulacion_prueba_habilitada'] = $guardiaCpe->habilitadaPara($empresa);
 
         return response()->json([
-            'preparacion' => $preparacion->evaluar($empresa, $registro),
+            'preparacion' => $resultado,
         ]);
     }
 

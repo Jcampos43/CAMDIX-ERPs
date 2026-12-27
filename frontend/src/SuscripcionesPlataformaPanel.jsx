@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
+import IndicadoresSaasPanel from './IndicadoresSaasPanel.jsx';
 
 export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   const [planes, setPlanes] = useState([]);
@@ -14,6 +15,12 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
   const [periodicidad, setPeriodicidad] = useState('mensual');
   const [accion, setAccion] = useState('activar');
   const [motivo, setMotivo] = useState('');
+  const [tipoSimulacion, setTipoSimulacion] = useState('suscripcion.renovada');
+  const [modoCancelacion, setModoCancelacion] = useState('fin_periodo');
+  const [suscripcionCancelacionId, setSuscripcionCancelacionId] = useState('');
+  const [eventoSimulacionId, setEventoSimulacionId] = useState(() => crypto.randomUUID());
+  const [eventosSimulados, setEventosSimulados] = useState({ empresaId: '', items: [] });
+  const [simuladorHabilitado, setSimuladorHabilitado] = useState(false);
   const [cargando, setCargando] = useState(true);
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
@@ -23,12 +30,14 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
     Promise.all([
       apiRequest('/plataforma/planes', { token, session: 'plataforma' }),
       apiRequest('/plataforma/configuracion-saas', { token, session: 'plataforma' }),
-    ]).then(([planesRespuesta, configuracionRespuesta]) => {
+      apiRequest('/plataforma/pasarela-prueba/estado', { token, session: 'plataforma' }),
+    ]).then(([planesRespuesta, configuracionRespuesta, simuladorRespuesta]) => {
       if (!vigente) return;
       const listaPlanes = Array.isArray(planesRespuesta.planes) ? planesRespuesta.planes : [];
       setPlanes(listaPlanes);
       setLimitesTexto(Object.fromEntries(listaPlanes.map((plan) => [plan.id, JSON.stringify(plan.limites ?? {}, null, 2)])));
       setConfiguracion(configuracionRespuesta.configuracion);
+      setSimuladorHabilitado(Boolean(simuladorRespuesta.simulador?.habilitado));
       setPlanId((actual) => actual || String(listaPlanes[0]?.id ?? ''));
     }).catch((fallo) => { if (vigente) setError(fallo.message); }).finally(() => { if (vigente) setCargando(false); });
 
@@ -56,8 +65,13 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
         setSuscripcionesState({ empresaId, items: [], pagina: paginaSuscripciones, ultimaPagina: 1, total: 0, revision: revisionSuscripciones });
         setError(fallo.message);
       });
+    if (simuladorHabilitado) {
+      apiRequest(`/plataforma/pasarela-prueba/eventos?empresa_id=${encodeURIComponent(empresaId)}&por_pagina=10`, { token, session: 'plataforma' })
+        .then((respuesta) => { if (vigente) setEventosSimulados({ empresaId: String(empresaId), items: collectionFrom(respuesta, 'eventos') }); })
+        .catch((fallo) => { if (vigente) setError(fallo.message); });
+    }
     return () => { vigente = false; };
-  }, [token, empresaId, paginaSuscripciones, revisionSuscripciones]);
+  }, [token, empresaId, paginaSuscripciones, revisionSuscripciones, simuladorHabilitado]);
 
   async function guardarPlan(evento, plan) {
     evento.preventDefault();
@@ -136,14 +150,47 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
     }
   }
 
+  async function simularEvento(evento) {
+    evento.preventDefault();
+    if (!empresaId) return;
+    const body = {
+      evento_id: eventoSimulacionId,
+      tipo_evento: tipoSimulacion,
+      empresa_id: Number(empresaId),
+      ...(tipoSimulacion === 'suscripcion.renovada'
+        ? { plan_id: Number(planId), periodicidad }
+        : { suscripcion_empresa_id: Number(suscripcionCancelacionId), modo_cancelacion: modoCancelacion }),
+    };
+    setProcesando(true);
+    setError('');
+    try {
+      const respuesta = await apiRequest('/plataforma/pasarela-prueba/simular', {
+        token,
+        method: 'POST',
+        session: 'plataforma',
+        body,
+      });
+      onMessage(`Simulación local: ${respuesta.message}`);
+      setEventoSimulacionId(crypto.randomUUID());
+      setPaginaSuscripciones(1);
+      setRevisionSuscripciones((actual) => actual + 1);
+    } catch (fallo) {
+      setError(fallo.message);
+    } finally {
+      setProcesando(false);
+    }
+  }
+
   if (cargando) return <div className="plataforma-empty" role="status">Cargando planes y suscripciones…</div>;
   const estadoSuscripcionesVigente = suscripcionesState.empresaId === String(empresaId)
     && suscripcionesState.pagina === paginaSuscripciones
     && suscripcionesState.revision === revisionSuscripciones;
   const suscripciones = estadoSuscripcionesVigente ? suscripcionesState.items : [];
   const cargandoSuscripciones = Boolean(empresaId) && !estadoSuscripcionesVigente;
+  const eventosSimuladosActuales = eventosSimulados.empresaId === String(empresaId) ? eventosSimulados.items : [];
 
   return <div className="saas-management">
+    <IndicadoresSaasPanel token={token} />
     {error && <div className="plataforma-alert error" role="alert">{error}</div>}
     <section className="plataforma-saas-section" aria-labelledby="saas-prueba-titulo">
       <h2 id="saas-prueba-titulo">Periodo de prueba</h2>
@@ -182,6 +229,39 @@ export default function SuscripcionesPlataformaPanel({ token, onMessage }) {
         <label className="saas-reason">Motivo obligatorio<textarea minLength="5" maxLength="500" required value={motivo} onChange={(evento) => setMotivo(evento.target.value)} /></label>
         <button className="plataforma-primary" type="submit" disabled={procesando || !empresaId || !planId}>{procesando ? 'Guardando…' : accion === 'renovar' ? 'Registrar renovación' : 'Activar suscripción'}</button>
       </form>
+      <section className="saas-simulator" aria-labelledby="saas-simulador-titulo">
+        <header>
+          <div><span className="saas-simulator-badge">SOLO LOCAL · SIN COBROS</span><h3 id="saas-simulador-titulo">Sandbox de eventos de pasarela</h3></div>
+          <p>El servidor firma y verifica eventos HMAC de prueba. No se conecta a proveedores ni mueve dinero.</p>
+        </header>
+        {!simuladorHabilitado ? <p className="plataforma-footnote" role="status">Sandbox deshabilitado en esta instancia. Solo puede habilitarse explícitamente en desarrollo local o pruebas; no se realiza ningún cobro.</p> : <>
+        <form className="saas-subscription-form" onSubmit={simularEvento}>
+          <label>Evento de prueba<select value={tipoSimulacion} onChange={(evento) => setTipoSimulacion(evento.target.value)} disabled={procesando}>
+            <option value="suscripcion.renovada">Renovación simulada</option>
+            <option value="suscripcion.cancelada">Cancelación simulada</option>
+          </select></label>
+          {tipoSimulacion === 'suscripcion.renovada' ? <>
+            <label>Plan configurable<select required value={planId} onChange={(evento) => setPlanId(evento.target.value)} disabled={procesando}>{planes.filter((plan) => plan.activo).map((plan) => <option key={plan.id} value={plan.id}>{plan.nombre}</option>)}</select></label>
+            <label>Periodicidad<select value={periodicidad} onChange={(evento) => setPeriodicidad(evento.target.value)} disabled={procesando}><option value="mensual">Mensual</option><option value="anual">Anual</option></select></label>
+          </> : <>
+            <label>Suscripción<select required value={suscripcionCancelacionId} onChange={(evento) => setSuscripcionCancelacionId(evento.target.value)} disabled={procesando || !empresaId}>
+              <option value="">Selecciona una suscripción</option>
+              {suscripciones.filter((item) => ['prueba', 'activa', 'cancelacion_pendiente'].includes(item.estado)).map((item) => <option key={item.id} value={item.id}>{item.plan_nombre} · vence {String(item.fecha_fin).slice(0, 10)} · {item.estado}</option>)}
+            </select></label>
+            <label>Aplicación<select value={modoCancelacion} onChange={(evento) => setModoCancelacion(evento.target.value)} disabled={procesando}><option value="fin_periodo">Al final del periodo (predeterminado)</option><option value="inmediata">Inmediata (simulación explícita)</option></select></label>
+          </>}
+          <div className="saas-simulator-actions">
+            <small>Evento idempotente: {eventoSimulacionId}</small>
+            <button className="plataforma-primary" type="submit" disabled={procesando || !empresaId || (tipoSimulacion === 'suscripcion.renovada' ? !planId : !suscripcionCancelacionId)}>{procesando ? 'Procesando simulación…' : 'Enviar evento de prueba'}</button>
+          </div>
+        </form>
+        {tipoSimulacion === 'suscripcion.cancelada' && modoCancelacion === 'fin_periodo' && <p className="plataforma-footnote">La empresa conserva escritura hasta la fecha de fin registrada. No se eliminan datos.</p>}
+        <div className="plataforma-table-wrap"><table className="plataforma-table saas-events-table"><caption className="sr-only">Eventos de pasarela simulados para la empresa</caption><thead><tr><th>Tipo</th><th>Resultado</th><th>Evento</th><th>Procesado</th></tr></thead><tbody>
+          {eventosSimuladosActuales.length === 0 && <tr><td colSpan="4" className="plataforma-empty">Sin eventos simulados para esta empresa.</td></tr>}
+          {eventosSimuladosActuales.map((evento) => <tr key={evento.id}><td>{evento.tipo_evento}</td><td>{evento.resultado?.suscripcion?.estado ?? 'Registrado'}</td><td><code>{evento.evento_id}</code></td><td>{String(evento.procesado_en).slice(0, 16).replace('T', ' ')}</td></tr>)}
+        </tbody></table></div>
+        </>}
+      </section>
       <div className="plataforma-table-wrap"><table className="plataforma-table"><caption className="sr-only">Historial de suscripciones de la empresa seleccionada</caption><thead><tr><th>Plan</th><th>Estado</th><th>Periodicidad</th><th>Importe</th><th>Inicio</th><th>Vencimiento</th></tr></thead><tbody>
         {cargandoSuscripciones && <tr><td colSpan="6" className="plataforma-empty" role="status">Cargando suscripciones…</td></tr>}
         {!cargandoSuscripciones && suscripciones.length === 0 && <tr><td colSpan="6" className="plataforma-empty">No hay suscripciones registradas. Las empresas existentes requieren activación manual.</td></tr>}
