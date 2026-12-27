@@ -3824,3 +3824,10 @@ Próximo paso concreto: cuando haya un servidor Laravel accesible y un esquema a
 - Calidad observada en este cierre: PHPUnit directo 735/735 y 9,262 aserciones; frontend unitario 26/26; Playwright global 245 aprobadas / 25 optativas omitidas (4.6 min); además 7/7 escenarios E2E MariaDB optativos aprobados por separado. ESLint, build Vite, Pint y `git diff --check` aprobados. No se extrapola cobertura funcional desde cantidad de pruebas.
 - La emisión fiscal y la publicación contable oficial permanecen deshabilitadas. Aceptación funcional manual, aprobación profesional de políticas contables, validación tributaria vigente, lector de pantalla y preparación productiva externa siguen pendientes.
 - La etiqueta local `v0.1.0-rc.3` identifica este cierre técnico tras revisar el diff y confirmar un árbol limpio. No representa aceptación de usuario ni 100% del ERP.
+
+## Ajuste de navegación por feedback visual — 2026-12-27
+
+- Se corrigió el selector CSS global que limitaba las etiquetas del menú al ancho de un icono: las gestiones ahora mantienen su nombre en una sola línea.
+- Se cambió el lateral de azul marino a gris azulado claro, con texto oscuro, estado activo azul y controles visibles sobre el nuevo fondo.
+- Evidencia: 4 pruebas Playwright de navegación/teclado aprobadas, incluida una nueva prueba a 320 px; frontend 26/26, ESLint y Vite build aprobados.
+- Este cambio es posterior a `v0.1.0-rc.3`, que se conserva intacta; se registrará en un commit local separado y requerirá aceptación visual del usuario.

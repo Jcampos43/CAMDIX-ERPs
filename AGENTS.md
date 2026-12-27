@@ -1335,3 +1335,9 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Los indicadores agregados de SaaS son únicamente de administración de plataforma y requieren token/rol de plataforma. No exponer datos empresariales individuales si el indicador agregado basta.
 - Las integraciones locales de CPE son simulaciones explícitas: sin red a SUNAT/OSE, emisión fiscal, certificados productivos ni CDR presentado como auténtico. No generar XML fiscal atribuible a un documento cuando falten identidad tributaria fotografiada, serie fiscal, unidad/catálogos y mapeos verificados; no inventar defaults.
 - La pasarela SaaS de prueba no cobra. Mantenerla cerrada por defecto y fuera del acceso empresarial y de la base `camdix_erp`.
+
+## Navegación lateral y legibilidad
+
+- Mantén el menú lateral con fondo gris azulado claro, texto oscuro de alto contraste y selección azul visible; evita un panel azul marino dominante.
+- Las etiquetas de gestiones deben permanecer en una línea en los breakpoints móviles. No heredar a los textos de navegación el ancho fijo ni la tipografía de los iconos; permite que el texto use el ancho restante.
+- Verifica el menú en 320 px y 375 px, además de escritorio. Comprueba que las etiquetas completas no se corten, que el menú siga accesible por teclado y que el estado seleccionado tenga contraste suficiente.

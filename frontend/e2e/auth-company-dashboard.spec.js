@@ -2520,6 +2520,32 @@ test('los grupos y las pestañas conservan la ruta hash y el estado activo', asy
   await expect(enlaceNavegacion(page, 'Ventas')).toHaveAttribute('aria-current', 'page');
 });
 
+test('el menú móvil mantiene las etiquetas en una línea y usa un fondo claro legible', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await interceptarApi(page, ['ventas.ver', 'ventas.cotizaciones.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+
+  await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
+  const sidebar = page.locator('#erp-sidebar');
+  await expect(sidebar).toBeVisible();
+  await expect(sidebar).toHaveCSS('background-color', 'rgb(237, 242, 248)');
+  await grupoNavegacion(page, 'Comercial').click();
+
+  const etiqueta = enlaceNavegacion(page, 'Notas de venta').locator('.erp-nav-label');
+  await expect(etiqueta).toBeVisible();
+  const medidas = await etiqueta.evaluate((elemento) => ({
+    altura: elemento.getBoundingClientRect().height,
+    altoMaximo: Number.parseFloat(getComputedStyle(elemento).fontSize) * 1.5,
+    anchoContenido: elemento.scrollWidth,
+    anchoDisponible: elemento.clientWidth,
+    ajusteLinea: getComputedStyle(elemento).whiteSpace,
+  }));
+
+  expect(medidas.ajusteLinea).toBe('nowrap');
+  expect(medidas.altura).toBeLessThanOrEqual(medidas.altoMaximo);
+  expect(medidas.anchoContenido).toBeLessThanOrEqual(medidas.anchoDisponible + 1);
+});
+
 test('la navegación móvil funciona con teclado y cierra por backdrop o Escape devolviendo el foco', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await interceptarApi(page, ['terceros.ver']);
