@@ -223,6 +223,7 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Desde `backend/`, ejecuta Artisan así: `& 'D:\tools\php83\php.exe' artisan <comando>`.
 - Composer global está en 2.8.12, versión anterior a la rama mantenida; la versión oficial comprobada es 2.11.4 y contiene correcciones de seguridad. La auditoría no encontró avisos en `composer.lock`, pero el intento de `self-update` no pudo escribir en `C:\ProgramData\ComposerSetup\bin` por permisos y la versión permanece 2.8.12. No afirmes que está actualizado; verifica la versión antes de uso sensible. Referencias: [descargas y soporte de Composer](https://getcomposer.org/download/) y [cambios de seguridad de 2.11.4](https://getcomposer.org/changelog/2.11.4).
 - No modifiques `.env` ni muestres, registres o incluyas en respuestas credenciales, tokens o secretos. Usa `.env.example` solo como plantilla pública, sin copiar valores secretos.
+- El buzón local de pruebas usa `infra/mailpit/compose.yaml` y `scripts/correo-pruebas.ps1`; solo loopback en puertos 1025/8025, sin relay ni persistencia. Configura `MAIL_*` únicamente en el proceso local, no en `.env`; usa dominios reservados como `.invalid`, nunca destinatarios reales. No habilites forwarding/relay ni publiques la UI SMTP.
 - Revisa los scripts de Composer antes de ejecutarlos. El script `setup` del backend incluye generación de clave y migraciones; no lo ejecutes sin autorización específica.
 
 ## Pruebas y calidad
@@ -1308,3 +1309,21 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - El historial es inmutable, paginado y filtrable por producto, almacén y fecha efectiva. Exponer actor, motivo, hash, documentos y snapshots sin mutar datos.
 - El detalle debe resolver movimiento, operación, producto y almacén usando claves compuestas con empresa_id. Una versión de otra empresa responde 404.
 - Al cambiar empresa, la vista debe descartar resultados y detalles del tenant anterior; mantener solicitudes tardías aisladas por secuencia y la clave de componente empresarial.
+
+## Revisión oficial CPE — 2026-12-26
+
+- La página oficial SUNAT de [Guías y Manuales CPE](https://cpe.sunat.gob.pe/guias-y-manuales), revisada el 2026-12-26, muestra reglas de validación actualizadas al 2026-12-17, XSL 2.1 actualizado al 2026-11-17 y XSD 2.1 fechado 2022-02-28. Estas fechas no certifican por sí solas que los artefactos conservados en el repositorio sean el conjunto completo ni aplicable a cada emisor.
+- La página oficial [Cambios para 2027](https://cpe.sunat.gob.pe/cambios-para-2027) describe, entre otros, cambios de plazo para ciertos documentos, comunicación de baja, documentos de contingencia y la regla de que una nota de crédito o débito modifique un solo comprobante. Confirmar vigencia, tipo documental y supuesto del emisor antes de implementarlos.
+- La [RS 000143-2026/SUNAT](https://www.sunat.gob.pe/legislacion/superin/2026/000143-2026.pdf) posterga la entrada en vigor de la RS 000048-2026/SUNAT al 2027-01-01 y fechas de ciertas designaciones como emisor electrónico al 2027-04-01. No extrapolar esa postergación a reglas distintas ni a todos los emisores.
+- Hasta descargar/versionar y validar los artefactos completos aplicables, revisar las reglas con especialista tributario y ejecutar escenarios positivos/negativos verificables, mantener `emision_fiscal_habilitada = false`. Una firma detached de prueba, un adaptador sintético, una respuesta local o una validación genérica UBL/XSD no constituyen XMLDSig/XAdES, CDR, aceptación ni emisión fiscal.
+- La capa de prueba CPE debe permanecer aislada, sin tráfico de red a SUNAT/OSE ni credenciales fiscales reales; no almacenar llaves/certificados de prueba en Git, `.env` o registros de aplicación. Marcar cada estado sintético de forma visible como simulación y nunca como aceptación fiscal.
+
+## Contratos permanentes de reportes, SaaS y simulación fiscal — 2026-12-26
+
+- Cada reporte debe declarar fuente funcional, periodo o fecha de corte, zona horaria usada, moneda y permisos de origen. Nunca se suman divisas distintas ni se infieren dimensiones que no estén fotografiadas en la fuente.
+- Rotula los resultados como operativos, preliminares o contables oficiales. Un documento comercial no fiscal, un snapshot de Kardex o una simulación no produce por sí mismo ingreso, costo, saldo oficial ni asiento.
+- Solo ofrecer cortes históricos cuando las fuentes conservan historia suficiente. Las reservas actuales no describen reservas pasadas; cualquier métrica de reposición basada en ellas debe decir corte actual.
+- Los JSON de reportes deben respetar paginación e aislamiento de `empresa_actual`; el CSV debe abarcar todas las filas del mismo filtro y autorización, neutralizando fórmulas de hoja de cálculo.
+- Los indicadores agregados de SaaS son únicamente de administración de plataforma y requieren token/rol de plataforma. No exponer datos empresariales individuales si el indicador agregado basta.
+- Las integraciones locales de CPE son simulaciones explícitas: sin red a SUNAT/OSE, emisión fiscal, certificados productivos ni CDR presentado como auténtico. No generar XML fiscal atribuible a un documento cuando falten identidad tributaria fotografiada, serie fiscal, unidad/catálogos y mapeos verificados; no inventar defaults.
+- La pasarela SaaS de prueba no cobra. Mantenerla cerrada por defecto y fuera del acceso empresarial y de la base `camdix_erp`.

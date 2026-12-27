@@ -97,6 +97,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Guardar voucher en borrador, editarlo dentro de periodo abierto y descargar balanza CSV. Revisar debe/haber, moneda y posibles descuadres.
 - [ ] Cancelar un voucher borrador con motivo y reabrir un período preliminar con motivo/clave idempotente; confirmar actor, trazabilidad y que no se publica ningún asiento definitivo.
 - [ ] Confirmar en pantalla y API que ninguna regla se activa ni ningún borrador se publica automáticamente; no existe mayor/estado financiero oficial.
+- [ ] Consultar el libro simulado por diario, mayor y balanza desde snapshots seleccionados. Confirmar moneda/corte, origen de cada línea y que el resultado se etiqueta hipotético y no constituye un ledger ni estado oficial.
 - [ ] Llevar al profesional la hoja `DECISIONES_CONTABLES_PENDIENTES.md`; registrar su decisión, versión y responsable fuera del flujo de producción hasta aprobación.
 
 ## 10. Activos fijos
@@ -108,11 +109,17 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 ## 11. Reportes, exportaciones y portal SaaS
 
 - [ ] Consultar venta, compra, inventario, fabricación, CxC/CxP y antigüedad con filtros/paginación. Los totales coinciden con datos origen y moneda no se mezcla.
+- [ ] Consultar ventas por cliente, solicitante operativo, producto y sucursal; verificar periodo y moneda. No interpretar solicitante operativo como comisión/vendedor legal ni asignar notas a sucursal cuando el origen no conserva esa relación.
+- [ ] Consultar compras agrupadas por proveedor y producto; comprobar que cada agregado mantiene moneda, fecha de reconocimiento/corte y el vínculo con líneas recibidas.
+- [ ] Consultar rotación y reposición por producto/almacén; comprobar que la rotación está expresada en cantidades operativas y la sugerencia compara disponible con niveles configurados, no con valoración contable.
+- [ ] Consultar pendientes de despacho/recepción y flujo operativo de caja/bancos. Confirmar que las exportaciones incluyen todas las filas autorizadas, no solo la página visible.
 - [ ] Exportar CSV con permiso; texto que empiece con `=`, `+`, `-` o `@` debe neutralizarse. Probar usuario solo-exportación: no consulta ni ve filas JSON.
 - [ ] Desde portal de plataforma, consultar empresas, auditar suspensión/reactivación, editar plan, activar/renovar manualmente y revisar límites.
 - [ ] Reducir un límite por debajo del uso actual. Datos existentes se conservan y nuevas altas se bloquean con mensaje claro.
 - [ ] Vencer suscripción. Backend y UI pasan a solo lectura autorizada; consulta/exportación y renovación permanecen disponibles.
 - [ ] Aceptar que no existe pasarela real; no registrar tarjetas ni realizar cobro automático.
+- [ ] En un tenant ficticio explícitamente permitido, ejecutar renovación/cancelación y webhook HMAC de prueba. Repetir el evento idempotente y confirmar un solo efecto; no se debe producir ningún cargo real.
+- [ ] Con feature flag y allowlist locales explícitos en un tenant aislado, ejecutar el flujo CPE simulado, observar el job, respuesta e historial, reintentar un resultado permitido y verificar que XML, clave y certificado no se persisten ni se transmiten.
 
 ## 12. Seguridad, accesibilidad y operación
 
@@ -120,6 +127,8 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Navegar login, selección de empresa, CRUD, diálogos y tablas solo con teclado; foco visible, Escape/restauración y errores de campo anunciados.
 - [ ] Repetir en 1366x768, 1920x1080, 2560x1440 y móvil: formularios no pierden campos y no hay scroll anidado innecesario.
 - [ ] Ejecutar prueba con lector de pantalla y guardar hallazgos manuales; Playwright no valida lectura semántica completa.
+- [ ] Consultar `/up` como liveness y `/ready` como readiness. Cuando una dependencia local falle, `/ready` debe responder 503 genérico sin mostrar DSN, nombre de tabla ni excepción y sin consumir jobs.
+- [ ] Correo de invitación/recuperación queda pendiente hasta iniciar Docker Desktop/Mailpit; después usar únicamente destinatarios `.invalid`, abrir enlaces de un uso y verificar que no llegan a destinatarios reales.
 - [ ] Comprobar respaldo/restore solo en destino cifrado/aislado aprobado, monitoreo, TLS/CORS y secretos de ambiente fuera de Git antes de cualquier despliegue.
 
 ## 13. Facturación fiscal — no emitir durante esta aceptación

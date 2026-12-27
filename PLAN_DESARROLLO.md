@@ -1,22 +1,26 @@
 # Plan maestro de finalización de CAMDIX ERP
 ## Estado vigente del plan — 2026-12-26
 
-- Rama activa: `main`. Commits locales de este bloque: `c9573f4` (validación estructural CreditNote/DebitNote UBL) y `26d0636` (migración y documentación del replay). La etiqueta histórica `v0.1.0-rc.1` permanece intacta; no hubo push.
-- MariaDB 10.4.32: `camdix_erp`, demo `camdix_erp_demo_20261216_d4388109` y esquema aislado del replay terminaron en **119 Ran / 0 Pending** cada uno. Los respaldos DPAPI y restores están documentados en `MATRIZ_COBERTURA_FUNCIONAL.md` y `OPERACION_DESPLIEGUE.md`.
-- Inventario retroactivo: fecha efectiva, orden determinista, replay/versiones, promedio ponderado, saldo no negativo, lote/serie, períodos, simulación/hash/idempotencia y auditoría implementados; vistas API/UI de versiones e historial. No modifica posting definitivo ni snapshots de fabricación.
-- Validación XML estructural local: Invoice por assets SUNAT SFS 2.8 y CreditNote/DebitNote por XSD normativos OASIS UBL 2.1. No genera, firma, persiste ni transmite comprobantes y no valida el perfil SUNAT.
-- Regresión: backend **691/691, 8,695 aserciones**; frontend **26/26**; Playwright **244 aprobadas / 21 opt-in omitidas**; Pint, ESLint y Vite build aprobados. E2E real de replay, historial y carrera InnoDB se verificaron aparte en esquema aislado.
-- La matriz clasifica los remanentes: aprobaciones contables, verificación tributaria/artefactos oficiales, proveedores/configuración externa, preparación de producción y aceptación manual. No se identifica otra tarea independiente con contrato suficiente en la matriz vigente; no se inventarán políticas o formatos.
-- Programación estimada por módulo continúa debajo de 100% según la tabla de la matriz; la integración tiene estados propios. La aceptación manual, aprobación profesional y producción no se deducen de pruebas verdes.
+- Rama de trabajo: `main`. La versión candidata local `v0.1.0-rc.2` se conserva sin mover; no hay push.
+- PHP oficial: `D:\tools\php83\php.exe` 8.3.37. XAMPP/MariaDB 10.4.32 siguen siendo el entorno de desarrollo local.
+- Estado Artisan observado para `camdix_erp`: **119 Ran / 3 Pending**. Pendientes: `2026_12_26_110000_add_sucursal_snapshot_to_almacenes_y_despachos`, `2026_12_26_120000_add_cancelacion_and_create_saas_simulator_events`, `2026_12_26_140000_create_cpe_test_history_tables`. Este cierre no ejecutó DDL.
+- Reportes implementados/verificados en Feature: dimensiones de compras por proveedor/producto; rotación y reposición de inventario; CSV de simulación de depreciación. Las fuentes, moneda y corte disponibles se documentan en la matriz; reposición solo admite corte actual porque reservas no tienen historial temporal.
+- Portal SaaS incorpora `GET /api/plataforma/indicadores-saas`, agregado por último estado efectivo a corte UTC, sin exponer filas por empresa ni sumar ingresos/precios.
+- CPE, contabilidad y fabricación/importaciones mantienen simulación/preliminar donde faltan políticas profesionales o perfil oficial; publicación contable y emisión fiscal permanecen deshabilitadas.
+- Cierre automatizado del bloque: PHPUnit directo **735/735, 9,262 aserciones** con PHP 8.3.37; Playwright **245 aprobadas / 22 omitidas**; frontend **26/26**, ESLint, Vite build, Pint y `git diff --check` aprobados. No equivale a integración en vivo de las rutas nuevas contra MariaDB.
+- Por separado, `php artisan test` alcanzó el límite de memoria del wrapper de 128 MB; la ejecución directa de PHPUnit con override temporal `-d memory_limit=512M` completó la misma suite sin cambiar configuración del repositorio.
+- Un intento de E2E en vivo no conectó con `127.0.0.1:8000`; por ello no se cuenta como éxito. La integración MariaDB de estos endpoints nuevos queda pendiente de servidor local accesible y esquema aislado autorizado.
+- Los porcentajes de ERP y MVP publicados previamente no se recalculan por cantidad de pruebas: última referencia **ERP 79% / MVP 98%**, no certifican cobertura completa.
+- Separación vigente: programación comprobada por tests; integración real nueva pendiente; aprobación contable y tributaria profesional pendiente; aceptación funcional/manual pendiente; producción externa pendiente (DNS/TLS, secretos, monitorización, objetivos RPO/RTO y proveedor).
 
 ### Continuación prioritaria
 
-1. Mantener apagados posting/ledger definitivo, recepción valorizada/WIP, capitalización profesional y emisión fiscal hasta las validaciones respectivas.
-2. No ejecutar E2E persistentes en la base principal ni en la empresa demo; usar esquemas aislados verificados y conservar sus fixtures.
-3. Continuar cuando aparezca un defecto reproducible o una especificación con contrato verificable; los pendientes externos se listan en la matriz y no bloquean aceptación manual posterior.
-4. Conservar `v0.1.0-rc.1`; preparar una candidata local nueva solo con los checks y limitaciones documentados. Sin push ni despliegues.
+1. Preparar/seleccionar un esquema MariaDB de integración aislado ya autorizado y confirmar que el servidor Laravel real sea accesible; ejecutar ahí las E2E nuevas, sin escribir en `camdix_erp` ni en la demo.
+2. Evaluar las tres migraciones aditivas pendientes solo tras comprobar clasificación del destino, autorización y respaldo restaurable; no usar operaciones destructivas.
+3. Mantener bloqueados el posting contable oficial, WIP/recepción valorizada definitiva y emisión fiscal hasta sus revisiones especializadas.
+4. Ejecutar el checklist manual de `CHECKLIST_ACEPTACION_FUNCIONAL.md`; registrar teclado/lector de pantalla por separado de Playwright.
 
-Actualizado: 2026-12-26. Este estado vigente supersede los registros históricos. La integración técnica, la programación, la aceptación manual, la validación profesional y la preparación productiva se reportan por separado.
+Actualizado: 2026-12-26. Las entradas que siguen debajo del marcador se conservan como historial, no reemplazan este estado vigente.
 
 ## Exportación del historial de resultados preliminares — 2026-12-21
 

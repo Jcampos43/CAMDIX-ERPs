@@ -1,5 +1,13 @@
 # Progreso de CAMDIX ERP
 
+## Diagnóstico de pendientes para completar la programación — 2026-12-26
+
+- Se creó `PENDIENTES_PARA_100.md` con la cobertura por módulo, bloqueos concretos, categorías A–F, decisiones necesarias, ejemplos sintéticos, componentes existentes/propuestos, esfuerzo condicionado y criterios de aceptación.
+- La matriz vigente no contiene una brecha de categoría A con un contrato independiente de reglas funcionales, contables o tributarias. No se implementó código nuevo ni se inventó una regla; el porcentaje de programación de los módulos parciales no equivale a una tarea habilitada.
+- La evidencia E2E vigente es 20 casos en 19 specs opt-in sobre MariaDB aislada y el E2E de recálculo 1/1 ejecutado aparte; el smoke habitual omite 21 casos opt-in porque no levanta esos servicios. El lote histórico no conserva una salida individual por spec, limitación señalada en el informe.
+- Se intentó una nueva corrida dirigida contra el esquema aislado verificado, pero la revisión automática rechazó el lanzamiento de los servidores locales/Playwright antes de ejecutar procesos y sin proporcionar motivo adicional. No se buscó un mecanismo alterno ni se hizo ninguna escritura en MariaDB; no se presenta como una nueva corrida.
+- `main` y `v0.1.0-rc.2` permanecen intactos. Siguen separados los pendientes profesionales, normativos, de proveedor/infraestructura y aceptación manual; posting y emisión fiscal continúan bloqueados.
+
 ## Continuación de cobertura funcional — 2026-12-25
 
 - Importaciones: se agregó documentación privada asociada al expediente, con descarga autorizada y restringida; conserva hashes/rutas fuera de las respuestas, límite de archivo, deduplicación y aislamiento empresa/expediente. La tabla `documentos_seguimientos_importacion` quedó aplicada tanto en MariaDB aislada como en la base local.
@@ -3794,3 +3802,14 @@ Siguiente tarea concreta: cerrar la revisión del respaldo/restauración y migra
 - Se prepara la etiqueta local **`v0.1.0-rc.2`** en `main` sobre el cierre verificado de esta sesión; `v0.1.0-rc.1` no se mueve ni se reemplaza.
 - Criterios técnicos observados: backend 691/691 (8,695 aserciones), frontend 26/26, Playwright 244 aprobadas/21 omitidas, Pint, ESLint y build aprobados; las tres bases locales comprobadas tienen 119 migraciones aplicadas y 0 pendientes.
 - Esta candidata no significa programación total, aceptación manual ni aptitud productiva. La corrida general omitió 21 pruebas optativas; las que cuentan con ejecuciones reales separadas están documentadas individualmente y las restantes no se consideran aprobadas. También siguen pendientes lector de pantalla, autorizaciones contables/tributarias, artefactos/proveedores externos y TLS/dominio/monitoreo. Emisión fiscal y contabilización definitiva continúan deshabilitadas.
+## Cierre de reportes y métricas SaaS — 2026-12-26
+
+- API/CSV de compras por proveedor y producto, y reporte de rotación/reposición de inventario completados. Fuentes: líneas de compra/recepción y salidas de Kardex; filtros de periodo y moneda sin mezclar saldos. Rotación física es operativa; reposición toma stock actual menos reservas y solo admite corte de hoy porque las reservas no tienen historia temporal.
+- Activos fijos incorpora exportación CSV de simulación de depreciación, marcada como preliminar y sin asientos. El portal SaaS incorpora GET /api/plataforma/indicadores-saas con totales de empresas/suscripciones y vencimientos próximos; el resultado es agregado, con corte UTC, no expone registros por empresa ni precios/ingresos.
+- Pruebas dirigidas: ReportesApiTest + IndicadoresSaasPlataformaTest 32/32 y 559 aserciones; AlmacenesApiTest 6/6 y 46. Suite completa directa con PHP 8.3.37: 735/735, 9,262 aserciones. php artisan test excedió el límite efectivo de memoria de su runner; la ejecución directa de PHPUnit con override temporal -d memory_limit=512M pasó sin cambiar configuración.
+- Frontend 26/26; Playwright 245 aprobadas / 22 integraciones optativas omitidas; ESLint, build Vite, Pint y git diff --check aprobados. Route list confirma el endpoint SaaS protegido por auth:sanctum y VerificarAdministradorPlataforma.
+- MariaDB camdix_erp: 119 Ran / 3 Pending. Ninguna migración se ejecutó. La nueva E2E real no conectó al Laravel esperado en 127.0.0.1:8000; por lo tanto no se afirma recorrido real de estos cambios contra MariaDB. No se tocaron camdix_erp, demo, otros esquemas ni respaldos.
+- La revisión local de archivos candidatos no encontró secretos de alta confianza; el único patrón detectado fue un falso positivo del atributo de formulario current-password. No hay gitleaks, trufflehog ni detect-secrets instalado. .env, vendor, node_modules y dist continúan ignorados.
+- Estado por indicadores: último porcentaje publicado ERP 79% / MVP 98%, sin recalcular; pruebas automatizadas del bloque aprobadas; integración real de estas rutas pendiente; aprobación profesional contable/tributaria pendiente; aceptación funcional/manual pendiente; preparación de producción externa pendiente. Se conserva v0.1.0-rc.2.
+
+Próximo paso concreto: cuando haya un servidor Laravel accesible y un esquema aislado autorizado, ejecutar las E2E pendientes de las nuevas rutas; luego revisar la clasificación y respaldo antes de considerar las tres migraciones pendientes. No escribir en la base principal para esta verificación.
