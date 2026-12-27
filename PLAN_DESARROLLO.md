@@ -2733,3 +2733,14 @@ Continuación: volver a las filas parciales de MATRIZ_COBERTURA_FUNCIONAL.md y s
 Se amplió el endpoint de inspección XML sin crear documentos ni tocar obligaciones financieras. Invoice sigue usando el asset oficial SUNAT SFS 2.8 fijado anteriormente; CreditNote y DebitNote usan los XSD normativos del release UBL 2.1 OS de OASIS. Las 13 dependencias XSD compartidas fueron cotejadas por checksum con ese release y se retuvieron con un manifest local verificable. LIBXML_NONET, límite de carga, DTD/ENTITY denial y la falta de persistencia siguen vigentes.
 
 Verificación dirigida: DocumentosFinancierosVentaApiTest 20/20 y 380 aserciones; Playwright UI 1/1. La interfaz diferencia fuente SUNAT de fuente OASIS y advierte que no valida el perfil SUNAT. Emisión y transmisión fiscal siguen apagadas. La regresión completa se ejecutará al cerrar el bloque.
+
+## RC3 — estado de integración local, 2026-12-27
+
+- Cerrado para esta candidata: las cuatro migraciones RC3 fueron aplicadas sin alterar migraciones históricas; `camdix_erp`, demo y esquema E2E tienen 123/123 aplicadas. Los respaldos locales se cifraron con DPAPI y se restauraron/verificaron en esquemas independientes.
+- Integración real ejecutada en esquema E2E ficticio: siete escenarios seleccionados de reportes, CPE de prueba, SaaS simulado, correo de prueba, importación y contabilidad preliminar. Mailpit funciona en Windows nativo y loopback.
+- Sigue en programación/validación: quedan flujos empresariales de la matriz que no fueron cubiertos por estos escenarios. Estas verificaciones no elevan por sí solas el porcentaje de programación por módulo.
+- Bloqueado por revisión profesional: asientos definitivos, política de inventario/producción/importaciones y cierre contable oficial. Bloqueado por validación normativa/proveedor: emisión/transmisión SUNAT u OSE, firma productiva, CDR fiscal y artefactos/contratos oficiales vigentes.
+- Pendiente de aceptación del propietario: ejecutar el checklist completo en la demo, validar usabilidad y accesibilidad manual (incluido lector de pantalla).
+- Pendiente productivo: dominio/TLS/secretos del entorno final, monitoreo, capacidad, despliegue y restauración en infraestructura autorizada. Ninguna publicación externa se realizó.
+- Cierre automatizado RC3: PHPUnit directo 735/735 (9,262 aserciones); frontend 26/26; Playwright global 245/245 aprobadas y 25 optativas omitidas; 7/7 E2E Laravel/MariaDB habilitadas aparte; ESLint, Vite build, Pint y chequeo Git aprobados. Las integraciones omitidas globalmente no se cuentan como fallidas ni como aprobadas por esa corrida.
+- Indicadores separados al cierre: programación por módulo mantiene los porcentajes documentados en la matriz; integración local de las tres bases 123/123 migraciones; aprobación contable y validación tributaria no otorgadas; aceptación de usuario pendiente; preparación productiva externa pendiente.

@@ -1,6 +1,6 @@
 # Matriz funcional de CAMDIX ERP
 
-**Corte técnico:** 2026-12-26. Último estado observado por Artisan para MariaDB principal `camdix_erp`: **119 Ran / 3 Pending**. La demo `camdix_erp_demo_20261216_d4388109` y el esquema ficticio `camdix_erp_concurrency_test_20261226_recalculo_83c1` tenían **119 Ran / 0 Pending** en la última revisión previa; no se consultaron en este cierre. Las tres nuevas migraciones no se aplicaron. La matriz separa programación, integración, aprobación profesional, aceptación y producción.
+**Corte técnico RC3:** 2026-12-27. `camdix_erp`, `camdix_erp_demo_20261216_d4388109` y `camdix_erp_demo_rc3_e2e_20261226_204529_c55479da`: **123 Ran / 0 Pending** cada uno, verificado con Artisan y PHP 8.3.37. Los respaldos DPAPI se restauraron/verificaron en esquemas separados. La matriz separa programación, integración, aprobación profesional, aceptación y producción.
 
 ## Cobertura por módulo
 
@@ -57,12 +57,12 @@ El desglose módulo por módulo de pendientes, categorías A–F, decisiones, ej
 | Indicador | Estado actual |
 |---|---|
 | A. Programación funcional | Amplia cobertura. **No está al 100%**: las brechas por módulo arriba aún incluyen código faltante además de validaciones. |
-| B. Integración técnica | MariaDB principal `camdix_erp`: **119 Ran / 3 Pending**; demo y esquema aislado existentes quedaron en **119 Ran / 0 Pending** en su última revisión documentada, sin revalidarse en este cierre. PHP 8.3.37: el cierre previo fue **691/691, 8,695 aserciones**; la corrida de esta sesión detectó 3 errores del Job CPE que se están corrigiendo. Frontend **26/26**; Playwright general previo **244 aprobadas / 21 omitidas**, más pruebas dirigidas actuales en curso. E2E reales nuevas de estos bloques aún no ejecutadas contra MariaDB aislada.
+| B. Integración técnica | Tres bases locales **123 Ran / 0 Pending**; suite PHPUnit **735/735 (9,262 aserciones)**; 7/7 escenarios E2E Laravel/MariaDB aislada; frontend unitario **26/26**; Playwright general **245 aprobadas / 25 optativas omitidas**. ESLint, build, Pint y `git diff --check` aprobados. Los respaldos locales se restauraron y cotejaron por tabla.
 | C. Validación contable/tributaria | Pendiente para PCGE/mapeos, WIP, recepción valorizada, liquidaciones y comprobantes fiscales. |
 | D. Aceptación del usuario | Pendiente; queda para el recorrido paso a paso con el usuario. |
 | E. Preparación para producción | Pendiente; este trabajo es local y no se desplegó. |
 
-### Estimación de programación por módulo
+### Cobertura de programación revisada para RC3
 
 Estos porcentajes son aproximaciones de alcance programable entregado, con evidencia de código/API/UI y pruebas donde ya existen. No equivalen a porcentaje global, aceptación del usuario, integración real de cada flujo ni aprobación profesional.
 
@@ -84,7 +84,7 @@ Estos porcentajes son aproximaciones de alcance programable entregado, con evide
 | Administración SaaS | 80% |
 | Seguridad, rendimiento y producción | 75% |
 
-Las cifras de programación son aproximaciones contra el alcance completo de cada módulo y se basan en funcionalidades cubiertas, no en la cantidad de pruebas. Un porcentaje menor a 100 puede incluir tanto capacidad aún no implementada como flujos que no se deben cerrar sin una política profesional, artefacto oficial, proveedor/configuración externa, aceptación del usuario o infraestructura. Las filas superiores describen cuál condición aplica.
+Las cifras de programación siguen siendo aproximaciones al alcance completo del módulo; no se calculan a partir del número de pruebas. En el corte RC3 se cotejaron contra las brechas y evidencias ya listadas. Esta etapa corrigió compatibilidad y rendimiento en reportes y SaaS y añadió infraestructura local de pruebas, pero no introdujo un flujo de negocio nuevo completo que justificara subir un porcentaje de programación; por eso los valores por módulo permanecen iguales. Un porcentaje menor a 100 puede incluir código faltante o una operación bloqueada por política profesional, artefacto oficial, proveedor, aceptación o infraestructura. Integración, validación profesional, aceptación y producción se miden por separado.
 
 ## Clasificación de brechas tras revisar los módulos
 
@@ -267,3 +267,18 @@ Las cifras de programación son aproximaciones contra el alcance completo de cad
 - El wrapper php artisan test alcanzó el límite de memoria del proceso que ejecuta las pruebas; PHPUnit directo con override CLI temporal de 512M completó la misma suite. No se alteró phpunit.xml.
 - MariaDB camdix_erp: 119 Ran / 3 Pending. No se ejecutó migración ni DDL. E2E vivo nuevo no fue aprobado: el intento no encontró Laravel en 127.0.0.1:8000; Playwright general usa API simulada. La integración MariaDB de los endpoints nuevos queda pendiente.
 - No se recalculan porcentajes de programación con la cantidad de pruebas: las estimaciones previas permanecen como tales. La aceptación manual, aprobación profesional contable, validación tributaria y preparación productiva siguen siendo indicadores separados.
+
+## Evidencia consolidada de la candidata RC3 — 2026-12-27
+
+| Área | Estado/cobertura de este cierre | Evidencia concreta | Límite |
+|---|---|---|---|
+| Migraciones | Integración local aplicada: 123/123 en las tres bases (0 pendientes) | Migraciones `110000`, `120000`, `140000` y `170000` aparecen como `Ran` en principal, demo y E2E | No implica que todas las funciones estén programadas o aceptadas |
+| Reportes | Escenario E2E real aprobado | Reportes de API y navegación React consultados con empresa y permisos en MariaDB aislada | No valida todas las dimensiones/reportes de la matriz |
+| CPE | Escenario de historial/idempotencia aprobado en simulación | Estado `aceptado_simulado`, sin CDR fiscal ni emisión real | No equivale a perfil SUNAT validado ni transmisión |
+| SaaS | Simulador e indicadores de plataforma aprobados en escenarios seleccionados | Evento local con HMAC, persistencia idempotente e indicadores agregados; sin cargos | No valida pagos ni renovación comercial real |
+| Correo | Invitación y recuperación 1/1 por Mailpit local | Mensajes sintéticos y dominio reservado; acceso solo loopback | No valida entrega SMTP externa |
+| Contabilidad/importación | Escenarios preliminares aprobados | Presentación financiera e importación/preparación contable en E2E real | Sin publicación de asientos oficiales |
+| Backend | Suite completa aprobada | PHPUnit directo con PHP 8.3.37: 735/735, 9,262 aserciones | El wrapper `artisan test` puede no propagar el límite de memoria |
+| Frontend | Verificación consolidada aprobada | 26/26 unitarias; Playwright global 245 aprobadas/25 omitidas; ESLint, build Vite, Pint | Las 25 omitidas son integraciones que requieren opt-in/servicios; 7 escenarios reales se ejecutaron aparte y pasaron |
+
+Los porcentajes de programación por módulo existentes se conservan: ninguna de estas comprobaciones parciales justifica marcar módulos al 100%. Indicadores separados: integración local de migraciones 123/123 en las tres bases; 7 escenarios MariaDB E2E optativos aprobados; aceptación del usuario pendiente, contabilidad profesional pendiente, validación tributaria pendiente y preparación productiva externa pendiente.

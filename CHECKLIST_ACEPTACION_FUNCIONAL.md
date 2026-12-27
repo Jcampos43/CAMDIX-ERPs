@@ -128,7 +128,7 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Repetir en 1366x768, 1920x1080, 2560x1440 y móvil: formularios no pierden campos y no hay scroll anidado innecesario.
 - [ ] Ejecutar prueba con lector de pantalla y guardar hallazgos manuales; Playwright no valida lectura semántica completa.
 - [ ] Consultar `/up` como liveness y `/ready` como readiness. Cuando una dependencia local falle, `/ready` debe responder 503 genérico sin mostrar DSN, nombre de tabla ni excepción y sin consumir jobs.
-- [ ] Correo de invitación/recuperación queda pendiente hasta iniciar Docker Desktop/Mailpit; después usar únicamente destinatarios `.invalid`, abrir enlaces de un uso y verificar que no llegan a destinatarios reales.
+- [ ] Correo de invitación/recuperación se prueba con Mailpit local en loopback, iniciado por `scripts/correo-pruebas.ps1 -Modo Nativo` (no requiere Docker). Usar únicamente `@example.invalid` o `@camdix.test`, abrir enlaces de un uso y verificar que el buzón no tiene relay ni envía a destinatarios reales.
 - [ ] Comprobar respaldo/restore solo en destino cifrado/aislado aprobado, monitoreo, TLS/CORS y secretos de ambiente fuera de Git antes de cualquier despliegue.
 
 ## 13. Facturación fiscal — no emitir durante esta aceptación
@@ -145,3 +145,36 @@ Este documento es para ejecutar después de preparar una base demo aislada con d
 - [ ] Intentar recálculo dentro de un período cerrado: debe rechazarse hasta usar el procedimiento autorizado de reapertura. Revisar que lotes/series asignados no cambien y que el replay no edite asientos definitivos ni snapshots de fabricación.
 - [ ] En el panel de preparación electrónica de un documento comercial no fiscal, cargar XML sintético válido de Invoice, CreditNote y DebitNote. Revisar cuál fuente XSD se indica para cada raíz y que los archivos inválidos o con DTD/ENTITY se rechacen.
 - [ ] Confirmar que los tres chequeos son únicamente estructurales, el XML no se conserva, no se firma ni transmite y la emisión fiscal permanece deshabilitada. No tratar un XML estructuralmente válido como documento SUNAT.
+
+## 15. Datos de entrada y recorrido integrado RC3
+
+Ejecutar estos casos exclusivamente en la demo ficticia `camdix_erp_demo_20261216_d4388109` o en otro esquema demo nuevo aislado. No probar escrituras en `camdix_erp`. La empresa demo principal tiene ID 1; verificar siempre la empresa activa en la cabecera. Los códigos de `RC3` son prefijos sugeridos: añadir fecha/sufijo si ya existen. No usar RUC, correos ni datos de personas reales.
+
+| Dato de prueba | Entrada sugerida | Resultado esperado |
+|---|---|---|
+| Categoría y unidad | `RC3-INSUMOS`, unidad `NIU`, abreviatura `und` | Se guardan en Empresa A y no pueden enlazarse desde Empresa B. |
+| Producto inventariable | Código `RC3-P01`, nombre `Insumo demostración`, compra PEN 20.00, venta PEN 30.00, control de existencias activo | El stock nace solo por recepción/operación de inventario; el código es único dentro de la empresa. |
+| Servicio | Código `RC3-S01`, nombre `Servicio de instalación`, precio PEN 45.00, control de existencias desactivado | Puede cotizarse, pedirse y marcarse atendido sin generar movimiento de almacén. |
+| Cliente y proveedor | `Cliente RC3 ficticio` y `Proveedor RC3 ficticio`; identificadores sintéticos de prueba | Se pueden buscar y usar en documentos de la empresa activa; no se mezclan con la Empresa B. |
+| Almacenes | `RC3-ALM-A` y, si se necesita traslado, `RC3-ALM-B` | Una transferencia conserva cantidad física total y muestra el tránsito antes de recepción. |
+| Insumo de producción | Producto `RC3-MP01`; producto terminado `RC3-PT01`; fórmula versión 1 con 2 unidades MP por unidad PT | La orden conserva la versión; consumo parcial deja avance parcial y la previsualización no valoriza ni recibe PT en inventario. |
+| Importe financiero | Documento comercial no fiscal de PEN 105.00 antes de los tributos configurados: 2 × `RC3-P01` a PEN 30.00 + 1 × `RC3-S01` a PEN 45.00 | La confirmación solo factura cantidades atendidas y crea CxC una vez. La cotización, pedido y nota interna no crean deuda. |
+| Gasto de importación | Flete preliminar PEN 12.00 vinculado a una recepción de 3 unidades, base `cantidad` | La previsualización muestra PEN 4.00 por unidad; no cambia costo/stock, no crea CxP ni asiento. |
+| Cobro/pago | Aplicar PEN 20.00 y luego el saldo disponible de cada cuota | Cada aplicación conserva el documento y la cuota; una aplicación superior al saldo falla sin movimiento parcial. |
+| Voucher de prueba | Débito PEN 125.50 y crédito PEN 125.50 en cuentas ficticias del período abierto | El libro/preview preliminar refleja ambas líneas, con etiqueta no oficial; no se publica asiento. |
+
+### Casos RC3 por módulo
+
+- [ ] **Identidad y administración:** con el usuario administrador de demo crear un usuario ficticio, otorgarle rol permitido y verificar invitación/aceptación desde Mailpit; retirar la membresía de un usuario no administrador. Resultado: una repetición del token de invitación no vuelve a crear membresía.
+- [ ] **Maestros:** crear categoría, unidad, producto y servicio de la tabla. Cambiar a Empresa B y buscar esos códigos. Resultado: no aparecen; intentar enviar IDs de A desde B debe rechazarse.
+- [ ] **Compras e importaciones:** crear orden del producto por 3 unidades × PEN 20.00, recibir 2 + 1, confirmar factura de proveedor por lo recibido. Vincular el gasto de importación anterior a la recepción. Resultado: la orden sola no produce stock/CxP; la factura confirmada produce una obligación una sola vez; la distribución sigue siendo preliminar.
+- [ ] **Almacenes:** con los 3 productos recibidos, reservar 1; el físico permanece en 3 y disponible baja a 2. Trasladar 1 a `RC3-ALM-B`, recibirlo y comprobar físico total 3. Exportar Kardex y cotejar cantidades/movimientos.
+- [ ] **Comercial:** cotizar 2 productos y 1 servicio, convertir a pedido, despachar los 2 productos y atender el servicio. Confirmar el documento comercial no fiscal por PEN 105.00 (antes de tributos configurados). Resultado: una CxC, sin doble despacho y sin emisión fiscal. Una devolución física no se confunde con reembolso.
+- [ ] **Tesorería:** cobrar PEN 20.00 a una cuota y luego su saldo; registrar un pago al proveedor en una o varias obligaciones del mismo proveedor. Revisar cartera, libro de caja/banco y antigüedad a fecha de corte. Los movimientos se revierten con evento compensatorio, no se eliminan.
+- [ ] **Fabricación:** publicar fórmula versión 1, crear orden de 2 unidades PT con consumo esperado de 4 unidades MP, consumir parcialmente 2 MP y registrar avance 1 PT. Resultado: se conserva el avance y los snapshots; recepción valorizada, liquidación final y contabilización permanecen bloqueadas.
+- [ ] **Contabilidad preliminar:** crear las dos cuentas y el voucher balanceado de PEN 125.50 de la tabla; visualizar el libro simulado y exportar CSV. Resultado: no hay asiento definitivo ni estado financiero oficial.
+- [ ] **Activos fijos:** registrar un activo sintético con método/tasa explícitos, simular depreciación a una fecha y exportar el resultado. Resultado: conserva residual y no crea asiento ni movimiento real.
+- [ ] **Reportes:** filtrar el período de las operaciones anteriores y consultar ventas, compras, inventario, pendientes, cartera, flujo y fabricación disponibles. Para cada fila registrar moneda y fuente; una exportación debe incluir el total filtrado, no solo la página visible.
+- [ ] **SaaS:** desde el portal de plataforma, con operador ficticio, consultar el plan/suscripción y ejecutar únicamente evento firmado de prueba con allowlist demo activa. Resultado: un evento idempotente, etiqueta simulación, cero cobros. Para renovación/cancelación real del ciclo se requiere operación manual autorizada en la demo.
+- [ ] **CPE:** con la allowlist de prueba de empresa ID 1 habilitada solo en la sesión local, abrir el historial sintético. Resultado: un intento idempotente marcado simulación; sin XML/certificado persistidos, sin red a SUNAT/OSE, sin CDR fiscal y con emisión deshabilitada.
+- [ ] **Seguridad transversal:** abrir dos sesiones/tokens, una por empresa, y repetir lectura/escritura de producto y documento. Resultado: un ID ajeno no revela datos ni altera saldos. Guardar el resultado sin incluir PAT, tokens de enlace ni contraseñas.

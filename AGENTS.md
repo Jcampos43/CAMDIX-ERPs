@@ -1318,6 +1318,14 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Hasta descargar/versionar y validar los artefactos completos aplicables, revisar las reglas con especialista tributario y ejecutar escenarios positivos/negativos verificables, mantener `emision_fiscal_habilitada = false`. Una firma detached de prueba, un adaptador sintético, una respuesta local o una validación genérica UBL/XSD no constituyen XMLDSig/XAdES, CDR, aceptación ni emisión fiscal.
 - La capa de prueba CPE debe permanecer aislada, sin tráfico de red a SUNAT/OSE ni credenciales fiscales reales; no almacenar llaves/certificados de prueba en Git, `.env` o registros de aplicación. Marcar cada estado sintético de forma visible como simulación y nunca como aceptación fiscal.
 
+## Operación RC3 local: respaldo y correo de prueba
+
+- Antes de ejecutar una migración local, confirma nombre de base, conexión MariaDB y estado exacto de migraciones. Clasifica datos con conteos, sin leer ni imprimir valores personales, tokens o credenciales. Si algún dato existe o no puede clasificarse, cifra el dump con DPAPI `CurrentUser` antes de persistirlo; el SQL descifrado solo puede existir en memoria. Verifica roundtrip/hash y restaura en un esquema nuevo de verificación; conserva ambos artefactos fuera de Git.
+- Para el procedimiento reproducible usa `scripts/respaldar-mariadb-local-verificado.ps1`. Este script solo admite `camdix_erp` y nombres `camdix_erp_demo_*`, verifica la versión MariaDB, registra conteos sin contenido y no limpia esquemas de restauración.
+- En Windows, Mailpit nativo de pruebas puede iniciarse con `scripts/correo-pruebas.ps1 -Modo Nativo`; escucha solo en loopback (`127.0.0.1:8025` y `127.0.0.1:1025`), restringe destinatarios a `@example.invalid`/`@camdix.test` y no tiene relay externo. No es necesario Docker. Configura `MAIL_MAILER`, `MAIL_HOST`, `MAIL_PORT` y credenciales vacías solo en la consola del proceso Laravel; nunca escribas estas variables de prueba a `.env`.
+- Los flags de simulación CPE y SaaS se permiten únicamente en una demo/esquema local aislado y con allowlist mínima. Genera `SAAS_SIMULADOR_CLAVE` al vuelo en la consola, no la guardes en el repositorio, `.env`, capturas ni logs. No apuntes los simuladores a `camdix_erp` ni a servicios externos.
+- `php artisan test` puede superar el límite de memoria del subproceso PHPUnit y no hereda `-d memory_limit` del proceso Artisan. Si ocurre, repite sin cambiar configuración con `D:\tools\php83\php.exe -d memory_limit=512M vendor/bin/phpunit --configuration=phpunit.xml`; registra el fallo del wrapper y el resultado directo por separado.
+
 ## Contratos permanentes de reportes, SaaS y simulación fiscal — 2026-12-26
 
 - Cada reporte debe declarar fuente funcional, periodo o fecha de corte, zona horaria usada, moneda y permisos de origen. Nunca se suman divisas distintas ni se infieren dimensiones que no estén fotografiadas en la fuente.

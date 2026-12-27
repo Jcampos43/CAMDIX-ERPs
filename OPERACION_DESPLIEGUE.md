@@ -207,3 +207,51 @@ La versión candidata histórica local se identifica como `v0.1.0-rc.1`; sus com
 ## Candidata técnica local — v0.1.0-rc.2
 
 La etiqueta es local y no se publicó. Los checks automatizados y estados de migración usados como evidencia constan en `PROGRESO.md` y `MATRIZ_COBERTURA_FUNCIONAL.md`. Los 21 casos Playwright optativos omitidos no se cuentan como aprobados; las E2E de replay/historial y la carrera InnoDB sí se ejecutaron separadamente. Queda pendiente aceptación manual, revisión con lector de pantalla, aprobaciones profesionales/tributarias, servicios externos e infraestructura productiva. La emisión fiscal y el posting definitivo permanecen apagados.
+
+## Inicio local de la demo RC3 y buzón de prueba — 2026-12-27
+
+Las migraciones verificadas están aplicadas en `camdix_erp`, `camdix_erp_demo_20261216_d4388109` y el esquema aislado E2E: **123 Ran / 0 Pending** en cada uno. Este inicio usa solo la demo ficticia. No omitir `-BaseDatos` porque el script, por seguridad, inicia en `camdix_erp` por defecto.
+
+En una primera consola PowerShell, inicia el buzón local (sin Docker):
+
+```powershell
+Set-Location D:\CAMDIX-ERP\CAMDIX-ERP
+.\scripts\correo-pruebas.ps1 -Modo Nativo
+```
+
+En otra consola, configura flags solo para este proceso y arranca servicios:
+
+```powershell
+Set-Location D:\CAMDIX-ERP\CAMDIX-ERP
+$env:MAIL_MAILER = 'smtp'
+$env:MAIL_HOST = '127.0.0.1'
+$env:MAIL_PORT = '1025'
+$env:MAIL_USERNAME = ''
+$env:MAIL_PASSWORD = ''
+$env:CAMDIX_CPE_PRUEBA_HABILITADA = 'true'
+$env:CAMDIX_CPE_PRUEBA_EMPRESAS_PERMITIDAS = '1'
+$env:SAAS_SIMULADOR_HABILITADO = 'true'
+$env:SAAS_SIMULADOR_EMPRESAS_PERMITIDAS = '1'
+$bytes = [byte[]]::new(32)
+$rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try {
+    $rng.GetBytes($bytes)
+    $env:SAAS_SIMULADOR_CLAVE = -join ($bytes | ForEach-Object { $_.ToString('x2') })
+} finally {
+    $rng.Dispose()
+    [Array]::Clear($bytes, 0, $bytes.Length)
+}
+.\iniciar-camdix.ps1 -BaseDatos 'camdix_erp_demo_20261216_d4388109'
+```
+
+El script comprueba PHP 8.3.37, MariaDB 10.4.32 de XAMPP, el esquema indicado y los puertos. No ejecuta migraciones ni escribe `.env`. Accesos: React `http://127.0.0.1:5173`, API `http://127.0.0.1:8000`, salud `http://127.0.0.1:8000/ready`, buzón `http://127.0.0.1:8025`, portal de plataforma `http://127.0.0.1:5173/plataforma`. El worker de cola se inicia con el conjunto local de servicios.
+
+La CPE de prueba y el simulador SaaS quedan permitidos solo para empresa ID 1 en esa consola; la clave SaaS se genera aleatoria al iniciar y no se escribe en archivos. No hay conexión SUNAT/OSE, CDR fiscal ni cobro. Para detener Laravel/React/cola, usar Ctrl+C en la consola del lanzador; luego detener solo Mailpit administrado por el script con `.\scripts\correo-pruebas.ps1 -Modo Nativo -Detener` en PowerShell. El buzón solo acepta destinatarios `@example.invalid` o `@camdix.test` y escucha exclusivamente en loopback.
+
+Para ejecutar el preflight sin iniciar nada:
+
+```powershell
+.\iniciar-camdix.ps1 -CheckOnly -BaseDatos 'camdix_erp_demo_20261216_d4388109'
+```
+
+No correr E2E con escrituras contra la demo de aceptación; continuar usando el esquema E2E aislado. Las credenciales temporales permanecen fuera de Git y protegidas para el usuario Windows local.

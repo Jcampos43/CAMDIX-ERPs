@@ -7,7 +7,6 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 
 class IndicadoresSaasPlataformaController extends Controller
 {
@@ -16,18 +15,15 @@ class IndicadoresSaasPlataformaController extends Controller
         $corte = CarbonImmutable::now('UTC');
         $corteUtc = $corte->format('Y-m-d H:i:s');
 
-        $tieneCancelacion = Schema::hasColumn('suscripciones_empresa', 'cancelacion_efectiva_en');
         $columnas = [
             'plan_nombre',
             'estado',
             'fecha_inicio',
             'fecha_fin',
+            'cancelacion_efectiva_en',
         ];
-        if ($tieneCancelacion) {
-            $columnas[] = 'cancelacion_efectiva_en';
-        }
 
-        $suscripciones = $this->suscripcionesActuales($corteUtc, $tieneCancelacion)->get($columnas);
+        $suscripciones = $this->suscripcionesActuales($corteUtc)->get($columnas);
 
         $porEstado = [
             'prueba' => 0,
@@ -97,7 +93,7 @@ class IndicadoresSaasPlataformaController extends Controller
         ]);
     }
 
-    private function suscripcionesActuales(string $corteUtc, bool $tieneCancelacion): Builder
+    private function suscripcionesActuales(string $corteUtc): Builder
     {
         $ordenadas = DB::table('suscripciones_empresa')
             ->select([
@@ -108,7 +104,7 @@ class IndicadoresSaasPlataformaController extends Controller
                 'fecha_inicio',
                 'fecha_fin',
             ])
-            ->selectRaw($tieneCancelacion ? 'cancelacion_efectiva_en' : 'NULL AS cancelacion_efectiva_en')
+            ->addSelect('cancelacion_efectiva_en')
             ->selectRaw(
                 'ROW_NUMBER() OVER (PARTITION BY empresa_id ORDER BY CASE WHEN fecha_inicio <= ? THEN 0 ELSE 1 END, fecha_inicio DESC, id DESC) AS fila',
                 [$corteUtc],

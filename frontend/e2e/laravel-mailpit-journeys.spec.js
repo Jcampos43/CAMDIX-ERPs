@@ -87,6 +87,9 @@ test('invitación y recuperación consumen los enlaces recibidos en Mailpit loca
 
   const tokenInvitacion = cuerpoInvitacion.match(/[?&]token=([a-f0-9]{64})/i)?.[1];
   expect(tokenInvitacion).toBeTruthy();
+  // La aceptación se hace desde una pestaña del destinatario, sin reutilizar
+  // la sesión del administrador que creó la invitación.
+  await page.evaluate(() => sessionStorage.removeItem('camdix_token'));
   await page.goto(`/?invitacion=empresa&token=${encodeURIComponent(tokenInvitacion)}`);
   await expect(page.getByRole('heading', { name: 'Aceptar invitación' })).toBeVisible();
   await expect(page.getByText(nombreEmpresa)).toBeVisible();

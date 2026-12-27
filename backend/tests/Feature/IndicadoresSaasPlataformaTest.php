@@ -7,7 +7,6 @@ use App\Models\Empresa;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Schema;
 use Laravel\Sanctum\PersonalAccessToken;
 use Tests\TestCase;
 
@@ -106,26 +105,31 @@ class IndicadoresSaasPlataformaTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_endpoint_tolera_que_la_columna_aditiva_de_cancelacion_aun_no_este_migrada(): void
+    public function test_indicadores_aplican_la_cancelacion_efectiva_en_el_corte_utc(): void
     {
-        $this->crearEmpresa('20512345675');
+        CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-26 12:00:00', 'UTC'));
+        $empresa = $this->crearEmpresa('20512345675');
+        $empresa->suscripciones()->firstOrFail()->forceFill([
+            'estado' => 'cancelacion_pendiente',
+            'plan_nombre' => 'Plan ficticio de prueba',
+            'fecha_inicio' => now('UTC')->subDay(),
+            'fecha_fin' => now('UTC')->addMonth(),
+            'cancelacion_efectiva_en' => now('UTC')->subMinute(),
+        ])->save();
+
         $operador = AdministradorPlataforma::query()->create([
-            'name' => 'Operador esquema previo',
-            'email' => 'indicadores-esquema@camdix.test',
-            'password' => bcrypt('Prueba-Segura-Esquema-2026'),
+            'name' => 'Operador cancelación efectiva',
+            'email' => 'indicadores-cancelacion@camdix.test',
+            'password' => bcrypt('Prueba-Segura-Cancelacion-2026'),
             'activo' => true,
         ]);
 
-        Schema::shouldReceive('hasColumn')
-            ->once()
-            ->with('suscripciones_empresa', 'cancelacion_efectiva_en')
-            ->andReturnFalse();
-
-        $this->withToken($operador->createToken('esquema-previo')->plainTextToken)
+        $this->withToken($operador->createToken('cancelacion-efectiva')->plainTextToken)
             ->getJson('/api/plataforma/indicadores-saas')
             ->assertOk()
             ->assertJsonPath('indicadores.suscripciones.con_registro_actual', 1)
-            ->assertJsonPath('indicadores.suscripciones.por_estado.prueba', 1);
+            ->assertJsonPath('indicadores.suscripciones.por_estado.cancelada', 1)
+            ->assertJsonPath('indicadores.suscripciones.por_estado.cancelacion_pendiente', 0);
     }
 
     private function crearEmpresa(string $documento): Empresa

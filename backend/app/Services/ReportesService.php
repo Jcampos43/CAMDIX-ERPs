@@ -652,6 +652,7 @@ class ReportesService
 
             if ($consultaTransitos !== null) {
                 $totales = (clone $consultaTransitos)
+                    ->select([])
                     ->selectRaw('COALESCE(SUM((traslado.cantidad_enviada - traslado.cantidad_recibida) * COALESCE(kardex_transito_detalle.costo_unitario, salida.costo_unitario)), 0) as valoracion')
                     ->first();
                 $resumenTransitos['valoracion_moneda_base'] = (string) BigDecimal::of((string) ($totales->valoracion ?? '0'))
