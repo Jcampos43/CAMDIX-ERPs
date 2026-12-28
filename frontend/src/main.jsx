@@ -9,6 +9,7 @@ import './accessibility.css';
 import './reportes.css';
 import './configuracion.css';
 import './modal-system.css';
+import './tema-dashboard.css';
 
 const App = lazy(() => import('./App.jsx'));
 const PlataformaApp = lazy(() => import('./PlataformaApp.jsx'));

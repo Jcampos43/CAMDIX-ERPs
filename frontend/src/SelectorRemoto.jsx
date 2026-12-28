@@ -53,6 +53,7 @@ export default function SelectorRemoto({
   contextKey = '',
   session = 'empresa',
   optionDisabled = () => false,
+  appearance = 'native',
 }) {
   const [buscar, setBuscar] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -65,6 +66,9 @@ export default function SelectorRemoto({
   const [criterioCargado, setCriterioCargado] = useState('');
   const [reintento, setReintento] = useState(0);
   const solicitudActual = useRef(0);
+  const inputRef = useRef(null);
+  const [abierto, setAbierto] = useState(false);
+  const [indiceActivo, setIndiceActivo] = useState(0);
   const criterio = `${endpoint}|${contextKey}|${token}|${buscar}|${pagina}|${reintento}`;
 
   useEffect(() => {
@@ -84,6 +88,7 @@ export default function SelectorRemoto({
         setOpciones(collectionFrom(resultado, collectionKey));
         setUltimaPagina(Math.max(1, Number(paginacion?.last_page ?? paginacion?.ultima_pagina ?? 1)));
         setTotal(Number(paginacion?.total ?? collectionFrom(resultado, collectionKey).length));
+        setIndiceActivo(0);
         setError(false);
         setCriterioCargado(criterio);
       } catch {
@@ -114,7 +119,9 @@ export default function SelectorRemoto({
   const guardada = seleccion?.value === valorSeleccionado
     ? seleccion
     : initialLabel ? { value: valorSeleccionado, label: initialLabel } : null;
+  const etiquetaSeleccionada = opcionActual ? etiquetaOpcion(opcionActual, optionLabel) : guardada?.label ?? '';
   const opcionesSelect = [...visibles];
+  const listboxId = `${id ?? `selector-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}-opciones`;
 
   if (valorSeleccionado && !opcionActual && guardada) {
     opcionesSelect.unshift({
@@ -123,12 +130,142 @@ export default function SelectorRemoto({
     });
   }
 
-  function seleccionar(event) {
-    const siguienteValor = event.target.value;
-    const fila = opcionesSelect.find((row) => String(row[optionValue]) === siguienteValor);
+  function seleccionarValor(siguienteValor) {
+    const fila = opcionesSelect.find((row) => String(row[optionValue]) === String(siguienteValor));
     const etiqueta = fila?.__etiqueta_guardada ?? (fila ? etiquetaOpcion(fila, optionLabel) : '');
-    setSeleccion(siguienteValor ? { value: siguienteValor, label: etiqueta } : null);
-    onChange(siguienteValor, fila && !fila.__etiqueta_guardada ? fila : null);
+    setSeleccion(siguienteValor ? { value: String(siguienteValor), label: etiqueta } : null);
+    setBuscar('');
+    setPagina(1);
+    setAbierto(false);
+    setIndiceActivo(0);
+    onChange(String(siguienteValor ?? ''), fila && !fila.__etiqueta_guardada ? fila : null);
+  }
+
+  function limpiarSeleccion() {
+    seleccionarValor('');
+    setAbierto(true);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  function manejarTeclado(event) {
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setAbierto(true);
+      setIndiceActivo((actual) => {
+        if (!visibles.length) return 0;
+        let siguiente = Math.min(actual + 1, visibles.length - 1);
+        while (siguiente < visibles.length - 1 && optionDisabled(visibles[siguiente])) siguiente += 1;
+        return siguiente;
+      });
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setAbierto(true);
+      setIndiceActivo((actual) => {
+        if (!visibles.length) return 0;
+        let siguiente = Math.max(actual - 1, 0);
+        while (siguiente > 0 && optionDisabled(visibles[siguiente])) siguiente -= 1;
+        return siguiente;
+      });
+    } else if (event.key === 'Enter' && abierto && visibles[indiceActivo] && !optionDisabled(visibles[indiceActivo])) {
+      event.preventDefault();
+      seleccionarValor(visibles[indiceActivo][optionValue]);
+    } else if (event.key === 'Escape' && abierto) {
+      event.preventDefault();
+      setAbierto(false);
+      setBuscar('');
+      setPagina(1);
+    }
+  }
+
+  useEffect(() => {
+    if (appearance !== 'chosen' || !inputRef.current) return;
+    inputRef.current.setCustomValidity(required && !valorSeleccionado ? `Selecciona ${label.toLowerCase()}.` : '');
+  }, [appearance, label, required, valorSeleccionado]);
+
+  if (appearance === 'chosen') {
+    return <div className="selector-remoto selector-remoto-chosen">
+      <div className="selector-remoto-chosen-control">
+        <input
+          id={id}
+          ref={inputRef}
+          className="selector-remoto-chosen-input"
+          type="search"
+          role="combobox"
+          aria-label={label}
+          aria-autocomplete="list"
+          aria-haspopup="listbox"
+          aria-expanded={abierto}
+          aria-controls={listboxId}
+          aria-activedescendant={abierto && visibles[indiceActivo] ? `${listboxId}-${String(visibles[indiceActivo][optionValue])}` : undefined}
+          aria-required={required || undefined}
+          {...attributes}
+          value={abierto ? buscar : etiquetaSeleccionada}
+          onFocus={() => {
+            setAbierto(true);
+            setBuscar('');
+            setPagina(1);
+            setIndiceActivo(0);
+          }}
+          onBlur={(event) => {
+            if (!event.currentTarget.parentElement?.parentElement?.contains(event.relatedTarget)) setAbierto(false);
+          }}
+          onChange={(event) => {
+            const termino = event.target.value;
+            setAbierto(true);
+            setBuscar(termino);
+            setPagina(1);
+            setIndiceActivo(0);
+            setCargando(true);
+            setError(false);
+            setOpciones([]);
+            if (valorSeleccionado) {
+              setSeleccion(null);
+              onChange('', null);
+            }
+          }}
+          onKeyDown={manejarTeclado}
+          placeholder={valorSeleccionado ? `Buscar o cambiar ${label.toLowerCase()}…` : `Buscar ${label.toLowerCase()}…`}
+          disabled={disabled}
+          required={required}
+          maxLength={100}
+          aria-busy={cargandoActual}
+        />
+        {valorSeleccionado && <button type="button" className="selector-remoto-limpiar" aria-label={`Quitar ${label.toLowerCase()} seleccionado`} onMouseDown={(event) => event.preventDefault()} onClick={limpiarSeleccion} disabled={disabled}>×</button>}
+      </div>
+      {abierto && <div className="selector-remoto-menu">
+        <div className="selector-remoto-opciones" id={listboxId} role="listbox" aria-label={`Opciones de ${label.toLowerCase()}`}>
+          {cargandoActual ? <div className="selector-remoto-sin-opciones" role="status">Buscando opciones…</div>
+            : errorActual ? <div className="selector-remoto-sin-opciones" role="alert">No se pudieron cargar las opciones.</div>
+              : visibles.length === 0 ? <div className="selector-remoto-sin-opciones" role="status">Sin coincidencias en esta búsqueda.</div>
+                : visibles.map((row, index) => {
+                  const opcionValue = String(row[optionValue]);
+                  const texto = etiquetaOpcion(row, optionLabel);
+                  const deshabilitada = Boolean(optionDisabled(row));
+                  return <div
+                    id={`${listboxId}-${opcionValue}`}
+                    key={opcionValue}
+                    role="option"
+                    aria-selected={valorSeleccionado === opcionValue}
+                    aria-disabled={deshabilitada || undefined}
+                    className={`selector-remoto-opcion${indiceActivo === index ? ' is-active' : ''}${deshabilitada ? ' is-disabled' : ''}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setIndiceActivo(index)}
+                    onClick={() => { if (!deshabilitada) seleccionarValor(opcionValue); }}
+                  >{texto}</div>;
+                })}
+        </div>
+        {errorActual && <button type="button" className="selector-remoto-reintentar" onClick={() => { setCargando(true); setError(false); setReintento((actual) => actual + 1); }} disabled={disabled}>Reintentar</button>}
+        <div className="selector-remoto-pie">
+          <span role={errorActual ? 'alert' : 'status'} aria-live={errorActual ? 'assertive' : 'polite'}>
+            {cargandoActual ? 'Buscando opciones…' : errorActual ? 'Consulta fallida' : `${total} resultados · página ${pagina} de ${ultimaPagina}`}
+          </span>
+          {ultimaPagina > 1 && !errorActual && <div className="selector-remoto-paginacion">
+            <button type="button" aria-label={`Página anterior de ${label.toLowerCase()}`} onClick={() => { setCargando(true); setOpciones([]); setPagina((actual) => Math.max(1, actual - 1)); }} disabled={disabled || cargandoActual || pagina <= 1}>Anterior</button>
+            <button type="button" aria-label={`Página siguiente de ${label.toLowerCase()}`} onClick={() => { setCargando(true); setOpciones([]); setPagina((actual) => Math.min(ultimaPagina, actual + 1)); }} disabled={disabled || cargandoActual || pagina >= ultimaPagina}>Siguiente</button>
+          </div>}
+        </div>
+      </div>}
+    </div>;
   }
 
   return <div className="selector-remoto">
@@ -153,7 +290,7 @@ export default function SelectorRemoto({
       aria-label={label}
       {...attributes}
       value={valorSeleccionado}
-      onChange={seleccionar}
+      onChange={(event) => seleccionarValor(event.target.value)}
       required={required}
       disabled={disabled || cargandoActual || errorActual}
       aria-busy={cargandoActual}

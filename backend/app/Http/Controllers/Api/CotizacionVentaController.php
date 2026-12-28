@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\TipoCambioSunatNoDisponibleException;
 use App\Http\Controllers\Controller;
 use App\Models\CotizacionVenta;
 use App\Models\Empresa;
@@ -62,11 +63,29 @@ class CotizacionVentaController extends Controller
 
         try {
             $cotizacion = $this->cotizaciones->crear($empresa, $request->user(), $datos);
+        } catch (TipoCambioSunatNoDisponibleException) {
+            return $this->respuestaTipoCambioNoDisponible();
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['numero' => 'El número ya está registrado en esta empresa.']);
         }
 
         return response()->json(['message' => 'Cotización creada en borrador.', 'cotizacion' => $cotizacion], 201);
+    }
+
+    public function previsualizar(Request $request): JsonResponse
+    {
+        $this->authorize('ventas.cotizaciones.crear');
+        $empresa = $this->empresaDelContexto($request);
+        $datos = $request->validate($this->reglasCotizacion($empresa));
+        $this->autorizacionDescuentos->verificar($request->user(), $datos);
+
+        try {
+            return response()->json([
+                'previsualizacion' => $this->cotizaciones->previsualizar($empresa, $request->user(), $datos),
+            ]);
+        } catch (TipoCambioSunatNoDisponibleException) {
+            return $this->respuestaTipoCambioNoDisponible();
+        }
     }
 
     public function show(Request $request, string $cotizacion): JsonResponse
@@ -96,6 +115,8 @@ class CotizacionVentaController extends Controller
 
         try {
             $resultado = $this->cotizaciones->actualizar($empresa, $request->user(), (int) $cotizacion, $datos);
+        } catch (TipoCambioSunatNoDisponibleException) {
+            return $this->respuestaTipoCambioNoDisponible();
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['numero' => 'El número ya está registrado en esta empresa.']);
         }
@@ -185,7 +206,7 @@ class CotizacionVentaController extends Controller
         return [
             'empresa_id' => ['prohibited'],
             'estado' => ['prohibited'],
-            'moneda' => ['prohibited'],
+            'moneda' => ['sometimes', 'string', Rule::in(['PEN', 'USD'])],
             'subtotal' => ['prohibited'],
             'total_descuento' => ['prohibited'],
             'base_imponible' => ['prohibited'],
@@ -239,6 +260,14 @@ class CotizacionVentaController extends Controller
     {
         return Rule::exists('terceros', 'id')->where(fn (Builder $query): Builder => $query
             ->where('empresa_id', $empresa->getKey())->where('es_cliente', true)->where('activo', true)->whereNull('deleted_at'));
+    }
+
+    private function respuestaTipoCambioNoDisponible(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'No se pudo consultar el tipo de cambio publicado por SUNAT para esa fecha. Reintenta cuando el portal vuelva a estar disponible.',
+            'code' => 'tipo_cambio_sunat_no_disponible',
+        ], 503);
     }
 
     private function productoComercialEn(Empresa $empresa): mixed

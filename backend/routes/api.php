@@ -52,6 +52,7 @@ use App\Http\Controllers\Api\SucursalController;
 use App\Http\Controllers\Api\SuscripcionEmpresaController;
 use App\Http\Controllers\Api\SuscripcionesPlataformaController;
 use App\Http\Controllers\Api\TerceroController;
+use App\Http\Controllers\Api\TipoCambioController;
 use App\Http\Controllers\Api\TrasladoInventarioController;
 use App\Http\Controllers\Api\UnidadMedidaController;
 use App\Http\Controllers\Api\UsuarioController;
@@ -203,6 +204,8 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/empresa', [ConfiguracionEmpresaController::class, 'empresa']);
     Route::patch('/empresa', [ConfiguracionEmpresaController::class, 'actualizarEmpresa']);
     Route::get('/configuracion', [ConfiguracionEmpresaController::class, 'index']);
+    Route::get('/tipos-cambio', [TipoCambioController::class, 'index']);
+    Route::post('/tipos-cambio/actualizar', [TipoCambioController::class, 'actualizar'])->middleware('throttle:30,1');
     Route::get('/configuracion/afectaciones-tributarias', [ConfiguracionEmpresaController::class, 'afectacionesTributarias']);
     Route::put('/configuracion/afectaciones-tributarias', [ConfiguracionEmpresaController::class, 'actualizarAfectacionesTributarias']);
     Route::get('/configuracion/politica-contable', [PoliticaContableController::class, 'show']);
@@ -369,6 +372,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::post('/compras/{compra}/anular', [CompraController::class, 'anular']);
 
     Route::get('/ventas/series', [SerieDocumentoController::class, 'index']);
+    Route::get('/ventas/tipo-cambio/sunat', [TipoCambioController::class, 'sunat']);
     Route::post('/ventas/series', [SerieDocumentoController::class, 'store']);
     Route::patch('/ventas/series/{serie}', [SerieDocumentoController::class, 'update']);
     Route::get('/ventas', [VentaController::class, 'index']);
@@ -397,6 +401,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
     Route::get('/notas-venta/{nota}', [NotaVentaController::class, 'show']);
 
     Route::get('/cotizaciones', [CotizacionVentaController::class, 'index']);
+    Route::post('/cotizaciones/previsualizar', [CotizacionVentaController::class, 'previsualizar']);
     Route::post('/cotizaciones', [CotizacionVentaController::class, 'store']);
     Route::get('/cotizaciones/{cotizacion}', [CotizacionVentaController::class, 'show']);
     Route::put('/cotizaciones/{cotizacion}', [CotizacionVentaController::class, 'update']);

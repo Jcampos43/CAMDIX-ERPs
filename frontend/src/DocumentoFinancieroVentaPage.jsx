@@ -437,7 +437,8 @@ export function DocumentoFinancieroVentaPage({ token, company, permissions, onNo
   }
 
   return <section className="content-page resource-page">
-    <div className="page-heading"><div><span className="eyebrow">VENTAS Y CUENTAS POR COBRAR</span><h1>Documentos de venta</h1><p>Confirma documentos comerciales no fiscales por cantidades entregadas o servicios atendidos.</p></div>{puedeEmitir && !formulario && <button className="primary-button" onClick={abrirFormulario}>＋ Emitir documento</button>}</div>
+    <div className="page-heading"><div><span className="eyebrow">VENTAS Y CUENTAS POR COBRAR</span><h1>Documentos financieros (no fiscales)</h1><p>Confirma documentos comerciales por cantidades entregadas o servicios atendidos; generan la cuenta por cobrar.</p></div>{puedeEmitir && !formulario && <button className="primary-button" onClick={abrirFormulario}>＋ Emitir documento</button>}</div>
+    <div className="inline-info fiscal-availability-note" role="note"><strong>Facturas y boletas electrónicas reales no están habilitadas.</strong> Desde el detalle de un documento puedes revisar la preparación electrónica y ejecutar validaciones de prueba; esas acciones no emiten un comprobante fiscal.</div>
     <div className="inline-info"><span>◇</span> Confirmar un documento reconoce una cuenta por cobrar inmediatamente. El cobro se registra por separado cuando el cliente paga. Los importes y precios se calculan desde el pedido en el servidor.</div>
     {puedeConfirmar && !puedeVerPedidos && <div className="inline-info"><span>i</span> Para emitir documentos también se requiere permiso de consulta de pedidos de venta.</div>}
     {error && <div className="empty-state error-state" role="alert"><span>!</span><strong>No se pudo completar la operación</strong><p>{error}</p></div>}

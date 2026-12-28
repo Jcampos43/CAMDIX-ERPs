@@ -579,6 +579,8 @@ class VentaService
                 'solicitante',
                 'aprobador',
                 'detalles.producto',
+                'notaVenta',
+                'documentosFinancieros.cuentaPorCobrar',
                 'despachos.almacen',
                 'despachos.detalles.operacionInventario.movimientos',
                 'entregasServicio.detalles.detallePedido',

@@ -81,6 +81,8 @@ class VentaController extends Controller
                     'solicitante',
                     'aprobador',
                     'detalles.producto',
+                    'notaVenta',
+                    'documentosFinancieros.cuentaPorCobrar',
                     'despachos.almacen',
                     'despachos.detalles.operacionInventario.movimientos',
                     'devoluciones.serie',

@@ -1,10 +1,8 @@
 export const RUTAS_ERP = [
   { key: 'dashboard', page: 'dashboard', label: 'Inicio', group: null, route: 'inicio', icon: 'home' },
   { key: 'cotizaciones', page: 'cotizaciones', label: 'Cotizaciones', group: 'comercial', route: 'comercial/cotizaciones', icon: 'quote' },
-  { key: 'pedidos', page: 'ventas', label: 'Pedidos', group: 'comercial', route: 'comercial/pedidos', icon: 'cart' },
-  { key: 'notas_venta', page: 'notas_venta', label: 'Notas de venta', group: 'comercial', route: 'comercial/notas-de-venta', icon: 'document' },
-  { key: 'documentos_financieros_venta', page: 'documentos_financieros_venta', label: 'Documentos de venta', group: 'comercial', route: 'comercial/documentos-de-venta', icon: 'receipt' },
-  { key: 'notas_debito_venta', page: 'notas_debito_venta', label: 'Notas de débito', group: 'comercial', route: 'comercial/notas-de-debito', icon: 'document' },
+  { key: 'pedidos_y_notas_venta', page: 'ventas', label: 'Pedidos y notas de venta', group: 'comercial', route: 'comercial/pedidos-y-notas-de-venta', icon: 'cart' },
+  { key: 'facturacion_venta', page: 'facturacion_venta', label: 'Facturación', group: 'comercial', route: 'comercial/facturacion', icon: 'receipt' },
   { key: 'listas_precios', page: 'listas_precios', label: 'Listas de precios', group: 'comercial', route: 'comercial/listas-de-precios', icon: 'tag' },
   { key: 'reportes', page: 'reportes', label: 'Reportes', group: 'comercial', route: 'comercial/reportes', icon: 'chart' },
   { key: 'solicitudes_compra', page: 'solicitudes_compra', label: 'Solicitudes de compra', group: 'compras', route: 'compras/solicitudes', icon: 'document' },
@@ -43,6 +41,7 @@ export const RUTAS_ERP = [
   { key: 'unidades', page: 'unidades', label: 'Unidades de medida', group: 'maestros', route: 'maestros/unidades-de-medida', icon: 'ruler' },
   { key: 'almacenes', page: 'almacenes', label: 'Almacenes', group: 'maestros', route: 'maestros/almacenes', icon: 'warehouse' },
   { key: 'sucursales', page: 'sucursales', label: 'Sucursales', group: 'maestros', route: 'maestros/sucursales', icon: 'building' },
+  { key: 'tipos_cambio', page: 'tipos_cambio', label: 'Tipos de cambio', group: 'maestros', route: 'maestros/tipos-de-cambio', icon: 'chart' },
   { key: 'empresa', page: 'empresa', label: 'Empresa', group: 'administracion', route: 'administracion/empresa', icon: 'building' },
   { key: 'configuracion', page: 'configuracion', label: 'Configuración', group: 'administracion', route: 'administracion/configuracion', icon: 'settings' },
   { key: 'politica_contable', page: 'politica_contable', label: 'Política contable', group: 'administracion', route: 'administracion/politica-contable', icon: 'document' },
@@ -63,9 +62,20 @@ export const GRUPOS_ERP = [
 
 export function obtenerRutaERP(hash = '') {
   const ruta = String(hash).replace(/^#\/?/, '').replace(/\/$/, '');
-  return RUTAS_ERP.find((item) => item.route === ruta) ?? RUTAS_ERP[0];
+  const rutasAnteriores = {
+    'comercial/pedidos': 'comercial/pedidos-y-notas-de-venta',
+    'comercial/notas-de-venta': 'comercial/pedidos-y-notas-de-venta',
+    'comercial/documentos-financieros': 'comercial/facturacion',
+    'comercial/notas-de-credito': 'comercial/facturacion',
+    'comercial/notas-de-debito': 'comercial/facturacion',
+  };
+  const rutaActual = rutasAnteriores[ruta] ?? ruta;
+
+  return RUTAS_ERP.find((item) => item.route === rutaActual) ?? RUTAS_ERP[0];
 }
 
 export function obtenerRutaPorPagina(pagina) {
-  return RUTAS_ERP.find((item) => item.page === pagina) ?? RUTAS_ERP[0];
+  const paginaActual = pagina === 'notas_venta' ? 'ventas' : pagina;
+
+  return RUTAS_ERP.find((item) => item.page === paginaActual) ?? RUTAS_ERP[0];
 }

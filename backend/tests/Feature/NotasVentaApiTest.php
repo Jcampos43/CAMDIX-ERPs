@@ -60,6 +60,10 @@ class NotasVentaApiTest extends TestCase
             ->assertJsonCount(1, 'nota_venta.pedido.cuotas');
 
         $notaId = $respuesta->json('nota_venta.id');
+        $this->solicitudConToken($token)->getJson('/api/ventas/'.$pedido->id)->assertOk()
+            ->assertJsonPath('pedido.nota_venta.id', $notaId)
+            ->assertJsonPath('pedido.nota_venta.numero', 'NV-000001')
+            ->assertJsonCount(0, 'pedido.documentos_financieros');
         $this->assertDatabaseCount('notas_venta', 1);
         $this->assertDatabaseHas('notas_venta', [
             'id' => $notaId,

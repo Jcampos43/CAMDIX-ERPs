@@ -1,22 +1,53 @@
 <?php
 
 use App\Exceptions\EmpresaSinAdministradorValidoException;
+use App\Exceptions\FuenteTipoCambioNoDisponibleException;
 use App\Models\AdministradorPlataforma;
 use App\Models\Empresa;
 use App\Models\User;
 use App\Services\CatalogoDemostrativoService;
 use App\Services\EscenariosComercialesDemostrativosService;
 use App\Services\ProvisionarRolesInicialesService;
+use App\Services\TipoCambioService;
 use Database\Seeders\InstanciaDemostrativaSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Facades\Schema;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Artisan::command('camdix:tipos-cambio:actualizar', function (TipoCambioService $tipoCambio): int {
+    if (! Schema::hasTable('tipos_cambio_oficiales')) {
+        $this->error('Falta aplicar la migración aditiva del historial de tipos de cambio.');
+
+        return 1;
+    }
+
+    $fechaActual = now('America/Lima');
+
+    try {
+        $resultado = $tipoCambio->actualizarPeriodo($fechaActual->year, $fechaActual->month);
+    } catch (FuenteTipoCambioNoDisponibleException) {
+        $this->error('BCRPData no está disponible. El historial guardado no fue modificado.');
+
+        return 1;
+    }
+
+    $this->info('Historial de tipos de cambio sincronizado desde BCRPData.');
+    $this->line('Periodo: '.$resultado['periodo'].'; publicaciones: '.$resultado['filas_publicadas'].'; días sin publicación: '.$resultado['filas_sin_publicacion'].'.');
+
+    return 0;
+})->purpose('Sincronizar el periodo vigente de tipos de cambio desde BCRPData, sin aceptar tasas manuales.');
+
+Schedule::command('camdix:tipos-cambio:actualizar')
+    ->dailyAt('06:15')
+    ->timezone('America/Lima')
+    ->withoutOverlapping();
 
 Artisan::command('camdix:aprovisionar-roles-iniciales {empresa_id}', function (ProvisionarRolesInicialesService $provisionar): int {
     $empresa = Empresa::query()->find((int) $this->argument('empresa_id'));

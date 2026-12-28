@@ -3,10 +3,8 @@ import { expect } from '@playwright/test';
 const ITEMS = [
   { label: 'Inicio', route: 'inicio', group: null, aliases: ['Inicio'] },
   { label: 'Cotizaciones', route: 'comercial/cotizaciones', group: 'Comercial', aliases: ['Cotizaciones'] },
-  { label: 'Pedidos', route: 'comercial/pedidos', group: 'Comercial', aliases: ['Ventas', 'Pedidos'] },
-  { label: 'Notas de venta', route: 'comercial/notas-de-venta', group: 'Comercial', aliases: ['Notas de venta'] },
-  { label: 'Documentos de venta', route: 'comercial/documentos-de-venta', group: 'Comercial', aliases: ['Documentos de venta'] },
-  { label: 'Notas de débito', route: 'comercial/notas-de-debito', group: 'Comercial', aliases: ['Notas de débito'] },
+  { label: 'Pedidos y notas de venta', route: 'comercial/pedidos-y-notas-de-venta', group: 'Comercial', aliases: ['Ventas', 'Pedidos', 'Pedidos y notas de venta', 'Notas de venta'] },
+  { label: 'Facturación', route: 'comercial/facturacion', group: 'Comercial', aliases: ['Facturación', 'Documentos financieros (no fiscales)', 'Notas de crédito comerciales', 'Notas de débito comerciales'] },
   { label: 'Listas de precios', route: 'comercial/listas-de-precios', group: 'Comercial', aliases: ['Listas de precios'] },
   { label: 'Reportes', route: 'comercial/reportes', group: 'Comercial', aliases: ['Reportes'] },
   { label: 'Órdenes y recepciones', route: 'compras/ordenes-y-recepciones', group: 'Compras', aliases: ['Compras', 'Órdenes y recepciones'] },
@@ -39,6 +37,7 @@ const ITEMS = [
   { label: 'Unidades de medida', route: 'maestros/unidades-de-medida', group: 'Maestros', aliases: ['Unidades de medida'] },
   { label: 'Almacenes', route: 'maestros/almacenes', group: 'Maestros', aliases: ['Almacenes'] },
   { label: 'Sucursales', route: 'maestros/sucursales', group: 'Maestros', aliases: ['Sucursales'] },
+  { label: 'Tipos de cambio', route: 'maestros/tipos-de-cambio', group: 'Maestros', aliases: ['Tipos de cambio'] },
   { label: 'Empresa', route: 'administracion/empresa', group: 'Administración', aliases: ['Perfil de empresa', 'Empresa'] },
   { label: 'Configuración', route: 'administracion/configuracion', group: 'Administración', aliases: ['Configuración'] },
   { label: 'Política contable', route: 'administracion/politica-contable', group: 'Administración', aliases: ['Política contable'] },
@@ -99,4 +98,14 @@ export async function navegarA(page, name) {
   await expandirGrupoNavegacion(page, name);
   await enlaceNavegacion(page, name).click();
   await expect(page).toHaveURL(new RegExp(`#/${item.route.replaceAll('/', '\\/')}$`));
+
+  const destino = typeof name === 'string' ? normalize(name) : '';
+  const pestañaPedidosNotas = destino === 'notas de venta' ? 'Notas de venta generadas' : null;
+  const pestañaFacturacion = {
+    'documentos financieros (no fiscales)': 'Documentos de venta',
+    'notas de credito comerciales': 'Notas de crédito',
+    'notas de debito comerciales': 'Notas de débito',
+  }[destino];
+  if (pestañaPedidosNotas) await page.getByRole('button', { name: pestañaPedidosNotas, exact: true }).click();
+  if (pestañaFacturacion) await page.getByRole('tab', { name: pestañaFacturacion, exact: true }).click();
 }

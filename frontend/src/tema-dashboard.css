@@ -1,0 +1,309 @@
+.app-shell {
+  --blue: #c45100;
+  --blue-dark: #9f3d00;
+  background: #fff;
+}
+
+.app-shell .erp-sidebar {
+  background: #fff;
+  border-right: 1px solid #f0e4d9;
+}
+
+.app-shell .erp-collapse-button:hover {
+  border-color: #e8b98f;
+  color: #843b08;
+  background: #fff0e4;
+}
+
+.app-shell .erp-sidebar .api-connectivity .api-check-button {
+  color: #9f3d00;
+}
+
+.app-shell .brand-mark {
+  background: linear-gradient(145deg, #f49745, #c45100);
+  box-shadow: 0 5px 13px #c4510030;
+}
+
+.app-shell .erp-nav-link:hover,
+.app-shell .erp-nav-group-button:hover,
+.app-shell .erp-nav-group-button.expanded {
+  color: #713408;
+  background: #fff7ef;
+}
+
+.app-shell .erp-sidebar .erp-nav-link.selected {
+  color: #843b08;
+  background: #fff0e4;
+  box-shadow: inset 3px 0 #c45100;
+}
+
+.app-shell .erp-sidebar .erp-nav-link.selected .erp-nav-label,
+.app-shell .erp-sidebar .erp-nav-link.selected svg {
+  color: #843b08;
+}
+
+.app-shell .erp-nav-group.has-active > .erp-nav-group-button:not(.expanded) {
+  color: #843b08;
+}
+
+.app-shell .erp-nav-group-items {
+  border-left-color: #ead5c3;
+}
+
+.app-shell .erp-breadcrumbs a:hover {
+  color: #9f3d00;
+}
+
+.app-shell .erp-route-tabs a:hover {
+  color: #843b08;
+  background: #fff7ef;
+}
+
+.app-shell .erp-route-tabs a[aria-current="page"] {
+  color: #9f3d00;
+  border-bottom-color: #c45100;
+}
+
+.app-shell .main-area,
+.app-shell .topbar {
+  background: #fff;
+}
+
+.app-shell .primary-button {
+  box-shadow: 0 4px 10px #c4510024;
+}
+
+.app-shell .primary-button:hover:not(:disabled) {
+  box-shadow: 0 5px 15px #c4510038;
+}
+
+.app-shell .secondary-button:hover:not(:disabled),
+.app-shell .icon-button:hover:not(:disabled) {
+  border-color: #e8b98f;
+  color: #9f3d00;
+  background: #fff8f1;
+}
+
+.app-shell .action-button:not(.danger-link) {
+  border-color: #ead5c3;
+  color: #9f3d00;
+  background: #fffaf6;
+}
+
+.app-shell .action-button:hover:not(:disabled, .danger-link) {
+  border-color: #e8b98f;
+  color: #843b08;
+  background: #fff0e4;
+}
+
+.app-shell .action-link:not(.danger-link) {
+  color: #9f3d00;
+}
+
+.app-shell .action-link:hover:not(.danger-link) {
+  color: #843b08;
+}
+
+.app-shell input[type="checkbox"],
+.app-shell input[type="radio"] {
+  accent-color: #c45100;
+}
+
+.app-shell :is(button, a, input, select, textarea):focus-visible {
+  outline-color: #9f3d00;
+}
+
+.dashboard-page .wave {
+  color: #c45100;
+}
+
+.dashboard-page .date-pill {
+  border-color: #efdfd1;
+  background: #fffaf6;
+  color: #6b4a31;
+}
+
+.dashboard-page .stat-card {
+  border-color: #eee5dc;
+  background: #fff;
+}
+
+.dashboard-page .stat-card:hover {
+  border-color: #e8b98f;
+}
+
+.dashboard-page .stats-grid > .stat-card:nth-child(n) {
+  border-top-color: #c45100;
+}
+
+.dashboard-page .stat-label > span {
+  color: #a34308;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.dashboard-page .dashboard-aging-chart {
+  display: flex;
+  width: 100%;
+  height: 11px;
+  overflow: hidden;
+  margin: 9px 0 7px;
+  border: 1px solid #f0e2d4;
+  border-radius: 999px;
+  background: #faf6f1;
+}
+
+.dashboard-page .dashboard-aging-segment {
+  min-width: 0;
+  height: 100%;
+}
+
+.dashboard-page .segment-no_vencido { background: #f5c27d; }
+.dashboard-page .segment-1_30_dias { background: #ee984d; }
+.dashboard-page .segment-31_60_dias { background: #dc762f; }
+.dashboard-page .segment-61_90_dias { background: #c45100; }
+.dashboard-page .segment-mas_90_dias { background: #913b0a; }
+
+.dashboard-page .dashboard-mini-bars {
+  display: grid;
+  gap: 9px;
+  margin-top: 8px;
+}
+
+.dashboard-page .dashboard-mini-bar-group {
+  display: grid;
+  gap: 3px;
+}
+
+.dashboard-page .dashboard-mini-bar-currency {
+  color: #7a4a27;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .04em;
+}
+
+.dashboard-page .dashboard-mini-bar-row {
+  align-items: flex-start;
+  gap: 14px;
+  padding: 5px 0;
+}
+
+.dashboard-page .dashboard-mini-bar-row > span:first-child {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-page .dashboard-mini-bar-label {
+  display: block;
+  line-height: 1.45;
+}
+
+.dashboard-page .dashboard-mini-bar-track {
+  display: block;
+  height: 6px;
+  max-width: 380px;
+  margin-top: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #f5e9de;
+}
+
+.dashboard-page .dashboard-mini-bar-track > span {
+  display: block;
+  height: 100%;
+  min-width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #f49745, #c45100);
+}
+
+.dashboard-page .dashboard-mini-bar-row > strong {
+  flex: 0 0 auto;
+  padding-top: 1px;
+}
+
+.dashboard-page .dashboard-metric-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.dashboard-page .dashboard-metric-tile {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #f0e4d9;
+  border-radius: 8px;
+  background: #fffaf6;
+}
+
+.dashboard-page .dashboard-metric-tile > span,
+.dashboard-page .dashboard-metric-tile > small {
+  color: #765e4a;
+  font-size: 9px;
+}
+
+.dashboard-page .dashboard-metric-tile > strong {
+  overflow-wrap: anywhere;
+  color: #242424;
+  font-size: 17px;
+}
+
+.dashboard-page .dashboard-bottom > .module-card {
+  min-height: 160px;
+}
+
+.dashboard-page .table-loading {
+  min-height: 92px;
+}
+
+.dashboard-page .welcome-card {
+  background: linear-gradient(120deg, #fff, #fff8f1);
+}
+
+.dashboard-page .welcome-card-icon {
+  background: #fff0e4;
+  color: #a34308;
+}
+
+.dashboard-page .quick-links button {
+  border-top-color: #f1e9e2;
+}
+
+.dashboard-page .quick-links button > .quick-link-icon,
+.dashboard-page .quick-links button:hover,
+.dashboard-page .text-button {
+  color: #a34308;
+}
+
+.dashboard-page .quick-links button > .quick-link-icon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
+.dashboard-page .quick-links button:hover,
+.dashboard-page .text-button:hover {
+  color: #843b08;
+}
+
+.dashboard-page .treasury-balance-card,
+.dashboard-page .module-card,
+.dashboard-page .welcome-card {
+  border-color: #eee5dc;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-page .stat-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 650px) {
+  .dashboard-page .dashboard-metric-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

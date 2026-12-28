@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\TipoCambioSunatNoDisponibleException;
 use App\Models\CotizacionVenta;
 use App\Models\CotizacionVentaDetalle;
 use App\Models\Empresa;
@@ -27,20 +28,31 @@ class CotizacionVentaService
         private readonly CalculoTotalesVentaService $calculoTotales,
         private readonly ProgramacionPagosVentaService $programacionPagos,
         private readonly NumeracionDocumentoVentaService $numeracionDocumentos,
+        private readonly TipoCambioSunatService $tipoCambioSunat,
     ) {}
 
     /** @param array<string, mixed> $datos */
     public function crear(Empresa $empresa, User $usuario, array $datos): CotizacionVenta
     {
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $bloqueada) use ($usuario, $datos): CotizacionVenta {
+        $tasaSunat = $this->consultarTasaAntesDeBloquearEmpresa($empresa, $datos);
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $bloqueada) use ($usuario, $datos, $tasaSunat): CotizacionVenta {
             $this->clienteActivo($bloqueada, (int) $datos['tercero_id']);
             if ($datos['vigente_hasta'] < $datos['fecha']) {
                 throw ValidationException::withMessages(['vigente_hasta' => 'La vigencia no puede terminar antes de la fecha de la cotización.']);
             }
 
             $lista = $this->politicaPrecios->resolverLista($bloqueada, $datos['lista_precio_id'] ?? null, $datos['fecha']);
-            $moneda = $lista?->moneda ?? $bloqueada->codigo_moneda;
-            $tipoCambio = $this->politicaPrecios->resolverTipoCambio($bloqueada, $moneda, $datos['tipo_cambio'] ?? null);
+            $moneda = $this->monedaDocumento($bloqueada, $lista, $datos['moneda'] ?? null);
+            $tipoCambio = $this->resolverTipoCambioDocumento(
+                $bloqueada,
+                $moneda,
+                $datos['fecha'],
+                array_key_exists('moneda', $datos),
+                $datos['tipo_cambio'] ?? null,
+                null,
+                $tasaSunat,
+            );
             $numeracion = $this->numeracionDocumentos->reservar($bloqueada, 'cotizacion_venta');
 
             $cotizacion = $bloqueada->cotizacionesVenta()->create([
@@ -67,6 +79,8 @@ class CotizacionVentaService
                 $datos['detalles'],
                 $lista,
                 $datos['descuento_documento_porcentaje'] ?? '0',
+                $moneda,
+                $tipoCambio,
             );
             $cotizacion->forceFill($totales)->save();
             $this->programacionPagos->sincronizar(
@@ -83,10 +97,65 @@ class CotizacionVentaService
         });
     }
 
+    /**
+     * Calcula una vista previa sin crear documentos ni reservar numeración.
+     * Los precios, lista vigente y afectaciones se resuelven dentro de la
+     * transacción empresarial. La llamada HTTP a SUNAT ocurre antes del bloqueo.
+     *
+     * @param  array<string, mixed>  $datos
+     * @return array<string, mixed>
+     */
+    public function previsualizar(Empresa $empresa, User $usuario, array $datos): array
+    {
+        $tasaSunat = $this->consultarTasaAntesDeBloquearEmpresa($empresa, $datos);
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $bloqueada) use ($datos, $tasaSunat): array {
+            $this->clienteActivo($bloqueada, (int) $datos['tercero_id']);
+            if ($datos['vigente_hasta'] < $datos['fecha']) {
+                throw ValidationException::withMessages(['vigente_hasta' => 'La vigencia no puede terminar antes de la fecha de la cotización.']);
+            }
+
+            $lista = $this->politicaPrecios->resolverLista($bloqueada, $datos['lista_precio_id'] ?? null, $datos['fecha']);
+            $moneda = $this->monedaDocumento($bloqueada, $lista, $datos['moneda'] ?? null);
+            $tipoCambio = $this->resolverTipoCambioDocumento(
+                $bloqueada,
+                $moneda,
+                $datos['fecha'],
+                array_key_exists('moneda', $datos),
+                $datos['tipo_cambio'] ?? null,
+                null,
+                $tasaSunat,
+            );
+            $totales = $this->calcularDetalles(
+                $bloqueada,
+                $datos['detalles'],
+                $lista,
+                $datos['descuento_documento_porcentaje'] ?? '0',
+                $moneda,
+                $tipoCambio,
+            );
+
+            return [
+                'moneda' => $moneda,
+                'tipo_cambio' => $tipoCambio,
+                'fuente_tipo_cambio' => $tipoCambio === null ? null : (array_key_exists('moneda', $datos) ? 'SUNAT' : 'manual_heredado'),
+                ...$totales,
+            ];
+        });
+    }
+
     /** @param array<string, mixed> $datos */
     public function actualizar(Empresa $empresa, User $usuario, int $cotizacionId, array $datos): CotizacionVenta
     {
-        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $bloqueada) use ($cotizacionId, $datos): CotizacionVenta {
+        if (array_key_exists('moneda', $datos) && ! array_key_exists('fecha', $datos)) {
+            $fechaActual = $empresa->cotizacionesVenta()->whereKey($cotizacionId)->value('fecha');
+            if ($fechaActual !== null) {
+                $datos['fecha'] = (string) $fechaActual;
+            }
+        }
+        $tasaSunat = $this->consultarTasaAntesDeBloquearEmpresa($empresa, $datos);
+
+        return $this->transaccionDeEmpresa($empresa, $usuario, function (Empresa $bloqueada) use ($cotizacionId, $datos, $tasaSunat): CotizacionVenta {
             $cotizacion = $bloqueada->cotizacionesVenta()->whereKey($cotizacionId)->lockForUpdate()->firstOrFail();
             abort_unless($cotizacion->estado === CotizacionVenta::ESTADO_BORRADOR, 409, 'Solo se puede editar una cotización en borrador.');
 
@@ -110,12 +179,19 @@ class CotizacionVentaService
             }
 
             $lista = $this->politicaPrecios->resolverLista($bloqueada, $listaId, $fecha);
-            $moneda = $lista?->moneda ?? $bloqueada->codigo_moneda;
-            $tipoCambio = $this->politicaPrecios->resolverTipoCambio(
+            $moneda = $this->monedaDocumento(
+                $bloqueada,
+                $lista,
+                $datos['moneda'] ?? $lista?->moneda ?? $cotizacion->moneda,
+            );
+            $tipoCambio = $this->resolverTipoCambioDocumento(
                 $bloqueada,
                 $moneda,
+                $fecha,
+                array_key_exists('moneda', $datos),
                 $datos['tipo_cambio'] ?? null,
-                $listaCambiada ? null : $cotizacion->tipo_cambio,
+                $listaCambiada ? null : ($cotizacion->tipo_cambio === null ? null : (string) $cotizacion->tipo_cambio),
+                $tasaSunat,
             );
             $condicionPago = $datos['condicion_pago'] ?? $cotizacion->condicion_pago;
 
@@ -139,6 +215,8 @@ class CotizacionVentaService
                     $datos['detalles'],
                     $lista,
                     (string) ($datos['descuento_documento_porcentaje'] ?? $cotizacion->descuento_documento_porcentaje),
+                    $moneda,
+                    $tipoCambio,
                 );
                 $cotizacion->forceFill($totales)->save();
             }
@@ -321,8 +399,39 @@ class CotizacionVentaService
      * @param  list<array{producto_id: int|string, cantidad: string, porcentaje_descuento?: string}>  $lineas
      * @return array{subtotal: string, descuento_documento_porcentaje: string, total_descuento: string, base_imponible: string, total_impuesto: string, total: string}
      */
-    private function guardarDetalles(Empresa $empresa, CotizacionVenta $cotizacion, array $lineas, ?ListaPrecio $lista, string $descuentoDocumentoPorcentaje): array
-    {
+    private function guardarDetalles(
+        Empresa $empresa,
+        CotizacionVenta $cotizacion,
+        array $lineas,
+        ?ListaPrecio $lista,
+        string $descuentoDocumentoPorcentaje,
+        ?string $moneda = null,
+        ?string $tipoCambio = null,
+    ): array {
+        $totales = $this->calcularDetalles($empresa, $lineas, $lista, $descuentoDocumentoPorcentaje, $moneda, $tipoCambio);
+        foreach ($totales['detalles'] as $lineaCalculada) {
+            $detalle = new CotizacionVentaDetalle($lineaCalculada);
+            $detalle->forceFill(['empresa_id' => $empresa->getKey()]);
+            $cotizacion->detalles()->save($detalle);
+        }
+
+        unset($totales['detalles']);
+
+        return $totales;
+    }
+
+    /**
+     * @param  list<array{producto_id: int|string, cantidad: string, cantidad_bonificada?: string, porcentaje_descuento?: string}>  $lineas
+     * @return array<string, mixed>
+     */
+    private function calcularDetalles(
+        Empresa $empresa,
+        array $lineas,
+        ?ListaPrecio $lista,
+        string $descuentoDocumentoPorcentaje,
+        ?string $moneda = null,
+        ?string $tipoCambio = null,
+    ): array {
         $subtotal = BigDecimal::zero();
         $lineasCalculables = [];
 
@@ -355,6 +464,14 @@ class CotizacionVentaService
             }
 
             $precio = $this->politicaPrecios->precioUnitario($empresa, $producto, $lista, "detalles.{$indice}.producto_id");
+            if ($lista === null && $moneda !== null && $moneda !== $empresa->codigo_moneda) {
+                if ($tipoCambio === null) {
+                    throw ValidationException::withMessages(['tipo_cambio' => 'No hay tipo de cambio publicado para convertir el precio base del producto.']);
+                }
+
+                $precioBase = BigDecimal::of((string) $precio);
+                $precio = $precioBase->dividedBy($tipoCambio, 2, RoundingMode::HalfUp);
+            }
             $cantidadCobrable = $cantidad->minus($cantidadBonificada)->toScale(6, RoundingMode::HalfUp);
             $importe = $cantidadCobrable->multipliedBy($precio)->toScale(2, RoundingMode::HalfUp);
             $subtotal = $subtotal->plus($importe);
@@ -379,16 +496,71 @@ class CotizacionVentaService
             ];
         }
 
-        $totales = $this->calculoTotales->calcular($empresa, $lineasCalculables, $descuentoDocumentoPorcentaje);
-        foreach ($totales['detalles'] as $lineaCalculada) {
-            $detalle = new CotizacionVentaDetalle($lineaCalculada);
-            $detalle->forceFill(['empresa_id' => $empresa->getKey()]);
-            $cotizacion->detalles()->save($detalle);
+        return $this->calculoTotales->calcular($empresa, $lineasCalculables, $descuentoDocumentoPorcentaje);
+    }
+
+    private function monedaDocumento(Empresa $empresa, ?ListaPrecio $lista, ?string $solicitada): string
+    {
+        if ($lista !== null && $solicitada !== null && $lista->moneda !== $solicitada) {
+            throw ValidationException::withMessages([
+                'moneda' => 'La moneda de la cotización debe coincidir con la moneda de la lista de precios seleccionada.',
+            ]);
         }
 
-        unset($totales['detalles']);
+        return $lista?->moneda ?? $solicitada ?? (string) $empresa->codigo_moneda;
+    }
 
-        return $totales;
+    private function resolverTipoCambioDocumento(
+        Empresa $empresa,
+        string $moneda,
+        string $fecha,
+        bool $monedaElegida,
+        ?string $tipoCambioEnviado = null,
+        ?string $tipoCambioExistente = null,
+        ?string $tasaSunat = null,
+    ): ?string {
+        if (! $monedaElegida) {
+            return $this->politicaPrecios->resolverTipoCambio($empresa, $moneda, $tipoCambioEnviado, $tipoCambioExistente);
+        }
+
+        if ($moneda === $empresa->codigo_moneda) {
+            return null;
+        }
+
+        if (! in_array($empresa->codigo_moneda, ['PEN', 'USD'], true) || ! in_array($moneda, ['PEN', 'USD'], true)) {
+            throw ValidationException::withMessages([
+                'moneda' => 'La consulta oficial disponible solo convierte PEN y USD. Revisa la moneda base de la empresa.',
+            ]);
+        }
+
+        if ($tasaSunat === null) {
+            throw new TipoCambioSunatNoDisponibleException('No se obtuvo una tasa publicada aplicable antes de guardar la cotización.');
+        }
+
+        return $tasaSunat;
+    }
+
+    /** @param array<string, mixed> $datos */
+    private function consultarTasaAntesDeBloquearEmpresa(Empresa $empresa, array $datos): ?string
+    {
+        if (! array_key_exists('moneda', $datos) || ! is_string($datos['moneda'])) {
+            return null;
+        }
+
+        $moneda = $datos['moneda'];
+        if ($moneda === $empresa->codigo_moneda
+            || ! in_array($empresa->codigo_moneda, ['PEN', 'USD'], true)
+            || ! in_array($moneda, ['PEN', 'USD'], true)) {
+            return null;
+        }
+
+        $publicacion = $this->tipoCambioSunat->consultar((string) $datos['fecha'], 'USD', 'PEN');
+        $tasaVenta = BigDecimal::of($publicacion['venta']);
+        $tasaAplicada = $empresa->codigo_moneda === 'PEN'
+            ? $tasaVenta
+            : BigDecimal::of('1')->dividedBy($tasaVenta, 6, RoundingMode::HalfUp);
+
+        return (string) $tasaAplicada->toScale(6, RoundingMode::HalfUp);
     }
 
     private function validarVigencia(Empresa $empresa, CotizacionVenta $cotizacion): void

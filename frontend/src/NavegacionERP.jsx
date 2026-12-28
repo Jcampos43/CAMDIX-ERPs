@@ -11,6 +11,7 @@ const TRAZOS_ICONO = {
   quote: <><path d="M4 5h16v14H4z" /><path d="M8 9h8M8 13h5M8 16h3" /></>,
   document: <><path d="M6 3h9l4 4v14H6z" /><path d="M14 3v5h5M9 12h7m-7 4h7" /></>,
   receipt: <><path d="M5 3h14v18l-3-2-4 2-4-2-3 2z" /><path d="M8 8h8M8 12h8M8 16h4" /></>,
+  chart: <><path d="M4 20V4m0 16h17" /><path d="m7 15 4-4 3 2 5-6" /><path d="M16 7h3v3" /></>,
   tag: <><path d="M3 12V4h8l10 10-7 7L3 12Z" /><circle cx="8" cy="8" r="1" /></>,
   layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5m-18 5 9 5 9-5" /></>,
   'arrow-down': <><path d="M12 3v13m-5-5 5 5 5-5" /><path d="M5 19h14" /></>,

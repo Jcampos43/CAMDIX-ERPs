@@ -1,0 +1,62 @@
+.row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.action-button {
+  display: inline-flex;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  flex: 0 0 32px;
+  align-items: center;
+  justify-content: center;
+  padding: 7px;
+  border: 1px solid #dbe4f2;
+  border-radius: 7px;
+  background: #f7f9fd;
+  color: #3156ae;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.action-button svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+.action-button:hover:not(:disabled) {
+  border-color: #b8c9eb;
+  background: #eaf0ff;
+  color: #214390;
+}
+
+.action-button.danger-link {
+  border-color: #f0dcda;
+  background: #fff8f7;
+  color: #a53b3b;
+}
+
+.action-button.danger-link:hover:not(:disabled) {
+  border-color: #e9c3bf;
+  background: #fff0ee;
+  color: #872c2c;
+}
+
+.action-button:focus-visible {
+  outline: 3px solid #315ee7;
+  outline-offset: 2px;
+}
+
+.action-button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .action-button { transition: none; }
+}

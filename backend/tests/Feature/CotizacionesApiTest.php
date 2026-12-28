@@ -2,13 +2,17 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\TipoCambioSunatNoDisponibleException;
 use App\Models\CotizacionVenta;
 use App\Models\Empresa;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use App\Services\TipoCambioSunatService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Mockery;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -66,6 +70,124 @@ class CotizacionesApiTest extends TestCase
         $this->solicitudConToken($token)->getJson('/api/cotizaciones/'.$cotizacionId)
             ->assertOk()
             ->assertJsonPath('cotizacion.detalles.0.precio_unitario', '8.2500000000');
+    }
+
+    public function test_previsualiza_precio_base_impuesto_y_total_sin_crear_una_cotizacion(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'COT-PREVIA');
+        $producto->forceFill(['tipo_afectacion_tributaria' => 'gravado'])->save();
+
+        $this->solicitudConToken($token)->postJson('/api/cotizaciones/previsualizar', [
+            'tercero_id' => $cliente->getKey(),
+            'fecha' => now()->toDateString(),
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [['producto_id' => $producto->getKey(), 'cantidad' => '2']],
+        ])->assertOk()
+            ->assertJsonPath('previsualizacion.moneda', 'PEN')
+            ->assertJsonPath('previsualizacion.subtotal', '20.00')
+            ->assertJsonPath('previsualizacion.base_imponible', '20.00')
+            ->assertJsonPath('previsualizacion.total_impuesto', '3.60')
+            ->assertJsonPath('previsualizacion.total', '23.60')
+            ->assertJsonPath('previsualizacion.detalles.0.precio_unitario', '10.00')
+            ->assertJsonPath('previsualizacion.detalles.0.impuesto', '3.60');
+
+        $this->assertDatabaseCount('cotizaciones_venta', 0);
+    }
+
+    public function test_previsualizacion_rechaza_productos_de_otra_empresa(): void
+    {
+        [, $empresaActual, $tokenActual] = $this->prepararAdministrador();
+        [, $empresaAjena] = $this->prepararAdministrador();
+        [$cliente] = $this->prepararClienteYProducto($empresaActual, 'COT-AISLADA');
+        [, $productoAjeno] = $this->prepararClienteYProducto($empresaAjena, 'COT-AJENA');
+
+        $this->solicitudConToken($tokenActual)->postJson('/api/cotizaciones/previsualizar', [
+            'tercero_id' => $cliente->getKey(),
+            'fecha' => now()->toDateString(),
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [['producto_id' => $productoAjeno->getKey(), 'cantidad' => '1']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['detalles.0.producto_id']);
+
+        $this->assertDatabaseCount('cotizaciones_venta', 0);
+    }
+
+    public function test_moneda_usd_usa_tasa_venta_de_sunat_y_convierte_el_precio_base(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'COT-MONEDA-USD');
+        $fecha = now()->toDateString();
+
+        $consultaSunat = Mockery::mock(TipoCambioSunatService::class);
+        $nivelTransaccionalAntesDeLaSolicitud = DB::transactionLevel();
+        $consultaSunat->shouldReceive('consultar')
+            ->once()
+            ->with($fecha, 'USD', 'PEN')
+            ->andReturnUsing(function () use ($fecha, $nivelTransaccionalAntesDeLaSolicitud): array {
+                $this->assertLessThanOrEqual($nivelTransaccionalAntesDeLaSolicitud + 1, DB::transactionLevel());
+
+                return [
+                    'moneda_origen' => 'USD',
+                    'moneda_destino' => 'PEN',
+                    'fecha_solicitada' => $fecha,
+                    'fecha_publicada' => $fecha,
+                    'compra' => '3.4150',
+                    'venta' => '3.4250',
+                    'fuente' => 'BCRPData-SBS',
+                ];
+            });
+        $this->app->instance(TipoCambioSunatService::class, $consultaSunat);
+
+        $respuesta = $this->solicitudConToken($token)->postJson('/api/cotizaciones', [
+            'tercero_id' => $cliente->getKey(),
+            'moneda' => 'USD',
+            'tipo_cambio' => '99.000000',
+            'fecha' => $fecha,
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [['producto_id' => $producto->getKey(), 'cantidad' => '2']],
+        ])->assertCreated()
+            ->assertJsonPath('cotizacion.moneda', 'USD')
+            ->assertJsonPath('cotizacion.tipo_cambio', '3.425000')
+            ->assertJsonPath('cotizacion.detalles.0.precio_unitario', '2.9200000000')
+            ->assertJsonPath('cotizacion.subtotal', '5.8400000000');
+    }
+
+    public function test_moneda_de_cotizacion_debe_coincidir_con_la_lista_de_precios(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'COT-MONEDA-LISTA');
+        $lista = $this->crearLista($token, $producto->getKey());
+
+        $this->solicitudConToken($token)->postJson('/api/cotizaciones', [
+            'tercero_id' => $cliente->getKey(),
+            'lista_precio_id' => $lista,
+            'moneda' => 'PEN',
+            'fecha' => now()->toDateString(),
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [['producto_id' => $producto->getKey(), 'cantidad' => '1']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['moneda']);
+
+        $this->assertDatabaseCount('cotizaciones_venta', 0);
+    }
+
+    public function test_falla_de_consulta_sunat_no_crea_una_cotizacion(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador();
+        [$cliente, $producto] = $this->prepararClienteYProducto($empresa, 'COT-SUNAT-OFF');
+        $fecha = now()->toDateString();
+        $consultaSunat = Mockery::mock(TipoCambioSunatService::class);
+        $consultaSunat->shouldReceive('consultar')->once()->andThrow(new TipoCambioSunatNoDisponibleException('No disponible'));
+        $this->app->instance(TipoCambioSunatService::class, $consultaSunat);
+
+        $this->solicitudConToken($token)->postJson('/api/cotizaciones', [
+            'tercero_id' => $cliente->getKey(),
+            'moneda' => 'USD',
+            'fecha' => $fecha,
+            'vigente_hasta' => now()->addDays(10)->toDateString(),
+            'detalles' => [['producto_id' => $producto->getKey(), 'cantidad' => '1']],
+        ])->assertStatus(503)->assertJsonPath('code', 'tipo_cambio_sunat_no_disponible');
+
+        $this->assertDatabaseCount('cotizaciones_venta', 0);
     }
 
     public function test_cotizacion_bonificada_se_convierte_a_pedido_con_cantidades_y_precio_cobrable(): void

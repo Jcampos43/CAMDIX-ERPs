@@ -3,12 +3,15 @@ import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import { fechaISOEnZona, formatearFechaEnZona, primerDiaDelMesISO, rangoFechasDentroDeLimite, sumarDiasISO } from './fechasEmpresa.js';
 import { agruparSaldosPorMoneda } from './resumenSaldosTesoreria.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
+import TipoCambioSunatField from './TipoCambioSunatField.jsx';
 import NavegacionERP, { GRUPOS_ERP, IconoNavegacion } from './NavegacionERP.jsx';
 import { obtenerRutaERP, obtenerRutaPorPagina, RUTAS_ERP } from './navegacion.js';
 import { useAccessibleDialogs } from './useAccessibleDialogs.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import BonificacionCantidadField from './BonificacionCantidadField.jsx';
+import BotonAccion from './BotonAccion.jsx';
 import './bonificaciones-comerciales.css';
+import './acciones.css';
 
 const DiferenciasCambioOperativasPanel = lazy(() => import('./DiferenciasCambioOperativasPanel.jsx'));
 const AntiguedadSaldosPage = lazy(() => import('./TreasuryPages.jsx').then((module) => ({ default: module.AntiguedadSaldosPage })));
@@ -22,6 +25,7 @@ const FacturasProveedorPage = lazy(() => import('./FacturasProveedorPage.jsx').t
 const ImportacionesPage = lazy(() => import('./ImportacionesPage.jsx'));
 const DocumentoFinancieroVentaPage = lazy(() => import('./DocumentoFinancieroVentaPage.jsx').then((module) => ({ default: module.DocumentoFinancieroVentaPage })));
 const UserSessionsPage = lazy(() => import('./UserSessionsPage.jsx'));
+const TiposCambioPage = lazy(() => import('./TiposCambioPage.jsx'));
 const InventarioNivelesPage = lazy(() => import('./InventarioNivelesPage.jsx'));
 const InventarioTrazabilidadPage = lazy(() => import('./InventarioTrazabilidadPage.jsx'));
 const InventarioAjustesPage = lazy(() => import('./InventarioAjustesPage.jsx'));
@@ -45,6 +49,7 @@ const RestablecerContrasenaPage = lazy(() => import('./RestablecerContrasenaPage
 const RESOURCE_PAGINATED_MODULES = new Set([
   'usuarios', 'terceros', 'categorias', 'unidades', 'productos', 'listas_precios', 'almacenes', 'existencias',
   'compras', 'ventas', 'cotizaciones', 'cajas', 'cuentas_bancarias', 'medios_pago', 'notas_venta', 'cuentas_por_cobrar', 'cuentas_por_pagar',
+  'notas_credito_venta',
 ]);
 const RESOURCE_SEARCHABLE_MODULES = new Set([
   'terceros', 'categorias', 'unidades', 'productos', 'almacenes', 'compras', 'ventas', 'cotizaciones', 'listas_precios',
@@ -73,7 +78,9 @@ const MODULES = [
   { id: 'recalculos_inventario', label: 'Recálculo retroactivo', icon: 'document', permission: 'inventario.recalculos.simular' },
   { id: 'letras_por_cobrar', label: 'Letras por cobrar', icon: 'receipt', permission: 'cuentas_por_cobrar.ver', endpoint: '/letras-por-cobrar', key: 'letras_por_cobrar' },
   { id: 'letras_por_pagar', label: 'Letras por pagar', icon: 'receipt', permission: 'cuentas_por_pagar.ver', endpoint: '/letras-por-pagar', key: 'letras_por_pagar' },
-  { id: 'notas_debito_venta', label: 'Notas de débito', icon: 'document', permission: 'cuentas_por_cobrar.ver' },
+  { id: 'facturacion_venta', label: 'Facturación', icon: 'receipt', permission: 'ventas.documentos_financieros.ver' },
+  { id: 'notas_debito_venta', internalOnly: true, label: 'Notas de débito comerciales', icon: 'document', permission: 'cuentas_por_cobrar.ver' },
+  { id: 'notas_credito_venta', internalOnly: true, label: 'Notas de crédito comerciales', icon: 'document', permission: 'cuentas_por_cobrar.ver', endpoint: '/notas-credito-venta', key: 'notas_credito', columns: [['numero', 'Nota'], ['fecha', 'Fecha'], ['cliente.razon_social', 'Cliente'], ['naturaleza', 'Naturaleza'], ['moneda', 'Moneda'], ['importe_total', 'Importe'], ['importe_aplicado', 'Aplicado'], ['saldo_favor_disponible', 'Saldo a favor'], ['reversion.id', 'Revertida']] },
   { id: 'solicitudes_compra', label: 'Solicitudes de compra', icon: 'document', permission: 'compras.ver', endpoint: '/solicitudes-compra', key: 'solicitudes' },
   { id: 'activos_fijos', label: 'Activos fijos', icon: 'building', permission: 'activos_fijos.ver', endpoint: '/activos-fijos', key: 'activos_fijos' },
   { id: 'usuarios', label: 'Usuarios', icon: '◉', permission: 'usuarios.roles.ver', endpoint: '/usuarios', key: 'usuarios', createPermission: 'usuarios.roles.gestionar', fields: [
@@ -86,6 +93,7 @@ const MODULES = [
     { name: 'direccion', label: 'Dirección', maxLength: 255 }, { name: 'telefono', label: 'Teléfono', maxLength: 30 }, { name: 'correo', label: 'Correo', type: 'email', maxLength: 255 },
     { name: 'es_principal', label: 'Sucursal principal', type: 'checkbox' }, { name: 'activo', label: 'Activa', type: 'checkbox', defaultValue: true },
   ], columns: [['codigo', 'Código'], ['nombre', 'Sucursal'], ['direccion', 'Dirección'], ['telefono', 'Teléfono'], ['correo', 'Correo'], ['es_principal', 'Principal'], ['activo', 'Activa']], },
+  { id: 'tipos_cambio', label: 'Tipos de cambio', icon: 'chart', permission: 'configuracion.ver' },
   { id: 'reportes', label: 'Reportes', icon: '▥', permission: 'reportes.ver', endpoint: '/reportes/resumen', key: 'reporte' },
   { id: 'roles', label: 'Roles y permisos', icon: '◇', permission: 'roles.ver', endpoint: '/roles', key: 'roles', createPermission: 'roles.crear', fields: [
     { name: 'nombre', label: 'Nombre del rol', required: true }, { name: 'descripcion', label: 'Descripción', type: 'textarea' },
@@ -158,8 +166,8 @@ const MODULES = [
     { name: 'descripcion', label: 'Descripción', type: 'textarea', nullable: true },
     { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
   ], columns: [['codigo', 'Código'], ['nombre', 'Medio de pago'], ['tipo', 'Tipo'], ['descripcion', 'Descripción'], ['activo', 'Activo']], },
-  { id: 'notas_venta', label: 'Notas de venta', icon: '▧', permission: 'ventas.ver', endpoint: '/notas-venta', key: 'notas_venta', recordKey: 'nota_venta', columns: [['numero', 'Nota'], ['emitida_at', 'Emitida'], ['pedido.numero', 'Pedido'], ['pedido.cliente.razon_social', 'Cliente'], ['pedido.moneda', 'Moneda'], ['pedido.total', 'Total']] },
-  { id: 'documentos_financieros_venta', label: 'Documentos de venta', icon: '▧', permission: 'ventas.documentos_financieros.ver', endpoint: '/documentos-financieros-venta', key: 'documentos_financieros_venta', columns: [['numero', 'Documento'], ['fecha', 'Fecha'], ['cliente.razon_social', 'Cliente'], ['naturaleza', 'Naturaleza'], ['condicion_pago', 'Condición'], ['moneda', 'Moneda'], ['total', 'Total']] },
+  { id: 'notas_venta', internalOnly: true, label: 'Notas de venta', icon: '▧', permission: 'ventas.ver', endpoint: '/notas-venta', key: 'notas_venta', recordKey: 'nota_venta', columns: [['numero', 'Nota'], ['emitida_at', 'Emitida'], ['pedido.numero', 'Pedido'], ['pedido.cliente.razon_social', 'Cliente'], ['pedido.moneda', 'Moneda'], ['pedido.total', 'Total']] },
+  { id: 'documentos_financieros_venta', internalOnly: true, label: 'Documentos financieros (no fiscales)', icon: '▧', permission: 'ventas.documentos_financieros.ver', endpoint: '/documentos-financieros-venta', key: 'documentos_financieros_venta', columns: [['numero', 'Documento'], ['fecha', 'Fecha'], ['cliente.razon_social', 'Cliente'], ['naturaleza', 'Naturaleza'], ['condicion_pago', 'Condición'], ['moneda', 'Moneda'], ['total', 'Total']] },
   { id: 'facturas_proveedor', label: 'Facturas de proveedor', icon: '▤', permission: 'compras.facturas.ver', endpoint: '/facturas-proveedor', key: 'facturas_proveedor', columns: [['documento_tipo', 'Tipo'], ['documento_serie', 'Serie'], ['documento_numero', 'Número'], ['fecha_documento', 'Fecha'], ['proveedor.razon_social', 'Proveedor'], ['condicion_pago', 'Condición'], ['moneda', 'Moneda'], ['total', 'Total'], ['estado', 'Estado']] },
   { id: 'cuentas_por_cobrar', label: 'Cuentas por cobrar', icon: '↗', permission: 'cuentas_por_cobrar.ver', endpoint: '/cuentas-por-cobrar', key: 'cuentas_por_cobrar', columns: [['cliente.razon_social', 'Cliente'], ['documento.numero', 'Documento'], ['fecha_emision', 'Emisión'], ['moneda', 'Moneda'], ['importe_total', 'Importe'], ['importe_aplicado', 'Cobrado'], ['saldo_pendiente', 'Pendiente']] },
   { id: 'cuentas_por_pagar', label: 'Cuentas por pagar', icon: '↙', permission: 'cuentas_por_pagar.ver', endpoint: '/cuentas-por-pagar', key: 'cuentas_por_pagar', columns: [['proveedor.razon_social', 'Proveedor'], ['factura_proveedor.documento_numero', 'Comprobante'], ['reconocida_at', 'Reconocida'], ['moneda', 'Moneda'], ['total', 'Importe'], ['importe_aplicado', 'Pagado'], ['saldo_pendiente', 'Pendiente']] },
@@ -171,14 +179,15 @@ const MODULES = [
   { id: 'cotizaciones', label: 'Cotizaciones', icon: '▧', permission: 'ventas.cotizaciones.ver', endpoint: '/cotizaciones', key: 'cotizaciones', recordKey: 'cotizacion', createPermission: 'ventas.cotizaciones.crear', editPermission: 'ventas.cotizaciones.editar', fields: [
     { name: 'tercero_id', label: 'Cliente', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/terceros?tipo=cliente', optionsKey: 'terceros', optionLabel: 'razon_social', optionValue: 'id', selectedLabelPath: 'cliente.razon_social' },
     { name: 'lista_precio_id', label: 'Lista de precios (opcional)', type: 'select', remoteSearch: true, optionsEndpoint: '/listas-precios?activo=1', optionsKey: 'listas_precios', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'lista_precio.nombre' },
+    { name: 'moneda', label: 'Moneda', type: 'select', required: true, options: [['PEN', 'PEN — Soles'], ['USD', 'USD — Dólares']] },
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'vigente_hasta', label: 'Vigente hasta', type: 'date', required: true },
-    { name: 'tipo_cambio', label: 'Tipo de cambio (texto decimal, si aplica)' }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
+    { name: 'tipo_cambio', label: 'Tipo de cambio', required: true }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withBonus: true, withDiscount: true, label: 'Productos y servicios cotizados' },
   columns: [['numero', 'Cotización'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['vigente_hasta', 'Vigente hasta'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['total', 'Total']], },
   { id: 'ventas', label: 'Ventas', icon: '⇧', permission: 'ventas.ver', endpoint: '/ventas', key: 'pedidos', recordKey: 'pedido', createPermission: 'ventas.crear', editPermission: 'ventas.editar', fields: [
   { name: 'tercero_id', label: 'Cliente', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/terceros?tipo=cliente', optionsKey: 'terceros', optionLabel: 'razon_social', optionValue: 'id', selectedLabelPath: 'cliente.razon_social' },
     { name: 'lista_precio_id', label: 'Lista de precios', type: 'select', remoteSearch: true, optionsEndpoint: '/listas-precios?activo=1', optionsKey: 'listas_precios', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'lista_precio.nombre' },
-    { name: 'tipo_cambio', label: 'Tipo de cambio (texto decimal, opcional)' },
+    { name: 'tipo_cambio', label: 'Tipo de cambio', required: true },
     { name: 'fecha', label: 'Fecha', type: 'date', required: true }, { name: 'condicion_pago', label: 'Condición de pago', type: 'select', required: true, defaultValue: 'contado', options: [['contado', 'Contado'], ['credito', 'Crédito']] }, { name: 'descuento_documento_porcentaje', label: 'Descuento del documento (%)', defaultValue: '0', inputMode: 'decimal', required: true }, { name: 'observacion', label: 'Observación', type: 'textarea' },
   ], nestedItems: { endpoint: '/productos?activo=1', key: 'productos', withQuantity: true, withBonus: true, withDiscount: true, label: 'Productos y servicios comerciales' }, columns: [['numero', 'Pedido'], ['cliente.razon_social', 'Cliente'], ['fecha', 'Fecha'], ['condicion_pago', 'Pago'], ['moneda', 'Moneda'], ['tipo_cambio', 'Tipo cambio'], ['estado', 'Estado'], ['subtotal', 'Subtotal'], ['total', 'Total']], },
   { id: 'configuracion', label: 'Configuración', icon: '⚙', permission: 'configuracion.ver', endpoint: '/configuracion', key: 'configuraciones', columns: [['clave', 'Clave'], ['tipo', 'Tipo'], ['valor', 'Valor']], },
@@ -192,6 +201,9 @@ const MODULES = [
 
 function permisoVisibleModulo(module, permissions) {
   if (!Array.isArray(permissions)) return false;
+  if (module.id === 'facturacion_venta') {
+    return permissions.includes('ventas.documentos_financieros.ver') || permissions.includes('cuentas_por_cobrar.ver');
+  }
   if (module.id === 'reportes') {
     const puedeExportarOperaciones = permissions.includes('reportes.exportar') && [
       'ventas.ver',
@@ -228,6 +240,7 @@ function permisoVisibleModulo(module, permissions) {
 
 function planPermiteModulo(id, modulosHabilitados) {
   if (!Array.isArray(modulosHabilitados)) return true;
+  if (id === 'facturacion_venta') return modulosHabilitados.includes('ventas') || modulosHabilitados.includes('cuentas_por_cobrar');
 
   const clavePorModulo = {
     usuarios: 'usuarios', roles: 'roles', empresa: 'empresas', sucursales: 'empresas',
@@ -350,6 +363,12 @@ const unwrap = (value) => {
   if (typeof value === 'boolean') return value ? 'Sí' : 'No';
   if (typeof value === 'object') return value.razon_social || value.nombre || value.descripcion || value.name || '—';
   return String(value);
+};
+
+const importeVisual = (value) => {
+  const [entero, decimales = ''] = String(value ?? '0').split('.');
+  const enteroAgrupado = entero.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `${enteroAgrupado}.${decimales.padEnd(2, '0').slice(0, 2)}`;
 };
 
 const resourceRowTarget = (module, row) => {
@@ -768,7 +787,7 @@ function App() {
       : incluidos;
   }, [permissions, subscription, modulosHabilitados, subscriptionVigenteParaVista, subscriptionError]);
   const navModules = useMemo(() => MODULES.filter((module) => (
-    permisoVisibleModulo(module, permisosVisibles) && planPermiteModulo(module.id, modulosHabilitados)
+    !module.internalOnly && permisoVisibleModulo(module, permisosVisibles) && planPermiteModulo(module.id, modulosHabilitados)
   )), [permisosVisibles, modulosHabilitados]);
   const visibleNavigationItems = useMemo(() => RUTAS_ERP.filter((item) => (
     item.page === 'dashboard' || item.page === 'sesiones_usuario' || navModules.some((module) => module.id === item.page)
@@ -897,6 +916,8 @@ function App() {
             ? <PoliticaContablePage key={`${company.id}-politica-contable`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
           : activeModule?.id === 'empresa'
             ? <CompanyProfilePage key={`${company.id}-perfil`} token={token} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'tipos_cambio'
+              ? <TiposCambioPage key={`${company.id}-tipos-cambio`} token={token} canManage={permisosVisibles.includes('configuracion.gestionar')} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'kardex'
               ? <KardexPage key={`${company.id}-kardex`} token={token} company={company} permissions={permisosVisibles} />
             : activeModule?.id === 'niveles_stock'
@@ -943,8 +964,8 @@ function App() {
               ? <FacturasProveedorPage key={`${company.id}-facturas-proveedor`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'importaciones'
               ? <ImportacionesPage key={`${company.id}-importaciones`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
-            : activeModule?.id === 'documentos_financieros_venta'
-              ? <DocumentoFinancieroVentaPage key={`${company.id}-documentos-financieros-venta`} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
+            : activeModule?.id === 'facturacion_venta'
+              ? <FacturacionVentaPage key={`${company.id}-facturacion-venta`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule
               ? <ResourcePage key={`${company.id}-${activeModule.id}`} module={activeModule} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : null}
@@ -1021,7 +1042,7 @@ function DashboardTreasuryTotals({ data, canViewCash, canViewBanks }) {
 
   return <section className="balance-section treasury-currency-totals">
     <strong>Totales por moneda de fuentes visibles</strong>
-    <small className="balance-empty">Cajas: sesiones abiertas. Bancos: cuentas registradas. Se agrupa en moneda original; no representa liquidez consolidada ni saldo contable.</small>
+    <small className="balance-empty">Saldos agrupados por moneda original; PEN y USD se muestran por separado.</small>
     {totalPorMoneda === null
       ? <div className="aging-inline-error" role="alert">No se pudo agrupar la respuesta de saldos porque contiene un importe inválido.</div>
       : totalPorMoneda.length
@@ -1030,9 +1051,57 @@ function DashboardTreasuryTotals({ data, canViewCash, canViewBanks }) {
   </section>;
 }
 
+function dashboardVisualUnits(value) {
+  const text = String(value ?? '0').trim();
+  if (!/^-?\d+(?:\.\d{1,10})?$/.test(text)) return 0n;
+  const absolute = text.startsWith('-') ? text.slice(1) : text;
+  const [integer, fraction = ''] = absolute.split('.');
+  return BigInt(integer) * 10_000_000_000n + BigInt(fraction.padEnd(10, '0'));
+}
+
+function DashboardMiniBars({ items, testId }) {
+  const groups = new Map();
+  for (const item of items ?? []) {
+    const group = item.moneda || 'Registros';
+    groups.set(group, [...(groups.get(group) ?? []), item]);
+  }
+
+  if (!groups.size) return null;
+
+  return <div className="dashboard-mini-bars" data-testid={testId}>
+    {[...groups.entries()].map(([group, rows]) => {
+      const maximo = rows.reduce((max, row) => {
+        const value = dashboardVisualUnits(row.valor);
+        return value > max ? value : max;
+      }, 0n);
+
+      return <section className="dashboard-mini-bar-group" key={group} aria-label={`Comparación en ${group}`}>
+        {groups.size > 1 && <span className="dashboard-mini-bar-currency">{group}</span>}
+        {rows.map((row, index) => {
+          const unidades = dashboardVisualUnits(row.valor);
+          const ancho = maximo > 0n ? Number((unidades * 10_000n) / maximo) / 100 : 0;
+          return <div className="balance-row dashboard-mini-bar-row" data-testid={row.testId} key={`${group}-${row.etiqueta}-${index}`}>
+            <span><span className="dashboard-mini-bar-label">{row.etiqueta}</span>{row.detalle && <small>{row.detalle}</small>}<span className="dashboard-mini-bar-track" role="img" aria-label={`${row.etiqueta}: ${row.monto}`}><span style={{ width: `${ancho}%` }} /></span></span>
+            <strong>{row.monto}</strong>
+          </div>;
+        })}
+      </section>;
+    })}
+  </div>;
+}
+
+function DashboardMetricTiles({ items, testId }) {
+  return <div className="dashboard-metric-tiles" data-testid={testId}>
+    {items.map((item) => <div className="dashboard-metric-tile" key={item.label}>
+      <span>{item.label}</span><strong>{item.value}</strong>{item.detail && <small>{item.detail}</small>}
+    </div>)}
+  </div>;
+}
+
 function Dashboard({ token, company, user, permissions, modulosHabilitados, onNavigate }) {
   const [stats, setStats] = useState({ data: null, errors: {}, loading: true });
   const [statsRetry, setStatsRetry] = useState(0);
+  const [indicadoresInicialesListos, setIndicadoresInicialesListos] = useState(false);
   const [treasurySaldos, setTreasurySaldos] = useState({ data: null, loading: true, error: '' });
   const [reintentoSaldosTesoreria, setReintentoSaldosTesoreria] = useState(0);
   const [antiguedad, setAntiguedad] = useState({ data: {}, errors: {}, loading: false });
@@ -1097,6 +1166,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         errors: Object.fromEntries(values.filter(({ failed }) => failed).map(({ key }) => [key, true])),
         loading: false,
       });
+      setIndicadoresInicialesListos(true);
     });
     return () => { live = false; };
   }, [statsRetry, token, permissions]);
@@ -1107,7 +1177,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
   }
 
   useEffect(() => {
-    if (!showTreasury) return undefined;
+    if (!showTreasury || !indicadoresInicialesListos) return undefined;
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setTreasurySaldos((current) => ({ ...current, loading: true, error: '' }));
@@ -1115,7 +1185,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       .then((result) => { if (live) setTreasurySaldos({ data: result?.saldos_tesoreria ?? null, loading: false, error: '' }); })
       .catch((requestError) => { if (live) setTreasurySaldos({ data: null, loading: false, error: requestError.message }); });
     return () => { live = false; };
-  }, [reintentoSaldosTesoreria, showTreasury, token]);
+  }, [indicadoresInicialesListos, reintentoSaldosTesoreria, showTreasury, token]);
 
   function reintentarSaldosTesoreria() {
     setReintentoSaldosTesoreria((actual) => actual + 1);
@@ -1123,7 +1193,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
 
   useEffect(() => {
     const tipos = [canViewCxC ? 'cobrar' : null, canViewCxP ? 'pagar' : null].filter(Boolean);
-    if (tipos.length === 0) return undefined;
+    if (!indicadoresInicialesListos || tipos.length === 0) return undefined;
     let live = true;
     // El estado de carga corresponde al cambio de permisos o empresa activa.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1146,7 +1216,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       setAntiguedad({ data, errors, loading: false });
     });
     return () => { live = false; };
-  }, [canViewCxC, canViewCxP, reintentoAntiguedad, token]);
+  }, [canViewCxC, canViewCxP, indicadoresInicialesListos, reintentoAntiguedad, token]);
 
   function reintentarAntiguedad() {
     setReintentoAntiguedad((actual) => actual + 1);
@@ -1154,7 +1224,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
 
   useEffect(() => {
     const tipos = [canViewCxC ? 'cobrar' : null, canViewCxP ? 'pagar' : null].filter(Boolean);
-    if (tipos.length === 0) return undefined;
+    if (!indicadoresInicialesListos || tipos.length === 0) return undefined;
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setVencimientosProximos({ data: {}, errors: {}, loading: true });
@@ -1183,14 +1253,14 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       setVencimientosProximos({ data, errors, loading: false });
     });
     return () => { live = false; };
-  }, [canViewCxC, canViewCxP, company?.id, desdeVencimientosDashboard, hastaVencimientosDashboard, reintentoVencimientos, token]);
+  }, [canViewCxC, canViewCxP, company?.id, desdeVencimientosDashboard, hastaVencimientosDashboard, indicadoresInicialesListos, reintentoVencimientos, token]);
 
   function reintentarVencimientos() {
     setReintentoVencimientos((actual) => actual + 1);
   }
 
   useEffect(() => {
-    if (!canViewFinancialSales) return undefined;
+    if (!canViewFinancialSales || !indicadoresInicialesListos) return undefined;
     let live = true;
     // El periodo queda limitado al mes actual; la API entrega totales decimales por moneda.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1200,10 +1270,10 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       .then((result) => { if (live) setVentasFinancieras({ data: result?.reporte ?? null, loading: false, error: '' }); })
       .catch((requestError) => { if (live) setVentasFinancieras({ data: null, loading: false, error: requestError.message }); });
     return () => { live = false; };
-  }, [canViewFinancialSales, company?.id, desdeDashboard, hastaDashboard, reintentoVentasFinancieras, token]);
+  }, [canViewFinancialSales, company?.id, desdeDashboard, hastaDashboard, indicadoresInicialesListos, reintentoVentasFinancieras, token]);
 
   useEffect(() => {
-    if (!canViewSupplierInvoiceSummary) return undefined;
+    if (!canViewSupplierInvoiceSummary || !indicadoresInicialesListos) return undefined;
     let live = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setResumenFacturasProveedor({ data: null, loading: true, error: '' });
@@ -1212,10 +1282,10 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       .then((result) => { if (live) setResumenFacturasProveedor({ data: result?.reporte ?? null, loading: false, error: '' }); })
       .catch((requestError) => { if (live) setResumenFacturasProveedor({ data: null, loading: false, error: requestError.message }); });
     return () => { live = false; };
-  }, [canViewSupplierInvoiceSummary, company?.id, desdeDashboard, hastaDashboard, reintentoFacturasProveedor, token]);
+  }, [canViewSupplierInvoiceSummary, company?.id, desdeDashboard, hastaDashboard, indicadoresInicialesListos, reintentoFacturasProveedor, token]);
 
   useEffect(() => {
-    if (!canViewAvailableBalances) return undefined;
+    if (!canViewAvailableBalances || !indicadoresInicialesListos) return undefined;
     let live = true;
     // El resumen no usa un periodo: los saldos disponibles representan el momento de consulta.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1228,10 +1298,10 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         if (live) setSaldosFavorDashboard({ data: null, loading: false, error: requestError.message, scope: availableBalancesScope });
       });
     return () => { live = false; };
-  }, [availableBalancesScope, canViewAvailableBalances, company?.id, reintentoSaldosFavor, token]);
+  }, [availableBalancesScope, canViewAvailableBalances, company?.id, indicadoresInicialesListos, reintentoSaldosFavor, token]);
 
   useEffect(() => {
-    if (!canLoadOperationalSummary) return undefined;
+    if (!canLoadOperationalSummary || !indicadoresInicialesListos) return undefined;
     let live = true;
     // El resumen se limita al mes actual en el calendario de la empresa activa.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1245,10 +1315,10 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         if (live) setResumenOperativo({ data: null, loading: false, error: requestError.message, scope: operationalSummaryScope });
       });
     return () => { live = false; };
-  }, [canLoadOperationalSummary, company?.id, desdeDashboard, hastaDashboard, operationalSummaryScope, reintentoResumenOperativo, token]);
+  }, [canLoadOperationalSummary, company?.id, desdeDashboard, hastaDashboard, indicadoresInicialesListos, operationalSummaryScope, reintentoResumenOperativo, token]);
 
   useEffect(() => {
-    if (!canViewOperationalSales) return undefined;
+    if (!canViewOperationalSales || !indicadoresInicialesListos) return undefined;
     let live = true;
     // El reporte de servicios cuenta entregas y líneas del mes local, sin generar importes ni deuda.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1262,10 +1332,10 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         if (live) setServiciosAtendidosDashboard({ data: null, loading: false, error: requestError.message, scope: operationalSalesScope });
       });
     return () => { live = false; };
-  }, [canViewOperationalSales, company?.id, desdeDashboard, hastaDashboard, operationalSalesScope, reintentoServiciosAtendidos, token]);
+  }, [canViewOperationalSales, company?.id, desdeDashboard, hastaDashboard, indicadoresInicialesListos, operationalSalesScope, reintentoServiciosAtendidos, token]);
 
   useEffect(() => {
-    if (!canViewOperationalSales) return undefined;
+    if (!canViewOperationalSales || !indicadoresInicialesListos) return undefined;
     let live = true;
     // El informe existente entrega los diez productos con mayor actividad despachada del mes local.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1279,17 +1349,28 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         if (live) setProductosDespachadosDashboard({ data: null, loading: false, error: requestError.message, scope: operationalSalesScope });
       });
     return () => { live = false; };
-  }, [canViewOperationalSales, company?.id, desdeDashboard, hastaDashboard, operationalSalesScope, reintentoProductosDespachados, token]);
+  }, [canViewOperationalSales, company?.id, desdeDashboard, hastaDashboard, indicadoresInicialesListos, operationalSalesScope, reintentoProductosDespachados, token]);
 
-  const seccionVencimientos = (tipo, titulo) => {
+  const errorVencimientos = (tipo) => {
     const permitido = tipo === 'cobrar' ? canViewCxC : canViewCxP;
     if (!permitido) return null;
     if (vencimientosProximos.errors[tipo]) {
       return <div className="aging-inline-error" role="alert" aria-live="assertive" aria-atomic="true"><span>{tipo === 'cobrar' ? 'CxC' : 'CxP'}: {vencimientosProximos.errors[tipo]}</span><button type="button" className="text-button" aria-label={`Reintentar vencimientos ${tipo === 'cobrar' ? 'por cobrar' : 'por pagar'}`} onClick={reintentarVencimientos} disabled={vencimientosProximos.loading}>Reintentar</button></div>;
     }
-    const totales = vencimientosProximos.data[tipo]?.totales_por_moneda ?? {};
-    return <section className="balance-section"><strong>{titulo}</strong>{Object.entries(totales).length ? Object.entries(totales).map(([moneda, total]) => <div className="balance-row" key={'vencimiento-' + tipo + '-' + moneda}><span>{moneda}<small>{total.cantidad_cuotas} {total.cantidad_cuotas === 1 ? 'cuota' : 'cuotas'} · {desdeVencimientosDashboard} a {hastaVencimientosDashboard}</small></span><strong>{reportAmount(total.saldo_pendiente, moneda)}</strong></div>) : <small className="balance-empty">{tipo === 'cobrar' ? 'Sin cuotas por cobrar en el periodo.' : 'Sin cuotas por pagar en el periodo.'}</small>}</section>;
+    return null;
   };
+  const vencimientosDashboardItems = ['cobrar', 'pagar'].flatMap((tipo) => {
+    const permitido = tipo === 'cobrar' ? canViewCxC : canViewCxP;
+    if (!permitido || vencimientosProximos.errors[tipo]) return [];
+    const totales = vencimientosProximos.data[tipo]?.totales_por_moneda ?? {};
+    return Object.entries(totales).map(([moneda, total]) => ({
+      moneda,
+      etiqueta: tipo === 'cobrar' ? 'Por cobrar' : 'Por pagar',
+      detalle: `${total.cantidad_cuotas} ${total.cantidad_cuotas === 1 ? 'cuota' : 'cuotas'}`,
+      valor: total.saldo_pendiente,
+      monto: reportAmount(total.saldo_pendiente, moneda),
+    }));
+  });
   const cards = [
     ['Terceros', 'terceros', 'terceros', 'terceros.ver', 'Clientes y proveedores'], ['Productos', 'productos', 'productos', 'productos.ver', 'Catálogo activo'],
     ['Listas de precios', 'listas_precios', 'listas_precios', 'productos.ver', 'PEN y USD'], ['Saldos de inventario', 'existencias', 'existencias', 'inventario.ver', 'Posiciones por almacén'], ['Órdenes de compra', 'compras', 'compras', 'compras.ver', 'Abastecimiento'], ['Pedidos de venta', 'ventas', 'ventas', 'ventas.ver', 'Comercial'],
@@ -1305,62 +1386,71 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
       const count = stats.data?.[key];
       return <button className="stat-card" key={key} onClick={() => onNavigate(page)}><span className="stat-label">{label}<span aria-hidden="true">↗</span></span><strong>{stats.loading ? '…' : unavailable || count === null || count === undefined ? '—' : count.toLocaleString('es-PE')}</strong><small>{stats.loading ? 'Consultando datos…' : unavailable ? 'No disponible' : sub}</small></button>;
     })}</div>
-    <div className="dashboard-bottom"><article className="welcome-card"><div className="welcome-card-icon" aria-hidden="true">✧</div><div><span className="eyebrow">TU ESPACIO DE TRABAJO</span><h2>Controla tu operación desde un solo lugar</h2><p>Usa el menú lateral para administrar catálogos, inventario y documentos. Los datos se cargan desde la API de tu empresa activa.</p></div></article><article className="module-card"><span className="eyebrow">MÓDULOS DISPONIBLES</span><div className="quick-links">{MODULES.filter((item) => permisoVisibleModulo(item, permissions) && planPermiteModulo(item.id, modulosHabilitados)).slice(0, 6).map((item) => <button key={item.id} onClick={() => onNavigate(item.id)}><span aria-hidden="true">{item.icon}</span>{item.label}<b aria-hidden="true">→</b></button>)}</div></article>{showTreasury && <article className="module-card treasury-balance-card"><header><div><span className="eyebrow">TESORERÍA</span><h2>Saldos por origen</h2></div><button className="text-button" onClick={() => onNavigate('movimientos_tesoreria')}>Movimientos →</button></header>
+    <div className="dashboard-bottom"><article className="welcome-card"><div className="welcome-card-icon" aria-hidden="true">✧</div><div><span className="eyebrow">TU ESPACIO DE TRABAJO</span><h2>Tu operación, de un vistazo</h2><p>Datos de la empresa activa y tus permisos.</p></div></article><article className="module-card"><span className="eyebrow">MÓDULOS DISPONIBLES</span><div className="quick-links">{MODULES.filter((item) => !item.internalOnly && permisoVisibleModulo(item, permissions) && planPermiteModulo(item.id, modulosHabilitados)).slice(0, 6).map((item) => <button key={item.id} onClick={() => onNavigate(item.id)}><IconoNavegacion nombre={item.icon} className="quick-link-icon" />{item.label}<b aria-hidden="true">→</b></button>)}</div></article>{showTreasury && <article className="module-card treasury-balance-card"><header><div><span className="eyebrow">TESORERÍA</span><h2>Saldos por origen</h2></div><button className="text-button" onClick={() => onNavigate('movimientos_tesoreria')}>Movimientos →</button></header>
       {treasurySaldos.error ? <div className="aging-inline-error" role="alert" aria-live="assertive" aria-atomic="true"><span>No se pudieron consultar los saldos. {treasurySaldos.error}</span><button type="button" className="text-button" onClick={reintentarSaldosTesoreria} disabled={treasurySaldos.loading}>Reintentar saldos de tesorería</button></div> : treasurySaldos.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando caja y bancos…</div> : <>
         <DashboardTreasuryTotals data={treasurySaldos.data} canViewCash={canViewCash} canViewBanks={canViewBanks} />
-        {canViewCash && <section className="balance-section"><strong>Cajas · sesiones abiertas</strong>{treasurySaldos.data?.cajas?.length ? treasurySaldos.data.cajas.map((item) => <div className="balance-row" key={`${item.caja_id}:${item.sesion_caja_id}`}><span>{item.caja}<small>{item.moneda} · Sesión #{item.sesion_caja_id} · {etiquetaSaldoBase(item.saldo_moneda_base)}</small></span><strong>{item.moneda} {item.saldo}</strong></div>) : <small className="balance-empty">No hay sesiones de caja abiertas.</small>}</section>}
-        {canViewBanks && <section className="balance-section"><strong>Cuentas bancarias</strong>{treasurySaldos.data?.cuentas_bancarias?.length ? treasurySaldos.data.cuentas_bancarias.map((item) => <div className="balance-row" key={item.cuenta_bancaria_id}><span>{item.cuenta}<small>{item.moneda} · {etiquetaSaldoBase(item.saldo_moneda_base)}</small></span><strong>{item.moneda} {item.saldo}</strong></div>) : <small className="balance-empty">No hay cuentas bancarias registradas.</small>}</section>}
+        {canViewCash && <section className="balance-section"><strong>Cajas · sesiones abiertas</strong>{treasurySaldos.data?.cajas?.length ? <DashboardMiniBars testId="dashboard-cash-bars" items={treasurySaldos.data.cajas.map((item) => ({ moneda: item.moneda, etiqueta: item.caja, detalle: `Sesión #${item.sesion_caja_id} · ${etiquetaSaldoBase(item.saldo_moneda_base)}`, valor: item.saldo, monto: reportAmount(item.saldo, item.moneda) }))} /> : <small className="balance-empty">No hay sesiones de caja abiertas.</small>}</section>}
+        {canViewBanks && <section className="balance-section"><strong>Cuentas bancarias</strong>{treasurySaldos.data?.cuentas_bancarias?.length ? <DashboardMiniBars testId="dashboard-bank-bars" items={treasurySaldos.data.cuentas_bancarias.map((item) => ({ moneda: item.moneda, etiqueta: item.cuenta, detalle: etiquetaSaldoBase(item.saldo_moneda_base), valor: item.saldo, monto: reportAmount(item.saldo, item.moneda) }))} /> : <small className="balance-empty">No hay cuentas bancarias registradas.</small>}</section>}
       </>}
     </article>}</div>
-    {(canViewCxC || canViewCxP) && <article className="module-card treasury-balance-card financial-aging-summary"><header><div><span className="eyebrow">SALDOS PENDIENTES · CORTE ACTUAL</span><h2>Cuentas por cobrar y pagar</h2></div><button className="text-button" onClick={() => onNavigate('antiguedad_saldos')}>Ver antigüedad →</button></header>
+    {(canViewCxC || canViewCxP) && <article className="module-card treasury-balance-card financial-aging-summary"><header><div><span className="eyebrow">SALDOS · CORTE ACTUAL</span><h2>Cuentas por cobrar y pagar</h2></div><button className="text-button" onClick={() => onNavigate('antiguedad_saldos')}>Ver antigüedad →</button></header>
       {antiguedad.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando saldos pendientes…</div> : <>
         {canViewCxC && (antiguedad.errors.cobrar ? <div className="aging-inline-error" role="alert" aria-live="assertive" aria-atomic="true"><span>CxC: {antiguedad.errors.cobrar}</span><button type="button" className="text-button" aria-label="Reintentar antigüedad por cobrar" onClick={reintentarAntiguedad} disabled={antiguedad.loading}>Reintentar</button></div> : <section className="balance-section"><strong>Por cobrar</strong>{Object.keys(antiguedad.data.cobrar?.totales_por_moneda ?? {}).length ? <DashboardAgingRows reporte={antiguedad.data.cobrar} tipo="cobrar" /> : <small className="balance-empty">Sin saldos pendientes.</small>}</section>)}
         {canViewCxP && (antiguedad.errors.pagar ? <div className="aging-inline-error" role="alert" aria-live="assertive" aria-atomic="true"><span>CxP: {antiguedad.errors.pagar}</span><button type="button" className="text-button" aria-label="Reintentar antigüedad por pagar" onClick={reintentarAntiguedad} disabled={antiguedad.loading}>Reintentar</button></div> : <section className="balance-section"><strong>Por pagar</strong>{Object.keys(antiguedad.data.pagar?.totales_por_moneda ?? {}).length ? <DashboardAgingRows reporte={antiguedad.data.pagar} tipo="pagar" /> : <small className="balance-empty">Sin saldos pendientes.</small>}</section>)}
       </>}
     </article>}
     {(canViewCxC || canViewCxP) && <article className="module-card treasury-balance-card upcoming-due-summary"><header><div><span className="eyebrow">CRONOGRAMA · HOY Y PRÓXIMOS 30 DÍAS</span><h2>Vencimientos próximos</h2></div><button className="text-button" onClick={() => onNavigate('antiguedad_saldos')}>Ver programación →</button></header>
-      <small className="balance-empty">Importes pendientes según las fechas registradas; no representan pagos o cobros confirmados.</small>
+      <small className="balance-empty">Vencen en 30 días · pendientes de pago.</small>
       {vencimientosProximos.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando cronogramas…</div> : <>
-        {seccionVencimientos('cobrar', 'Por cobrar')}
-        {seccionVencimientos('pagar', 'Por pagar')}
+        {errorVencimientos('cobrar')}
+        {errorVencimientos('pagar')}
+        {vencimientosDashboardItems.length ? <DashboardMiniBars testId="dashboard-due-bars" items={vencimientosDashboardItems} /> : !vencimientosProximos.errors.cobrar && !vencimientosProximos.errors.pagar && <small className="balance-empty">Sin cuotas próximas.</small>}
       </>}
     </article>}
     {canViewAvailableBalances && <article className="module-card treasury-balance-card available-balances-summary"><header><div><span className="eyebrow">CARTERA · CORTE ACTUAL</span><h2>Anticipos y créditos disponibles</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reporte →</button></header>
-      <small className="balance-empty">No son saldos de caja o banco ni un estado contable; se muestran en su moneda original.</small>
-      {saldosFavorDashboard.scope !== availableBalancesScope || saldosFavorDashboard.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando saldos disponibles…</div> : saldosFavorDashboard.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudieron consultar los saldos a favor. {saldosFavorDashboard.error}</span><button className="text-button" onClick={() => setReintentoSaldosFavor((actual) => actual + 1)}>Reintentar</button></div> : (saldosFavorDashboard.data?.por_tipo_y_moneda ?? []).length ? saldosFavorDashboard.data.por_tipo_y_moneda.map((item) => <div className="balance-row" key={`${item.tipo_saldo}-${item.moneda}`}><span>{item.tipo_saldo === 'anticipo_cliente' ? 'Anticipos de clientes' : item.tipo_saldo === 'anticipo_proveedor' ? 'Anticipos a proveedores' : 'Crédito de notas de venta'}<small>{item.moneda} · {item.cantidad_operaciones} {item.cantidad_operaciones === 1 ? 'operación' : 'operaciones'}</small></span><strong>{reportAmount(item.saldo_disponible, item.moneda)}</strong></div>) : <small className="balance-empty">Sin anticipos ni créditos disponibles.</small>}
+      <small className="balance-empty">Disponibles para aplicar · fuera de caja y bancos.</small>
+      {saldosFavorDashboard.scope !== availableBalancesScope || saldosFavorDashboard.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando saldos disponibles…</div> : saldosFavorDashboard.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudieron consultar los saldos a favor. {saldosFavorDashboard.error}</span><button className="text-button" onClick={() => setReintentoSaldosFavor((actual) => actual + 1)}>Reintentar</button></div> : (saldosFavorDashboard.data?.por_tipo_y_moneda ?? []).length ? <DashboardMiniBars testId="dashboard-available-balance-bars" items={saldosFavorDashboard.data.por_tipo_y_moneda.map((item) => ({ moneda: item.moneda, etiqueta: item.tipo_saldo === 'anticipo_cliente' ? 'Anticipos de clientes' : item.tipo_saldo === 'anticipo_proveedor' ? 'Anticipos a proveedores' : 'Créditos de notas', detalle: `${item.cantidad_operaciones} ${item.cantidad_operaciones === 1 ? 'operación' : 'operaciones'}`, valor: item.saldo_disponible, monto: reportAmount(item.saldo_disponible, item.moneda) }))} /> : <small className="balance-empty">Sin anticipos ni créditos disponibles.</small>}
     </article>}
     {canViewOperationalSummary && <article className="module-card treasury-balance-card operational-flow-summary"><header><div><span className="eyebrow">OPERACIÓN · {desdeDashboard} — {hastaDashboard}</span><h2>Despachos y recepciones</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reportes →</button></header>
-      <small className="balance-empty">Actividad física del período; no equivale a facturas, cobros, pagos ni obligaciones financieras.</small>
+      <small className="balance-empty">Actividad física del mes.</small>
       {resumenOperativo.scope !== operationalSummaryScope || resumenOperativo.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando actividad…</div> : resumenOperativo.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar la actividad operativa. {resumenOperativo.error}</span><button className="text-button" onClick={() => setReintentoResumenOperativo((actual) => actual + 1)}>Reintentar</button></div> : <>
-        {canViewOperationalSales && <section className="balance-section"><strong>Despachos de venta · {resumenOperativo.data?.ventas_despachadas?.cantidad_despachos ?? 0}</strong>{(resumenOperativo.data?.ventas_despachadas?.por_moneda ?? []).length ? resumenOperativo.data.ventas_despachadas.por_moneda.map((item) => <div className="balance-row" key={`despacho-${item.moneda}`}><span>{item.moneda}<small>Valor de líneas despachadas</small></span><strong>{reportAmount(item.importe, item.moneda)}</strong></div>) : <small className="balance-empty">Sin despachos en el período.</small>}</section>}
-        {canViewOperationalPurchases && <section className="balance-section"><strong>Recepciones de compra · {resumenOperativo.data?.compras_recibidas?.cantidad_recepciones ?? 0}</strong>{(resumenOperativo.data?.compras_recibidas?.por_moneda ?? []).length ? resumenOperativo.data.compras_recibidas.por_moneda.map((item) => <div className="balance-row" key={`recepcion-${item.moneda}`}><span>{item.moneda}<small>Valor recibido según costos registrados</small></span><strong>{reportAmount(item.importe, item.moneda)}</strong></div>) : <small className="balance-empty">Sin recepciones en el período.</small>}</section>}
+        <DashboardMiniBars testId="dashboard-operational-bars" items={[
+          ...(canViewOperationalSales ? (resumenOperativo.data?.ventas_despachadas?.por_moneda ?? []).map((item) => ({ moneda: item.moneda, etiqueta: 'Despachos de venta', detalle: `${resumenOperativo.data?.ventas_despachadas?.cantidad_despachos ?? 0} documentos`, valor: item.importe, monto: reportAmount(item.importe, item.moneda) })) : []),
+          ...(canViewOperationalPurchases ? (resumenOperativo.data?.compras_recibidas?.por_moneda ?? []).map((item) => ({ moneda: item.moneda, etiqueta: 'Recepciones de compra', detalle: `${resumenOperativo.data?.compras_recibidas?.cantidad_recepciones ?? 0} documentos`, valor: item.importe, monto: reportAmount(item.importe, item.moneda) })) : []),
+        ]} />
+        {!resumenOperativo.data?.ventas_despachadas?.por_moneda?.length && canViewOperationalSales && <small className="balance-empty">Sin despachos de venta.</small>}
+        {!resumenOperativo.data?.compras_recibidas?.por_moneda?.length && canViewOperationalPurchases && <small className="balance-empty">Sin recepciones de compra.</small>}
       </>}
     </article>}
     {canViewOperationalSales && <article className="module-card treasury-balance-card dashboard-top-products"><header><div><span className="eyebrow">DESPACHOS · {desdeDashboard} — {hastaDashboard}</span><h2>Productos con mayor importe despachado</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reporte →</button></header>
-      <small className="balance-empty">Valor de líneas despachadas; representa actividad operativa, no ingresos, ventas confirmadas ni utilidad. Se conserva cada moneda por separado.</small>
-      {productosDespachadosDashboard.scope !== operationalSalesScope || productosDespachadosDashboard.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando productos despachados…</div> : productosDespachadosDashboard.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el detalle de productos despachados. {productosDespachadosDashboard.error}</span><button className="text-button" onClick={() => setReintentoProductosDespachados((actual) => actual + 1)}>Reintentar</button></div> : (productosDespachadosDashboard.data?.productos_mas_vendidos ?? []).length ? productosDespachadosDashboard.data.productos_mas_vendidos.slice(0, 5).map((item) => <div className="balance-row" data-testid="producto-despachado-dashboard" key={`${item.producto_id}-${item.moneda}`}><span>{item.nombre}<small>{item.codigo} · {item.moneda} · {item.cantidad} unidades despachadas</small></span><strong>{reportAmount(item.importe, item.moneda)}</strong></div>) : <small className="balance-empty">No hay productos despachados en este periodo.</small>}
+      <small className="balance-empty">Importe despachado por moneda · no es ingreso confirmado.</small>
+      {productosDespachadosDashboard.scope !== operationalSalesScope || productosDespachadosDashboard.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando productos despachados…</div> : productosDespachadosDashboard.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el detalle de productos despachados. {productosDespachadosDashboard.error}</span><button className="text-button" onClick={() => setReintentoProductosDespachados((actual) => actual + 1)}>Reintentar</button></div> : (productosDespachadosDashboard.data?.productos_mas_vendidos ?? []).length ? <DashboardMiniBars testId="dashboard-top-product-bars" items={productosDespachadosDashboard.data.productos_mas_vendidos.slice(0, 5).map((item) => ({ moneda: item.moneda, etiqueta: item.nombre, detalle: `${item.codigo} · ${item.cantidad} unidades`, valor: item.importe, monto: reportAmount(item.importe, item.moneda), testId: 'producto-despachado-dashboard' }))} /> : <small className="balance-empty">No hay productos despachados en este periodo.</small>}
     </article>}
     {canViewOperationalSales && <article className="module-card treasury-balance-card services-attended-summary"><header><div><span className="eyebrow">SERVICIOS ATENDIDOS · {desdeDashboard} — {hastaDashboard}</span><h2>Cumplimiento de servicios</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reportes →</button></header>
-      <small className="balance-empty">La entrega registra cumplimiento operativo; no genera cuenta por cobrar. La obligación nace al confirmar el documento financiero.</small>
+      <small className="balance-empty">Entregas y líneas atendidas.</small>
       {serviciosAtendidosDashboard.scope !== operationalSalesScope || serviciosAtendidosDashboard.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando servicios atendidos…</div> : serviciosAtendidosDashboard.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudieron consultar los servicios atendidos. {serviciosAtendidosDashboard.error}</span><button className="text-button" onClick={() => setReintentoServiciosAtendidos((actual) => actual + 1)}>Reintentar</button></div> : <>
-        <section className="balance-section"><strong>Entregas de servicio · {resumenServiciosDashboard?.cantidad_entregas ?? '—'}</strong>
-          <div className="balance-row"><span>Líneas atendidas</span><strong>{resumenServiciosDashboard?.cantidad_lineas ?? '—'}</strong></div>
-        </section>
+        <DashboardMetricTiles testId="dashboard-service-metrics" items={[
+          { label: 'Entregas', value: resumenServiciosDashboard?.cantidad_entregas ?? '—' },
+          { label: 'Líneas atendidas', value: resumenServiciosDashboard?.cantidad_lineas ?? '—' },
+        ]} />
       </>}
     </article>}
     {canViewOperationalInventory && <article className="module-card treasury-balance-card inventory-valuation-summary"><header><div><span className="eyebrow">INVENTARIO · CORTE ACTUAL</span><h2>Existencias valorizadas</h2></div><button className="text-button" onClick={() => onNavigate('existencias')}>Ver inventario →</button></header>
-      <small className="balance-empty">Valorización estimada a costo promedio; no representa un saldo contable. No se agregan cantidades de unidades de medida distintas.</small>
+      <small className="balance-empty">Costo promedio · preliminar.</small>
       {resumenOperativo.scope !== operationalSummaryScope || resumenOperativo.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando existencias…</div> : resumenOperativo.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar la valorización de existencias. {resumenOperativo.error}</span><button className="text-button" onClick={() => setReintentoResumenOperativo((actual) => actual + 1)}>Reintentar</button></div> : <>
-        <section className="balance-section"><strong>Productos con stock · {inventarioActualDashboard?.productos_con_stock ?? '—'}</strong>
-          {monedaBaseInventarioDashboard && inventarioActualDashboard?.valoracion_moneda_base !== null && inventarioActualDashboard?.valoracion_moneda_base !== undefined ? <div className="balance-row"><span>{monedaBaseInventarioDashboard}<small>Valorización estimada a costo promedio</small></span><strong>{reportAmount(inventarioActualDashboard.valoracion_moneda_base, monedaBaseInventarioDashboard)}</strong></div> : <small className="balance-empty">Moneda base o valorización no disponible.</small>}
-        </section>
+        {monedaBaseInventarioDashboard && inventarioActualDashboard?.valoracion_moneda_base !== null && inventarioActualDashboard?.valoracion_moneda_base !== undefined
+          ? <DashboardMetricTiles testId="dashboard-inventory-metrics" items={[
+            { label: 'Productos con stock', value: inventarioActualDashboard?.productos_con_stock ?? '—' },
+            { label: 'Valor estimado', value: reportAmount(inventarioActualDashboard.valoracion_moneda_base, monedaBaseInventarioDashboard), detail: 'Costo promedio · preliminar' },
+          ]} />
+          : <small className="balance-empty">Moneda base o valorización no disponible.</small>}
       </>}
     </article>}
     {canViewSupplierInvoiceSummary && <article className="module-card treasury-balance-card supplier-invoice-summary"><header><div><span className="eyebrow">FACTURAS DE PROVEEDOR CONFIRMADAS · CxP RECONOCIDA</span><h2>Este mes</h2></div><button className="text-button" onClick={() => onNavigate('facturas_proveedor')}>Ver facturas →</button></header>
-      {resumenFacturasProveedor.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando facturas reconocidas…</div> : resumenFacturasProveedor.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el resumen de facturas. {resumenFacturasProveedor.error}</span><button className="text-button" onClick={() => setReintentoFacturasProveedor((actual) => actual + 1)}>Reintentar</button></div> : resumenFacturasProveedor.data?.por_moneda?.length ? resumenFacturasProveedor.data.por_moneda.map((totales) => <div className="balance-row" key={'facturas-proveedor-' + totales.moneda}><span>{totales.moneda}<small>{totales.cantidad_facturas} {totales.cantidad_facturas === 1 ? 'factura' : 'facturas'} · {desdeDashboard} a {hastaDashboard}</small></span><strong>{reportAmount(totales.importe_total, totales.moneda)}</strong></div>) : <small className="balance-empty">Sin facturas de proveedor confirmadas en el periodo.</small>}
+      {resumenFacturasProveedor.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando facturas reconocidas…</div> : resumenFacturasProveedor.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el resumen de facturas. {resumenFacturasProveedor.error}</span><button className="text-button" onClick={() => setReintentoFacturasProveedor((actual) => actual + 1)}>Reintentar</button></div> : resumenFacturasProveedor.data?.por_moneda?.length ? <DashboardMetricTiles testId="dashboard-supplier-invoice-metrics" items={resumenFacturasProveedor.data.por_moneda.map((totales) => ({ label: totales.moneda, value: reportAmount(totales.importe_total, totales.moneda), detail: `${totales.cantidad_facturas} ${totales.cantidad_facturas === 1 ? 'factura' : 'facturas'}` }))} /> : <small className="balance-empty">Sin facturas confirmadas este mes.</small>}
     </article>}
     {canViewFinancialSales && <article className="module-card treasury-balance-card financial-sales-summary"><header><div><span className="eyebrow">VENTAS CONFIRMADAS · COMERCIAL NO FISCAL</span><h2>Este mes</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reportes →</button></header>
-      {ventasFinancieras.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando documentos confirmados…</div> : ventasFinancieras.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el resumen de ventas. {ventasFinancieras.error}</span><button className="text-button" onClick={() => setReintentoVentasFinancieras((actual) => actual + 1)}>Reintentar</button></div> : ventasFinancieras.data?.por_moneda?.length ? ventasFinancieras.data.por_moneda.map((totales) => <div className="balance-row" key={`ventas-financieras-${totales.moneda}`}><span>{totales.moneda}<small>{totales.cantidad_documentos} {totales.cantidad_documentos === 1 ? 'documento' : 'documentos'} · {desdeDashboard} a {hastaDashboard}</small></span><strong>{reportAmount(totales.total, totales.moneda)}</strong></div>) : <small className="balance-empty">Sin documentos comerciales confirmados en el periodo.</small>}
+      {ventasFinancieras.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando documentos confirmados…</div> : ventasFinancieras.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el resumen de ventas. {ventasFinancieras.error}</span><button className="text-button" onClick={() => setReintentoVentasFinancieras((actual) => actual + 1)}>Reintentar</button></div> : ventasFinancieras.data?.por_moneda?.length ? <DashboardMetricTiles testId="dashboard-financial-sales-metrics" items={ventasFinancieras.data.por_moneda.map((totales) => ({ label: totales.moneda, value: reportAmount(totales.total, totales.moneda), detail: `${totales.cantidad_documentos} ${totales.cantidad_documentos === 1 ? 'documento' : 'documentos'}` }))} /> : <small className="balance-empty">Sin documentos confirmados este mes.</small>}
     </article>}
   </section>;
 }
@@ -1731,12 +1821,31 @@ const DASHBOARD_AGING_BUCKETS = [
 ];
 
 function DashboardAgingRows({ reporte, tipo }) {
-  return Object.entries(reporte?.totales_por_moneda ?? {}).map(([moneda, totales]) => <div className="dashboard-aging-currency" key={`${tipo}-${moneda}`}>
-    <div className="dashboard-aging-total"><span>{moneda}<small>Corte {reporte.fecha_corte}</small></span><strong>{reportAmount(totales.total, moneda)}</strong></div>
-    <div className="dashboard-aging-buckets" aria-label={`Antigüedad de saldos en ${moneda}`}>
-      {DASHBOARD_AGING_BUCKETS.map(([clave, etiqueta]) => <span key={clave}><small>{etiqueta}</small><strong>{reportAmount(totales[clave], moneda)}</strong></span>)}
-    </div>
-  </div>);
+  return Object.entries(reporte?.totales_por_moneda ?? {}).map(([moneda, totales]) => {
+    const tramos = DASHBOARD_AGING_BUCKETS.map(([clave, etiqueta]) => {
+      const valor = String(totales[clave] ?? '0');
+      const [entero, decimal = ''] = /^\d+(?:\.\d+)?$/.test(valor) ? valor.split('.') : ['0', ''];
+      const unidades = BigInt(entero) * 10_000_000_000n + BigInt(decimal.padEnd(10, '0').slice(0, 10));
+
+      return { clave, etiqueta, valor, unidades };
+    });
+    const sumaTramos = tramos.reduce((suma, tramo) => suma + tramo.unidades, 0n);
+    const descripcionGrafico = tramos.map(({ etiqueta, valor }) => `${etiqueta}: ${reportAmount(valor, moneda)}`).join('; ');
+
+    return <div className="dashboard-aging-currency" key={`${tipo}-${moneda}`}>
+      <div className="dashboard-aging-total"><span>{moneda}<small>Corte {reporte.fecha_corte}</small></span><strong>{reportAmount(totales.total, moneda)}</strong></div>
+      <div className="dashboard-aging-chart" role="img" aria-label={`Distribución de antigüedad de ${tipo === 'cobrar' ? 'cuentas por cobrar' : 'cuentas por pagar'} en ${moneda}. ${descripcionGrafico}`}>
+        {tramos.map((tramo) => {
+          const ancho = sumaTramos > 0n ? Number((tramo.unidades * 10_000n) / sumaTramos) / 100 : 0;
+
+          return <span className={`dashboard-aging-segment segment-${tramo.clave}`} key={tramo.clave} style={{ width: `${ancho}%` }} />;
+        })}
+      </div>
+      <div className="dashboard-aging-buckets" aria-label={`Antigüedad de saldos en ${moneda}`}>
+        {tramos.map(({ clave, etiqueta, valor }) => <span key={clave}><small>{etiqueta}</small><strong>{reportAmount(valor, moneda)}</strong></span>)}
+      </div>
+    </div>;
+  });
 }
 
 function ReportsPage({ token, company, permissions, onNotice }) {
@@ -2019,7 +2128,71 @@ function EmptyReport({ text }) {
   return <div className="report-empty">{text}</div>;
 }
 
-function ResourcePage({ module, token, company, permissions, onNotice }) {
+function FacturacionVentaPage({ token, company, permissions, readOnly, onNotice }) {
+  const secciones = [
+    ...(permissions?.includes('ventas.documentos_financieros.ver')
+      ? [{ id: 'documentos', label: 'Documentos de venta', permiso: 'ventas.documentos_financieros.ver' }]
+      : []),
+    ...(permissions?.includes('cuentas_por_cobrar.ver')
+      ? [
+        { id: 'notas_credito', label: 'Notas de crédito', permiso: 'cuentas_por_cobrar.ver' },
+        { id: 'notas_debito', label: 'Notas de débito', permiso: 'cuentas_por_cobrar.ver' },
+      ]
+      : []),
+  ];
+  const [pestanaElegida, setPestanaElegida] = useState(secciones[0]?.id ?? 'documentos');
+  const pestanaRefs = useRef({});
+  const focoPestanaPendiente = useRef(null);
+  const pestanaActiva = secciones.some((seccion) => seccion.id === pestanaElegida)
+    ? pestanaElegida
+    : secciones[0]?.id;
+
+  useEffect(() => {
+    if (focoPestanaPendiente.current !== pestanaActiva) return;
+    pestanaRefs.current[pestanaActiva]?.focus();
+    focoPestanaPendiente.current = null;
+  }, [pestanaActiva]);
+
+  return <section className="facturacion-workspace">
+    <nav className="facturacion-tabs" role="tablist" aria-label="Tipos de documentos de venta">
+      {secciones.map((seccion) => <button
+        key={seccion.id}
+        id={`facturacion-tab-${seccion.id}`}
+        type="button"
+        role="tab"
+        aria-selected={pestanaActiva === seccion.id}
+        aria-controls="facturacion-panel"
+        tabIndex={pestanaActiva === seccion.id ? 0 : -1}
+        onClick={() => setPestanaElegida(seccion.id)}
+        ref={(elemento) => { pestanaRefs.current[seccion.id] = elemento; }}
+        onKeyDown={(event) => {
+          const indice = secciones.findIndex((item) => item.id === seccion.id);
+          const siguiente = event.key === 'ArrowRight' ? (indice + 1) % secciones.length
+            : event.key === 'ArrowLeft' ? (indice - 1 + secciones.length) % secciones.length
+              : event.key === 'Home' ? 0 : event.key === 'End' ? secciones.length - 1 : -1;
+          if (siguiente < 0) return;
+          event.preventDefault();
+          const destino = secciones[siguiente].id;
+          focoPestanaPendiente.current = destino;
+          setPestanaElegida(destino);
+        }}
+      >{seccion.label}</button>)}
+    </nav>
+    <div className="facturacion-panel" id="facturacion-panel" role="tabpanel" aria-labelledby={`facturacion-tab-${pestanaActiva}`} tabIndex={0}>
+      {pestanaActiva === 'documentos' && <DocumentoFinancieroVentaPage token={token} company={company} permissions={permissions} onNotice={onNotice} />}
+      {pestanaActiva === 'notas_credito' && <ResourcePage module={MODULES.find((module) => module.id === 'notas_credito_venta')} token={token} company={company} permissions={permissions} onNotice={onNotice} />}
+      {pestanaActiva === 'notas_debito' && <NotasDebitoVentaPage token={token} company={company} permissions={permissions} readOnly={readOnly} onNotice={onNotice} />}
+    </div>
+    <p className="facturacion-scope-note" role="note">Los documentos y notas disponibles aquí son comerciales no fiscales. La emisión real de facturas, boletas y notas electrónicas permanece deshabilitada; las validaciones CPE son simulaciones.</p>
+  </section>;
+}
+
+function ResourcePage({ module: requestedModule, token, company, permissions, onNotice }) {
+  const esGestionPedidosNotas = requestedModule.id === 'ventas';
+  const [pestanaPedidosNotas, setPestanaPedidosNotas] = useState('pedidos');
+  const module = esGestionPedidosNotas && pestanaPedidosNotas === 'notas'
+    ? MODULES.find((item) => item.id === 'notas_venta')
+    : requestedModule;
   const [payload, setPayload] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2037,6 +2210,7 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const [actionError, setActionError] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [notaVentaRelacionada, setNotaVentaRelacionada] = useState(null);
   const [workflow, setWorkflow] = useState(null);
   const [exportingTerceros, setExportingTerceros] = useState(false);
   const [exportingProductos, setExportingProductos] = useState(false);
@@ -2227,9 +2401,13 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
   const titles = { usuarios: 'Usuarios de la empresa', roles: 'Roles y permisos', terceros: 'Clientes y proveedores', categorias: 'Categorías de productos', unidades: 'Unidades de medida', productos: 'Productos y servicios', almacenes: 'Almacenes', existencias: 'Existencias por almacén', compras: 'Órdenes de compra', cajas: 'Cajas', cuentas_bancarias: 'Cuentas bancarias', medios_pago: 'Medios de pago', ventas: 'Pedidos de venta', notas_venta: 'Notas de venta internas', cotizaciones: 'Cotizaciones de venta', configuracion: 'Configuración de la empresa' };
   const title = titles[module.id] ?? module.label;
   const canCreate = may(module.createPermission) && module.fields;
-  const hasRowActions = module.id === 'compras' || module.id === 'ventas' || module.id === 'cotizaciones' || module.id === 'notas_venta' || module.id === 'roles' || module.id === 'usuarios' || Boolean(module.editPermission || module.deletePermission);
+  const hasRowActions = module.id === 'compras' || module.id === 'ventas' || module.id === 'cotizaciones' || module.id === 'notas_venta' || module.id === 'notas_credito_venta' || module.id === 'roles' || module.id === 'usuarios' || Boolean(module.editPermission || module.deletePermission);
 
   return <section className="content-page resource-page">
+    {esGestionPedidosNotas && <nav className="facturacion-tabs pedidos-notas-tabs" aria-label="Pedidos y notas de venta">
+      <button type="button" aria-pressed={pestanaPedidosNotas === 'pedidos'} onClick={() => setPestanaPedidosNotas('pedidos')}>Pedidos</button>
+      <button type="button" aria-pressed={pestanaPedidosNotas === 'notas'} onClick={() => setPestanaPedidosNotas('notas')}>Notas de venta generadas</button>
+    </nav>}
     <div className="page-heading"><div><span className="eyebrow">GESTIÓN EMPRESARIAL</span><h1>{title}</h1><p>Los resultados corresponden únicamente a la empresa activa.</p></div><div className="page-heading-actions">{module.id === 'terceros' && may('terceros.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarTerceros} disabled={exportingTerceros} aria-busy={exportingTerceros}>{exportingTerceros ? 'Exportando...' : 'Exportar terceros CSV'}</button>}{module.id === 'productos' && may('productos.ver') && may('reportes.exportar') && <button className="secondary-button" type="button" onClick={exportarProductos} disabled={exportingProductos} aria-busy={exportingProductos}>{exportingProductos ? 'Exportando...' : 'Exportar catálogo CSV'}</button>}{canCreate && <button className="primary-button" onClick={() => setModal({ mode: 'create', record: null })}><span>＋</span> Nuevo registro</button>}</div></div>
     {module.id === 'roles' && <div className="inline-info"><span>◇</span> Los roles personalizados se administran dentro de esta empresa. El servidor controla las asignaciones y protege los roles de sistema.</div>}
     {module.id === 'existencias' && <div className="inline-info"><span>▧</span> Los saldos son calculados por el backend desde movimientos de inventario; esta vista no edita existencias directamente.</div>}
@@ -2254,24 +2432,25 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
             : <div className="table-scroll"><table><caption className="sr-only">Registros de {title}</caption><thead><tr>{module.columns.map(([, label]) => <th key={label}>{label}</th>)}{hasRowActions && <th>Acciones</th>}</tr></thead><tbody>
               {rows.map((row) => <tr key={row.id ?? JSON.stringify(row)}>{module.columns.map(([path, label]) => <td key={label}>{module.id === 'cotizaciones' && path === 'estado' && ['borrador', 'aceptada'].includes(row.estado) && !cotizacionVigente(row, company.zona_horaria) ? <span className="badge badge-neutral">Vencida</span> : path === 'codigo_sistema' ? (row.codigo_sistema ? <span className="badge badge-system">Sistema</span> : <span className="badge badge-neutral">Personalizado</span>) : path.endsWith('.activa') || path === 'activo' || path === 'controla_existencias' || path === 'es_cliente' || path === 'es_proveedor' ? <span className={`badge ${getValue(row, fieldColumns(path)) ? 'badge-positive' : 'badge-neutral'}`}>{unwrap(getValue(row, fieldColumns(path)))}</span> : unwrap(getValue(row, fieldColumns(path)))}</td>)}
                 {hasRowActions && <td><div className="row-actions">
-                  {(module.id === 'compras' || module.id === 'ventas') && row.estado === 'borrador' && may(module.id === 'compras' ? 'compras.aprobar' : 'ventas.aprobar') && <button className="action-link" aria-label={`Aprobar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'aprobar')}>Aprobar</button>}
-                  {(module.id === 'compras' || module.id === 'ventas') && ['borrador', 'aprobada', 'aprobado'].includes(row.estado) && may(module.id === 'compras' ? 'compras.anular' : 'ventas.anular') && <button className="action-link danger-link" aria-label={`Anular ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'anular')}>Anular</button>}
-                  {module.id === 'cotizaciones' && row.estado === 'borrador' && may('ventas.cotizaciones.registrar_respuesta') && <>{cotizacionVigente(row, company.zona_horaria) && <button className="action-link" aria-label={`Aceptar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'aceptar')}>Aceptar</button>}<button className="action-link danger-link" aria-label={`Rechazar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'rechazar')}>Rechazar</button></>}
-                  {module.id === 'cotizaciones' && row.estado === 'aceptada' && cotizacionVigente(row, company.zona_horaria) && may('ventas.cotizaciones.convertir') && <button className="action-link" aria-label={`Convertir ${resourceRowTarget(module, row)} en pedido`} onClick={() => setWorkflow({ kind: 'convertir_cotizacion', row })}>Convertir</button>}
-                  {module.id === 'cotizaciones' && !['convertida', 'anulada'].includes(row.estado) && may('ventas.cotizaciones.anular') && <button className="action-link danger-link" aria-label={`Anular ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'anular')}>Anular</button>}
-                  {module.id === 'cotizaciones' && may('ventas.cotizaciones.ver') && <button className="action-link" aria-label={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)}>Detalle</button>}
-                  {module.id === 'compras' && ['aprobada', 'recepcion_parcial'].includes(row.estado) && may('compras.recibir') && <button className="action-link" aria-label={`Registrar recepción de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'recepcion', row })}>Recibir</button>}
-                  {module.id === 'compras' && may('compras.ver') && <button className="action-link" aria-label={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)}>Detalle</button>}
-                  {module.id === 'ventas' && ['aprobado', 'despacho_parcial'].includes(row.estado) && may('ventas.despachar') && <button className="action-link" aria-label={`Registrar despacho de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'despacho', row })}>Despachar</button>}
-                   {module.id === 'ventas' && may('ventas.ver') && <button className="action-link" aria-label={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)}>Detalle</button>}
-                   {module.id === 'ventas' && may('ventas.ver') && <button className="action-link" aria-label={`Registrar servicios de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'servicio', row })}>Servicios</button>}
-                  {module.id === 'notas_venta' && may('ventas.ver') && <button className="action-link" aria-label={`Ver nota de venta ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)}>Ver nota</button>}
-                  {module.editPermission && may(module.editPermission) && (module.id !== 'cotizaciones' || row.estado === 'borrador') && (module.id !== 'ventas' || row.estado === 'borrador') && <button className="action-link" aria-label={`Editar ${resourceRowTarget(module, row)}`} onClick={() => openEdit(row)}>Editar</button>}
-                  {module.deletePermission && may(module.deletePermission) && <button className="action-link danger-link" aria-label={`Eliminar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'eliminar')}>Eliminar</button>}
-                  {module.id === 'roles' && may('roles.eliminar') && !row.codigo_sistema && <button className="action-link danger-link" aria-label={`Eliminar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'eliminar')}>Eliminar</button>}
-                  {module.id === 'roles' && <button className="action-link" aria-label={`Ver permisos de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)}>Ver permisos</button>}
-                  {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <button className="action-link" aria-label={`Administrar roles de ${memberRowTarget(row)}`} onClick={() => setSelected(row)}>Roles</button>}
-                  {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <button className={`action-link ${getValue(row, ['membresia', 'activa']) ? 'danger-link' : ''}`} aria-label={`${getValue(row, ['membresia', 'activa']) ? 'Desactivar' : 'Activar'} membresía de ${memberRowTarget(row)}`} onClick={() => recordMembershipAction(row, token, onNotice, load)}>{getValue(row, ['membresia', 'activa']) ? 'Desactivar' : 'Activar'}</button>}
+                  {(module.id === 'compras' || module.id === 'ventas') && row.estado === 'borrador' && may(module.id === 'compras' ? 'compras.aprobar' : 'ventas.aprobar') && <BotonAccion icono="aceptar" etiqueta="Aprobar" ariaLabel={`Aprobar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'aprobar')} />}
+                  {(module.id === 'compras' || module.id === 'ventas') && ['borrador', 'aprobada', 'aprobado'].includes(row.estado) && may(module.id === 'compras' ? 'compras.anular' : 'ventas.anular') && <BotonAccion icono="anular" etiqueta="Anular" danger ariaLabel={`Anular ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'anular')} />}
+                  {module.id === 'cotizaciones' && row.estado === 'borrador' && may('ventas.cotizaciones.registrar_respuesta') && <>{cotizacionVigente(row, company.zona_horaria) && <BotonAccion icono="aceptar" etiqueta="Aceptar" ariaLabel={`Aceptar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'aceptar')} />}<BotonAccion icono="rechazar" etiqueta="Rechazar" danger ariaLabel={`Rechazar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'rechazar')} /></>}
+                  {module.id === 'cotizaciones' && row.estado === 'aceptada' && cotizacionVigente(row, company.zona_horaria) && may('ventas.cotizaciones.convertir') && <BotonAccion icono="convertir" etiqueta="Convertir" ariaLabel={`Convertir ${resourceRowTarget(module, row)} en pedido`} onClick={() => setWorkflow({ kind: 'convertir_cotizacion', row })} />}
+                  {module.id === 'cotizaciones' && !['convertida', 'anulada'].includes(row.estado) && may('ventas.cotizaciones.anular') && <BotonAccion icono="anular" etiqueta="Anular" danger ariaLabel={`Anular ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'anular')} />}
+                  {module.id === 'cotizaciones' && may('ventas.cotizaciones.ver') && <BotonAccion icono="detalle" etiqueta="Detalle" ariaLabel={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'compras' && ['aprobada', 'recepcion_parcial'].includes(row.estado) && may('compras.recibir') && <BotonAccion icono="recibir" etiqueta="Recibir" ariaLabel={`Registrar recepción de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'recepcion', row })} />}
+                  {module.id === 'compras' && may('compras.ver') && <BotonAccion icono="detalle" etiqueta="Detalle" ariaLabel={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'ventas' && ['aprobado', 'despacho_parcial'].includes(row.estado) && may('ventas.despachar') && <BotonAccion icono="despachar" etiqueta="Despachar" ariaLabel={`Registrar despacho de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'despacho', row })} />}
+                  {module.id === 'ventas' && may('ventas.ver') && <BotonAccion icono="detalle" etiqueta="Detalle" ariaLabel={`Ver detalle de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'ventas' && may('ventas.ver') && <BotonAccion icono="servicios" etiqueta="Servicios" ariaLabel={`Registrar servicios de ${resourceRowTarget(module, row)}`} onClick={() => setWorkflow({ kind: 'servicio', row })} />}
+                  {module.id === 'notas_venta' && may('ventas.ver') && <BotonAccion icono="detalle" etiqueta="Ver nota" ariaLabel={`Ver nota de venta ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'notas_credito_venta' && may('cuentas_por_cobrar.ver') && <BotonAccion icono="detalle" etiqueta="Ver nota" ariaLabel={`Ver nota de crédito ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.editPermission && may(module.editPermission) && (module.id !== 'cotizaciones' || row.estado === 'borrador') && (module.id !== 'ventas' || row.estado === 'borrador') && <BotonAccion icono="editar" etiqueta="Editar" ariaLabel={`Editar ${resourceRowTarget(module, row)}`} onClick={() => openEdit(row)} />}
+                  {module.deletePermission && may(module.deletePermission) && <BotonAccion icono="eliminar" etiqueta="Eliminar" danger ariaLabel={`Eliminar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'eliminar')} />}
+                  {module.id === 'roles' && may('roles.eliminar') && !row.codigo_sistema && <BotonAccion icono="eliminar" etiqueta="Eliminar" danger ariaLabel={`Eliminar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'eliminar')} />}
+                  {module.id === 'roles' && <BotonAccion icono="roles" etiqueta="Ver permisos" ariaLabel={`Ver permisos de ${resourceRowTarget(module, row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <BotonAccion icono="roles" etiqueta="Roles" ariaLabel={`Administrar roles de ${memberRowTarget(row)}`} onClick={() => setSelected(row)} />}
+                  {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <BotonAccion icono={getValue(row, ['membresia', 'activa']) ? 'desactivar' : 'activar'} etiqueta={getValue(row, ['membresia', 'activa']) ? 'Desactivar' : 'Activar'} danger={Boolean(getValue(row, ['membresia', 'activa']))} ariaLabel={`${getValue(row, ['membresia', 'activa']) ? 'Desactivar' : 'Activar'} membresía de ${memberRowTarget(row)}`} onClick={() => recordMembershipAction(row, token, onNotice, load)} />}
                 </div></td>}
               </tr>)}
             </tbody></table></div>}
@@ -2291,8 +2470,10 @@ function ResourcePage({ module, token, company, permissions, onNotice }) {
     {selected && module.id === 'usuarios' && <MemberRoles row={selected} token={token} canManage={may('usuarios.roles.gestionar')} onClose={() => setSelected(null)} onNotice={onNotice} />}
     {actionToConfirm && module.id === 'compras' && <div className="modal-backdrop" role="presentation"><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="purchase-cancel-title"><header className="modal-head"><div><span className="eyebrow">ANULACIÓN AUDITADA</span><h2 id="purchase-cancel-title">Anular {resourceRowTarget(module, actionToConfirm)}</h2></div><button type="button" className="icon-button" onClick={() => setActionToConfirm(null)} aria-label="Cerrar" disabled={actionBusy}>×</button></header>{actionError && <div className="form-error" role="alert">{actionError}</div>}<form className="stack-form" onSubmit={confirmarAnulacionCompra}><label>Motivo de anulación<textarea value={actionReason} onChange={(event) => setActionReason(event.target.value)} minLength={3} maxLength={1000} rows={4} required disabled={actionBusy} aria-describedby="purchase-cancel-help" /></label><small id="purchase-cancel-help">El motivo y tu usuario quedarán guardados en la auditoría de la orden. No se puede anular una orden con recepciones.</small><div className="form-actions"><button type="button" className="secondary-button" onClick={() => setActionToConfirm(null)} disabled={actionBusy}>Volver</button><button type="submit" className="primary-button danger-button" disabled={actionBusy || actionReason.trim().length < 3}>{actionBusy ? 'Anulando…' : 'Confirmar anulación'}</button></div></form></section></div>}
      {selected && module.id === 'compras' && <CompraDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('compras.devoluciones.ver')} canRegisterReturns={may('compras.devoluciones.registrar')} canRevertReturns={may('compras.devoluciones.revertir')} onClose={() => setSelected(null)} onNotice={onNotice} />}
-     {selected && module.id === 'ventas' && <PedidoVentaDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('ventas.devoluciones.ver')} canRegisterReturns={may('ventas.devoluciones.registrar')} canRevertReturns={may('ventas.devoluciones.revertir')} canIssueCredit={may('cuentas_por_cobrar.registrar_ajustes')} canReverseCredit={may('cuentas_por_cobrar.anular_ajustes')} onClose={() => setSelected(null)} onNotice={onNotice} />}
+     {selected && module.id === 'ventas' && <PedidoVentaDetailModal order={selected} token={token} company={company} permissions={permissions} canViewReturns={may('ventas.devoluciones.ver')} canRegisterReturns={may('ventas.devoluciones.registrar')} canRevertReturns={may('ventas.devoluciones.revertir')} canIssueCredit={may('cuentas_por_cobrar.registrar_ajustes')} canReverseCredit={may('cuentas_por_cobrar.anular_ajustes')} onClose={() => setSelected(null)} onViewNota={(nota) => { setSelected(null); setNotaVentaRelacionada(nota); }} onNotice={onNotice} />}
+    {notaVentaRelacionada && <NotaVentaDetailModal note={notaVentaRelacionada} token={token} onClose={() => setNotaVentaRelacionada(null)} />}
     {selected && module.id === 'notas_venta' && <NotaVentaDetailModal note={selected} token={token} onClose={() => setSelected(null)} />}
+    {selected && module.id === 'notas_credito_venta' && <NotaCreditoVentaDetailModal note={selected} token={token} onClose={() => setSelected(null)} />}
      {selected && module.id === 'cotizaciones' && <CotizacionDetailModal quote={selected} token={token} zonaHoraria={company.zona_horaria} onClose={() => setSelected(null)} onConvert={may('ventas.cotizaciones.convertir') && selected.estado === 'aceptada' && cotizacionVigente(selected, company.zona_horaria) ? () => { setSelected(null); setWorkflow({ kind: 'convertir_cotizacion', row: selected }); } : null} />}
   </section>;
 }
@@ -2504,7 +2685,7 @@ function SeriesDocumentosPanel({ token, canManage, onNotice }) {
       : loading ? <div className="table-loading" role="status"><span className="spinner" /> Actualizando series…</div>
         : series.length === 0 ? <div className="empty-state"><strong>Aún no hay series configuradas</strong><p>La primera serie creada para cada tipo queda como predeterminada.</p></div>
           : <div className="table-scroll"><table><caption className="sr-only">Series de numeración de documentos de venta</caption><thead><tr><th>Documento</th><th>Serie</th><th>Último correlativo</th><th>Dígitos</th><th>Estado</th>{canManageCatalog && <th>Acciones</th>}</tr></thead><tbody>
-            {series.map((row) => <tr key={row.id}><td>{tipoNombre(row.tipo_documento)}</td><td><strong>{row.codigo_serie}</strong></td><td>{row.ultimo_correlativo}</td><td>{canManageCatalog ? <div className="series-length-control"><input type="number" min="1" max="18" aria-label={`Dígitos para ${row.codigo_serie}`} value={lengths[row.id] ?? row.longitud_correlativo} onChange={(event) => setLengths((current) => ({ ...current, [row.id]: event.target.value }))} /><button className="text-button" aria-label={'Guardar dígitos de serie ' + row.codigo_serie} disabled={busy || Number(lengths[row.id] ?? row.longitud_correlativo) === Number(row.longitud_correlativo)} onClick={() => update(row, { longitud_correlativo: Number(lengths[row.id]) })}>Guardar</button></div> : row.longitud_correlativo}</td><td><span className={`status-pill ${row.activo ? 'status-active' : 'status-inactive'}`}>{row.predeterminada ? 'Predeterminada' : row.activo ? 'Activa' : 'Inactiva'}</span></td>{canManageCatalog && <td><div className="row-actions">{!row.predeterminada && row.activo && <button className="text-button" aria-label={'Usar por defecto la serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { predeterminada: true })}>Usar por defecto</button>}{row.activo && !row.predeterminada && <button className="text-button danger-link" aria-label={'Desactivar serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { activo: false })}>Desactivar</button>}{!row.activo && <button className="text-button" aria-label={'Activar serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { activo: true })}>Activar</button>}</div></td>}</tr>)}
+            {series.map((row) => <tr key={row.id}><td>{tipoNombre(row.tipo_documento)}</td><td><strong>{row.codigo_serie}</strong></td><td>{row.ultimo_correlativo}</td><td>{canManageCatalog ? <div className="series-length-control"><input type="number" min="1" max="18" aria-label={`Dígitos para ${row.codigo_serie}`} value={lengths[row.id] ?? row.longitud_correlativo} onChange={(event) => setLengths((current) => ({ ...current, [row.id]: event.target.value }))} /><BotonAccion icono="guardar" etiqueta="Guardar dígitos" ariaLabel={'Guardar dígitos de serie ' + row.codigo_serie} disabled={busy || Number(lengths[row.id] ?? row.longitud_correlativo) === Number(row.longitud_correlativo)} onClick={() => update(row, { longitud_correlativo: Number(lengths[row.id]) })} /></div> : row.longitud_correlativo}</td><td><span className={`status-pill ${row.activo ? 'status-active' : 'status-inactive'}`}>{row.predeterminada ? 'Predeterminada' : row.activo ? 'Activa' : 'Inactiva'}</span></td>{canManageCatalog && <td><div className="row-actions">{!row.predeterminada && row.activo && <BotonAccion icono="predeterminar" etiqueta="Usar por defecto" ariaLabel={'Usar por defecto la serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { predeterminada: true })} />}{row.activo && !row.predeterminada && <BotonAccion icono="anular" etiqueta="Desactivar" danger ariaLabel={'Desactivar serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { activo: false })} />}{!row.activo && <BotonAccion icono="habilitar" etiqueta="Activar" ariaLabel={'Activar serie ' + row.codigo_serie} disabled={busy} onClick={() => update(row, { activo: true })} />}</div></td>}</tr>)}
           </tbody></table></div>}
   </section>;
 }
@@ -2576,6 +2757,36 @@ function NotaVentaDetailModal({ note, token, onClose }) {
       <ProgramacionPagoSnapshot documento={pedido ?? {}} />
       {pedido?.observacion && <div className="quote-observation"><small>Observación</small><p>{pedido.observacion}</p></div>}
       <div className="form-actions print-screen-only"><button type="button" className="secondary-button" onClick={() => window.print()}>Imprimir nota</button><button className="secondary-button" onClick={onClose}>Cerrar</button></div>
+    </>}
+  </section></div>;
+}
+
+function NotaCreditoVentaDetailModal({ note, token, onClose }) {
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    apiRequest(`/notas-credito-venta/${note.id}`, { token })
+      .then((result) => { if (live) setDetail(result?.nota_credito ?? null); })
+      .catch((requestError) => { if (live) setError(requestError.message); });
+    return () => { live = false; };
+  }, [note.id, token]);
+
+  return <div className="modal-backdrop print-document-backdrop"><section className="modal-card quote-detail-modal print-document" role="dialog" aria-modal="true" aria-labelledby="credit-note-detail-title"><header className="modal-head"><div><span className="eyebrow">NOTA COMERCIAL · NO FISCAL</span><h2 id="credit-note-detail-title">{detail?.numero || note.numero}</h2></div><ModalMaximizeButton /><button className="icon-button print-screen-only" onClick={onClose} aria-label="Cerrar">×</button></header>
+    {error && <div className="notice error print-screen-only" role="alert"><span aria-hidden="true">!</span><p>{error}</p></div>}
+    {!detail ? !error && <div className="table-loading"><span className="spinner" /> Cargando nota de crédito…</div> : <>
+      <div className="inline-info">Crédito interno originado por una devolución. No es una nota de crédito fiscal ni sustituye el comprobante electrónico.</div>
+      <div className="quote-detail-summary">
+        <div><small>Cliente</small><strong>{detail.cliente?.razon_social || '—'}</strong></div>
+        <div><small>Fecha</small><strong>{detail.fecha || '—'}</strong></div>
+        <div><small>Devolución asociada</small><strong>{detail.devolucion?.numero || `ID ${detail.devolucion_venta_id}`}</strong></div>
+        <div><small>Moneda</small><strong>{detail.moneda || '—'}</strong></div>
+        <div><small>Estado</small><strong>{detail.reversion ? 'Revertida' : 'Vigente'}</strong></div>
+        <div><small>Registrada por</small><strong>{detail.usuario_registra?.name || '—'}</strong></div>
+      </div>
+      <div className="table-scroll"><table><caption>Detalle de la nota de crédito comercial</caption><thead><tr><th>Código</th><th>Artículo</th><th>Cantidad</th><th>Crédito</th></tr></thead><tbody>{(detail.detalles ?? []).map((linea) => <tr key={linea.id}><td>{linea.codigo_producto}</td><td>{linea.nombre_producto}</td><td>{linea.cantidad}</td><td>{detail.moneda} {importeVisual(linea.importe_total)}</td></tr>)}</tbody></table></div>
+      <dl className="quote-credit-totals"><div><dt>Importe de la nota</dt><dd>{detail.moneda} {importeVisual(detail.importe_total)}</dd></div><div><dt>Aplicado a la deuda</dt><dd>{detail.moneda} {importeVisual(detail.importe_aplicado)}</dd></div><div><dt>Saldo disponible</dt><dd>{detail.moneda} {importeVisual(detail.saldo_favor_disponible)}</dd></div></dl>
+      <div className="form-actions print-screen-only"><button type="button" className="secondary-button" onClick={() => window.print()}>Imprimir nota interna</button><button className="secondary-button" onClick={onClose}>Cerrar</button></div>
     </>}
   </section></div>;
 }
@@ -3107,7 +3318,7 @@ function ReturnOriginPanel({ type, documentId, origin, sourceLines, canView, can
   </article>;
 }
 
-function PedidoVentaDetailModal({ order, token, company, permissions, canViewReturns, canRegisterReturns, canRevertReturns, canIssueCredit, canReverseCredit, onClose, onNotice }) {
+function PedidoVentaDetailModal({ order, token, company, permissions, canViewReturns, canRegisterReturns, canRevertReturns, canIssueCredit, canReverseCredit, onClose, onViewNota, onNotice }) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -3130,7 +3341,18 @@ function PedidoVentaDetailModal({ order, token, company, permissions, canViewRet
         {detail.aprobador && <div><small>Aprobado por</small><strong>{detail.aprobador.name}</strong></div>}
         {detail.cotizacion && <div><small>Cotización origen</small><strong>{detail.cotizacion.numero}</strong></div>}
       </div>
-      <DetalleVentaSnapshot detalles={detail.detalles ?? []} />
+      {detail.nota_venta && <section className="related-sales-note" aria-labelledby="related-sales-note-title">
+        <div><span className="eyebrow">DOCUMENTO RELACIONADO · NO FISCAL</span><h3 id="related-sales-note-title">Nota de venta interna {detail.nota_venta.numero}</h3><p>Generada al completar el pedido. No reemplaza una factura o boleta ni crea una cuenta por cobrar.</p></div>
+        <button type="button" className="secondary-button" onClick={() => onViewNota?.(detail.nota_venta)}>Ver nota interna</button>
+      </section>}      <section className="related-sales-billing" aria-labelledby="related-sales-billing-title">
+        <header><div><span className="eyebrow">DOCUMENTOS RELACIONADOS</span><h3 id="related-sales-billing-title">Seguimiento de facturación</h3></div><span className="badge badge-neutral">Comercial · no fiscal</span></header>
+        {(detail.documentos_financieros ?? []).length === 0
+          ? <p>Aún no hay un documento financiero confirmado. Al facturar, aparecerá aquí sin duplicar las cantidades del pedido.</p>
+          : <ul>{detail.documentos_financieros.map((documento) => <li key={documento.id}>
+            <div><strong>{documento.numero}</strong><small>{documento.fecha} · {documento.cuenta_por_cobrar ? 'Cuenta por cobrar reconocida' : 'Documento confirmado'}</small></div>
+            <strong>{documento.moneda} {importeVisual(documento.total)}</strong>
+          </li>)}</ul>}
+      </section>      <DetalleVentaSnapshot detalles={detail.detalles ?? []} />
       <TotalesVentaSnapshot documento={detail} />
       <ProgramacionPagoSnapshot documento={detail} />
       {permissions?.includes('inventario.ver') && <ReservasPedidoVentaPanel key={`${detail.id}-${company?.id}-${permissions.filter((permission) => permission.startsWith('inventario.reservas.')).join('|')}`} pedido={detail} token={token} companyId={company?.id} permissions={permissions} />}
@@ -3919,7 +4141,9 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     const fechaEmpresarial = fechaISOEnZona(new Date(), company.zona_horaria);
     return Object.fromEntries((module.fields ?? []).map((field) => {
       const existing = record?.[field.name];
-      const defaultValue = field.defaultValue ?? (['fecha', 'vigente_desde'].includes(field.name)
+      const defaultValue = field.name === 'moneda'
+        ? company.codigo_moneda
+        : field.defaultValue ?? (['fecha', 'vigente_desde'].includes(field.name)
         ? fechaEmpresarial
         : field.type === 'checkbox' ? false : '');
       return [field.name, existing !== undefined && existing !== null ? (field.type === 'checkbox' ? Boolean(existing) : String(existing)) : defaultValue];
@@ -3927,8 +4151,8 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
   });
   const [choices, setChoices] = useState({});
   const [lineItems, setLineItems] = useState(() => record?.detalles?.length
-    ? record.detalles.map((item) => ({ producto_id: String(item.producto_id), producto: item.producto ?? null, cantidad: String(item.cantidad ?? '1'), cantidad_bonificada: String(item.cantidad_bonificada ?? '0'), precio_unitario: String(item.precio_unitario ?? ''), porcentaje_descuento: String(item.porcentaje_descuento ?? '0') }))
-    : module.nestedItems ? [{ producto_id: '', cantidad: '1', cantidad_bonificada: '0', precio_unitario: '', porcentaje_descuento: '0' }] : []);
+    ? record.detalles.map((item) => ({ producto_id: String(item.producto_id), producto: item.producto ?? null, cantidad: String(item.cantidad ?? ''), cantidad_bonificada: String(item.cantidad_bonificada ?? ''), precio_unitario: String(item.precio_unitario ?? ''), porcentaje_descuento: String(item.porcentaje_descuento ?? '') }))
+    : module.nestedItems ? [{ producto_id: '', cantidad: '', cantidad_bonificada: '', precio_unitario: '', porcentaje_descuento: '' }] : []);
   const [installments, setInstallments] = useState(() => (record?.cuotas ?? []).map((item) => ({
     fecha_vencimiento: String(item.fecha_vencimiento ?? ''),
     porcentaje: String(item.porcentaje ?? ''),
@@ -3936,7 +4160,57 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
+  const [documentCurrency, setDocumentCurrency] = useState(() => record?.moneda ?? company.codigo_moneda);
+  const [cotizacionPrevia, setCotizacionPrevia] = useState(null);
+  const cotizacionPreviaRequest = useRef(0);
   const currentTaxCode = record?.tipo_afectacion_tributaria;
+
+  useEffect(() => {
+    if (module.id !== 'cotizaciones') return undefined;
+
+    const completo = Boolean(values.tercero_id && values.fecha && values.vigente_hasta)
+      && lineItems.length > 0
+      && lineItems.every((item) => item.producto_id && validPositiveQuantity(item.cantidad));
+
+    if (!completo) {
+      const timer = window.setTimeout(() => setCotizacionPrevia(null), 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    const idSolicitud = ++cotizacionPreviaRequest.current;
+    const timer = window.setTimeout(async () => {
+      setCotizacionPrevia({ estado: 'cargando' });
+      try {
+        const respuesta = await apiRequest('/cotizaciones/previsualizar', {
+          token,
+          method: 'POST',
+          body: {
+            tercero_id: Number(values.tercero_id),
+            lista_precio_id: values.lista_precio_id || null,
+            moneda: values.moneda || company.codigo_moneda,
+            fecha: values.fecha,
+            vigente_hasta: values.vigente_hasta,
+            tipo_cambio: values.tipo_cambio || null,
+            descuento_documento_porcentaje: values.descuento_documento_porcentaje || '0',
+            detalles: lineItems.map((item) => ({
+              producto_id: Number(item.producto_id),
+              cantidad: String(item.cantidad),
+              cantidad_bonificada: item.cantidad_bonificada || '0',
+              ...(canApplyDiscounts ? { porcentaje_descuento: item.porcentaje_descuento || '0' } : {}),
+            })),
+          },
+        });
+        if (idSolicitud === cotizacionPreviaRequest.current) setCotizacionPrevia({ estado: 'lista', datos: respuesta.previsualizacion });
+      } catch (requestError) {
+        if (idSolicitud === cotizacionPreviaRequest.current) setCotizacionPrevia({ estado: 'error', mensaje: requestError.message });
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      cotizacionPreviaRequest.current += 1;
+    };
+  }, [canApplyDiscounts, company.codigo_moneda, lineItems, module.id, token, values.descuento_documento_porcentaje, values.fecha, values.lista_precio_id, values.moneda, values.tercero_id, values.tipo_cambio, values.vigente_hasta]);
 
   function validationFor(path) {
     return fieldValidation(fieldErrors, path, `record-${module.id}`);
@@ -3981,12 +4255,15 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
   function change(field, event) {
     const value = field.type === 'checkbox' ? event.target.checked : event.target.value;
     clearValidation(field.name);
+    if (field.name === 'moneda') setDocumentCurrency(value);
     if (field.name === 'condicion_pago' && value === 'credito') {
       setInstallments((current) => current.length ? current : [{ fecha_vencimiento: '', porcentaje: '100' }]);
     }
     setValues((previous) => ({
       ...previous,
       [field.name]: value,
+      ...(field.name === 'fecha' && previous.fecha !== value && ['ventas', 'cotizaciones'].includes(module.id) ? { tipo_cambio: '' } : {}),
+      ...(field.name === 'moneda' && previous.moneda !== value ? { tipo_cambio: '' } : {}),
       ...(module.id === 'productos' && field.name === 'tipo' ? { controla_existencias: value === 'producto' } : {}),
     }));
   }
@@ -4022,16 +4299,16 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
           if (invalidQuantity) throw new Error('Las cantidades deben ser positivas y tener como máximo seis decimales.');
         }
         if (module.nestedItems.withBonus && canApplyDiscounts) {
-          const invalidBonus = lineItems.find((item) => !quantityPattern.test(String(item.cantidad_bonificada ?? '0'))
-            || quantityUnits(String(item.cantidad_bonificada ?? '0')) > quantityUnits(String(item.cantidad)));
+          const invalidBonus = lineItems.find((item) => !quantityPattern.test(String(item.cantidad_bonificada || '0'))
+            || quantityUnits(String(item.cantidad_bonificada || '0')) > quantityUnits(String(item.cantidad)));
           if (invalidBonus) throw new Error('La cantidad bonificada debe ser cero o mayor y no puede superar la cantidad total de la línea.');
         }
         body.detalles = lineItems.map((item) => ({
           producto_id: Number(item.producto_id),
           ...(module.nestedItems.withQuantity ? { cantidad: String(item.cantidad) } : {}),
-          ...(module.nestedItems.withBonus && canApplyDiscounts ? { cantidad_bonificada: String(item.cantidad_bonificada ?? '0') } : {}),
+          ...(module.nestedItems.withBonus && canApplyDiscounts ? { cantidad_bonificada: String(item.cantidad_bonificada || '0') } : {}),
           ...(module.nestedItems.withPrice ? { precio_unitario: String(item.precio_unitario) } : {}),
-          ...(module.nestedItems.withDiscount && canApplyDiscounts ? { porcentaje_descuento: String(item.porcentaje_descuento ?? '0') } : {}),
+          ...(module.nestedItems.withDiscount && canApplyDiscounts ? { porcentaje_descuento: String(item.porcentaje_descuento || '0') } : {}),
         }));
       }
       await onSubmit(body);
@@ -4043,35 +4320,58 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     } finally { setBusy(false); }
   }
 
+  const campos = module.fields.filter((field) => field.name !== 'descuento_documento_porcentaje' || canApplyDiscounts).map((field) => {
+    const esCampoTipoCambio = field.name === 'tipo_cambio' && ['ventas', 'cotizaciones'].includes(module.id);
+    if (esCampoTipoCambio && documentCurrency === company.codigo_moneda) return null;
+    const validation = validationFor(field.name);
+
+    return <Field key={field.name} label={field.label} required={field.required} inputId={validation.id} error={validation.message} errorId={validation.errorId} remoteControl={field.remoteSearch}>
+      {esCampoTipoCambio && documentCurrency === 'USD' && company.codigo_moneda === 'PEN' ? <TipoCambioSunatField
+        id={validation.id}
+        attributes={validation.attributes}
+        token={token}
+        fecha={values.fecha}
+        value={values.tipo_cambio}
+        disabled={busy}
+        onChange={(value) => change(field, { target: { value } })}
+      />
+        : esCampoTipoCambio ? <input id={validation.id} {...validation.attributes} inputMode="decimal" value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} placeholder={`Unidades de ${company.codigo_moneda} por 1 ${documentCurrency}`} />
+        : field.type === 'textarea' ? <textarea id={validation.id} {...validation.attributes} rows={field.json ? 5 : 3} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />
+        : field.type === 'checkbox' ? <span className="check-field"><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => change(field, event)} /><span>Sí, habilitar</span></span>
+          : field.type === 'select' && field.taxOptions && !canViewTax ? <input id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} maxLength="10" placeholder="Código de afectación" />
+        : field.type === 'select' && field.remoteSearch ? <SelectorRemoto
+          id={validation.id}
+          token={token}
+          endpoint={field.optionsEndpoint}
+          collectionKey={field.optionsKey}
+          optionLabel={field.optionLabel}
+          optionValue={field.optionValue}
+          label={field.label}
+          value={values[field.name]}
+          initialLabel={field.selectedLabelPath ? String(getValue(record, field.selectedLabelPath.split('.')) ?? '') : ''}
+          required={field.required}
+          optional={field.optional}
+          disabled={busy}
+          attributes={validation.attributes}
+          appearance={module.nestedItems ? 'chosen' : 'native'}
+          onChange={(value, seleccion) => {
+            change(field, { target: { value } });
+            if (field.name === 'lista_precio_id') {
+              const siguienteMoneda = seleccion?.moneda ?? company.codigo_moneda;
+              setDocumentCurrency(siguienteMoneda);
+              setValues((previous) => ({ ...previous, moneda: siguienteMoneda, tipo_cambio: '' }));
+            }
+          }}
+        />
+          : field.type === 'select' ? <select id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} disabled={busy || (module.id === 'cotizaciones' && field.name === 'moneda' && Boolean(values.lista_precio_id))}><option value="">{field.optional ? 'Sin asignar' : 'Selecciona una opción'}</option>{(field.options ?? choices[field.name] ?? []).map((option) => <option key={option[0]} value={option[0]}>{option[1]}</option>)}</select>
+              : <input id={validation.id} {...validation.attributes} type={field.type ?? 'text'} inputMode={field.inputMode} min={field.type === 'number' ? '0' : undefined} step={field.step} minLength={field.minLength} maxLength={field.maxLength} pattern={field.pattern} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />}
+    </Field>;
+  });
+
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-head"><div><span className="eyebrow">{module.id === 'cotizaciones' && record ? 'EDITAR BORRADOR' : record ? 'EDITAR REGISTRO' : 'NUEVO REGISTRO'}</span><h2 id="modal-title">{module.id === 'cotizaciones' ? record ? `Editar cotización ${record.numero}` : 'Nueva cotización' : record ? `Editar ${module.label.toLowerCase()}` : `Crear en ${module.label.toLowerCase()}`}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
-    <form className="stack-form modal-form" onSubmit={save}>{module.fields.filter((field) => field.name !== 'descuento_documento_porcentaje' || canApplyDiscounts).map((field) => {
-      const validation = validationFor(field.name);
-
-      return <Field key={field.name} label={field.label} required={field.required} inputId={validation.id} error={validation.message} errorId={validation.errorId} remoteControl={field.remoteSearch}>
-        {field.type === 'textarea' ? <textarea id={validation.id} {...validation.attributes} rows={field.json ? 5 : 3} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />
-          : field.type === 'checkbox' ? <span className="check-field"><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => change(field, event)} /><span>Sí, habilitar</span></span>
-            : field.type === 'select' && field.taxOptions && !canViewTax ? <input id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} maxLength="10" placeholder="Código de afectación" />
-          : field.type === 'select' && field.remoteSearch ? <SelectorRemoto
-            id={validation.id}
-            token={token}
-            endpoint={field.optionsEndpoint}
-            collectionKey={field.optionsKey}
-            optionLabel={field.optionLabel}
-            optionValue={field.optionValue}
-            label={field.label}
-            value={values[field.name]}
-            initialLabel={field.selectedLabelPath ? String(getValue(record, field.selectedLabelPath.split('.')) ?? '') : ''}
-            required={field.required}
-            optional={field.optional}
-            disabled={busy}
-            attributes={validation.attributes}
-            onChange={(value) => change(field, { target: { value } })}
-          />
-            : field.type === 'select' ? <select id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required}><option value="">{field.optional ? 'Sin asignar' : 'Selecciona una opción'}</option>{(field.options ?? choices[field.name] ?? []).map((option) => <option key={option[0]} value={option[0]}>{option[1]}</option>)}</select>
-                : <input id={validation.id} {...validation.attributes} type={field.type ?? 'text'} inputMode={field.inputMode} min={field.type === 'number' ? '0' : undefined} step={field.step} minLength={field.minLength} maxLength={field.maxLength} pattern={field.pattern} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />}
-      </Field>;
-    })}
+    <form className="stack-form modal-form" onSubmit={save}>
+      {module.nestedItems ? <fieldset className="document-header-fieldset"><legend>Cabecera del documento</legend><div className="document-header-grid">{campos}</div></fieldset> : campos}
       {['ventas', 'cotizaciones'].includes(module.id) && values.condicion_pago === 'credito' && <fieldset className="installments-fieldset"><legend>Programación de cuotas</legend><p className="installments-help">Las fechas deben ser posteriores a la fecha del documento y estar en orden. El backend calcula cada importe; aquí solo se envían fechas y porcentajes.</p>
         {installments.map((item, index) => {
           const fechaPath = `cuotas.${index}.fecha_vencimiento`;
@@ -4100,6 +4400,7 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
         const precioValidation = validationFor(precioPath);
         const descuentoValidation = validationFor(descuentoPath);
         const bonusValidation = validationFor(`detalles.${index}.cantidad_bonificada`);
+        const detalleCalculado = cotizacionPrevia?.datos?.detalles?.[index];
 
         return <div className={`line-item-row${module.nestedItems.withBonus ? ' bonus-line-item-row' : ''}`} key={`${module.id}-line-${index}`}>
           <div className="line-item-control"><SelectorRemoto
@@ -4114,6 +4415,7 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
             required
             disabled={busy}
             attributes={productoValidation.attributes}
+            appearance={module.nestedItems ? 'chosen' : 'native'}
             filtrarProductosComerciales={['ventas', 'cotizaciones'].includes(module.id)}
             onChange={(value, producto) => {
               clearValidation(productoPath);
@@ -4121,14 +4423,14 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
                 ? { ...entry, producto_id: value, producto }
                 : entry));
             }}
-          />{productoValidation.message && <span className="field-validation-error" id={productoValidation.errorId}>{productoValidation.message}</span>}</div>
-          {module.nestedItems.withQuantity && <div className="line-item-control"><input id={cantidadValidation.id} {...cantidadValidation.attributes} aria-label={`Cantidad de la línea ${index + 1}`} inputMode="decimal" value={item.cantidad} onChange={(event) => { clearValidation(cantidadPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, cantidad: event.target.value } : entry)); }} placeholder="Cantidad" />{cantidadValidation.message && <span className="field-validation-error" id={cantidadValidation.errorId}>{cantidadValidation.message}</span>}</div>}
+          />{productoValidation.message && <span className="field-validation-error" id={productoValidation.errorId}>{productoValidation.message}</span>}{module.id === 'cotizaciones' && <div className="quote-line-pricing" aria-live="polite"><span>Precio unitario · {cotizacionPrevia?.datos?.moneda ?? company.codigo_moneda}</span><strong>{detalleCalculado ? importeVisual(detalleCalculado.precio_unitario) : cotizacionPrevia?.estado === 'cargando' ? 'Calculando…' : 'Se obtiene del producto o lista'}</strong>{detalleCalculado && <small>Total de línea: {cotizacionPrevia.datos.moneda} {importeVisual(detalleCalculado.total)}</small>}</div>}</div>
+          {module.nestedItems.withQuantity && <div className="line-item-control"><label className="line-item-label" htmlFor={cantidadValidation.id}>Cantidad</label><input id={cantidadValidation.id} {...cantidadValidation.attributes} aria-label={`Cantidad de la línea ${index + 1}`} inputMode="decimal" value={item.cantidad} onChange={(event) => { clearValidation(cantidadPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, cantidad: event.target.value } : entry)); }} placeholder="Ej. 1" />{cantidadValidation.message && <span className="field-validation-error" id={cantidadValidation.errorId}>{cantidadValidation.message}</span>}</div>}
           {module.nestedItems.withBonus && canApplyDiscounts && <BonificacionCantidadField id={`bonus-cantidad-${module.id}-${index}`} value={item.cantidad_bonificada ?? '0'} disabled={busy} error={bonusValidation.message} errorId={bonusValidation.errorId} onChange={(event) => { clearValidation(`detalles.${index}.cantidad_bonificada`); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, cantidad_bonificada: event.target.value } : entry)); }} />}
-          {module.nestedItems.withPrice && <div className="line-item-control"><input id={precioValidation.id} {...precioValidation.attributes} aria-label={`Precio unitario de la línea ${index + 1}`} inputMode="decimal" value={item.precio_unitario} onChange={(event) => { clearValidation(precioPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, precio_unitario: event.target.value } : entry)); }} placeholder="Precio (p. ej. 12.50)" />{precioValidation.message && <span className="field-validation-error" id={precioValidation.errorId}>{precioValidation.message}</span>}</div>}
-          {module.nestedItems.withDiscount && canApplyDiscounts && <div className="line-item-control"><input id={descuentoValidation.id} {...descuentoValidation.attributes} aria-label={`Descuento de línea ${index + 1} en porcentaje`} inputMode="decimal" value={item.porcentaje_descuento} onChange={(event) => { clearValidation(descuentoPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, porcentaje_descuento: event.target.value } : entry)); }} placeholder="Desc. %" required />{descuentoValidation.message && <span className="field-validation-error" id={descuentoValidation.errorId}>{descuentoValidation.message}</span>}</div>}
+          {module.nestedItems.withPrice && <div className="line-item-control"><label className="line-item-label" htmlFor={precioValidation.id}>Precio unitario</label><input id={precioValidation.id} {...precioValidation.attributes} aria-label={`Precio unitario de la línea ${index + 1}`} inputMode="decimal" value={item.precio_unitario} onChange={(event) => { clearValidation(precioPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, precio_unitario: event.target.value } : entry)); }} placeholder="Ej. 12.50" />{precioValidation.message && <span className="field-validation-error" id={precioValidation.errorId}>{precioValidation.message}</span>}</div>}
+          {module.nestedItems.withDiscount && canApplyDiscounts && <div className="line-item-control"><label className="line-item-label" htmlFor={descuentoValidation.id}>Descuento (%)</label><input id={descuentoValidation.id} {...descuentoValidation.attributes} aria-label={`Descuento de línea ${index + 1} en porcentaje`} inputMode="decimal" value={item.porcentaje_descuento} onChange={(event) => { clearValidation(descuentoPath); setLineItems((previous) => previous.map((entry, itemIndex) => itemIndex === index ? { ...entry, porcentaje_descuento: event.target.value } : entry)); }} placeholder="Ej. 5" />{descuentoValidation.message && <span className="field-validation-error" id={descuentoValidation.errorId}>{descuentoValidation.message}</span>}</div>}
           <button type="button" className="remove-line" aria-label={`Quitar línea ${index + 1}`} onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => previous.filter((_, itemIndex) => itemIndex !== index)); }}>×</button>
         </div>;
-      })}<button type="button" className="action-link add-line" onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => [...previous, { producto_id: '', cantidad: '1', cantidad_bonificada: '0', precio_unitario: '', porcentaje_descuento: '0' }]); }}>+ Agregar línea</button><small className="decimal-note">La cantidad es física total. Las unidades bonificadas se despachan, pero no se cobran ni generan cuenta por cobrar. El documento confirmado se identifica expresamente como comercial no fiscal.</small></fieldset>}
+      })}<button type="button" className="action-link add-line" onClick={() => { clearValidationPrefix('detalles.'); setLineItems((previous) => [...previous, { producto_id: '', cantidad: '', cantidad_bonificada: '', precio_unitario: '', porcentaje_descuento: '' }]); }}>+ Agregar línea</button>{module.id === 'cotizaciones' && <section className="quote-totals-preview" aria-live="polite" aria-label="Totales calculados de la cotización"><div className="quote-totals-heading"><strong>Resumen de cotización</strong><span>{cotizacionPrevia?.datos?.moneda ?? company.codigo_moneda} · cálculo según catálogo y configuración empresarial</span></div>{cotizacionPrevia?.estado === 'lista' ? <><dl><div><dt>Subtotal</dt><dd>{cotizacionPrevia.datos.moneda} {importeVisual(cotizacionPrevia.datos.subtotal)}</dd></div><div><dt>Descuentos</dt><dd>{cotizacionPrevia.datos.moneda} {importeVisual(cotizacionPrevia.datos.total_descuento)}</dd></div><div><dt>Base imponible</dt><dd>{cotizacionPrevia.datos.moneda} {importeVisual(cotizacionPrevia.datos.base_imponible)}</dd></div><div><dt>Impuestos configurados (IGV cuando corresponda)</dt><dd>{cotizacionPrevia.datos.moneda} {importeVisual(cotizacionPrevia.datos.total_impuesto)}</dd></div><div className="quote-grand-total"><dt>Total</dt><dd>{cotizacionPrevia.datos.moneda} {importeVisual(cotizacionPrevia.datos.total)}</dd></div></dl><small>Vista previa calculada por la API. El servidor vuelve a calcular al guardar; este documento no es factura ni boleta.</small></> : cotizacionPrevia?.estado === 'cargando' ? <p role="status">Calculando precios e impuestos…</p> : cotizacionPrevia?.estado === 'error' ? <p className="quote-preview-error" role="status">No se pudo calcular: {cotizacionPrevia.mensaje}</p> : <p>Selecciona cliente, fechas, producto y cantidad para ver subtotal, base imponible, impuestos y total.</p>}</section>}<small className="decimal-note">La cantidad es física total. Las unidades bonificadas se despachan, pero no se cobran ni generan cuenta por cobrar. Los precios e importes calculados son de referencia comercial; la API los confirma al guardar.</small></fieldset>}
       <div className="form-actions"><button type="button" className="secondary-button" onClick={onClose}>Cancelar</button><button className="primary-button" disabled={busy}>{busy ? 'Guardando…' : 'Guardar registro'}</button></div></form>
   </section></div>;
 }

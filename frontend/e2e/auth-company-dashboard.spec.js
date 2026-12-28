@@ -9,6 +9,17 @@ import {
   navegarA,
 } from './navegacion-erp.js';
 
+async function seleccionarPrimeraOpcionRemota(dialog, etiqueta) {
+  const control = dialog.getByRole('combobox', { name: etiqueta, exact: true });
+  await control.focus();
+  const listboxId = await control.getAttribute('aria-controls');
+  await expect(dialog.locator(`#${listboxId} [role="option"]`).first()).toBeVisible();
+  await control.press('ArrowDown');
+  await control.press('Enter');
+  await expect(control).toHaveAttribute('aria-expanded', 'false');
+  return control;
+}
+
 const usuario = {
   id: 41,
   name: 'Jorge Campos',
@@ -87,7 +98,7 @@ const cotizacionImprimible = {
   cuotas: [],
 };
 
-async function interceptarApi(page, permisos, { politicaContableE2E = false, importacionesSelectorPaginasE2E = false, produccionSelectorPaginasE2E = false, demorarPrevisualizacionProduccionEmpresaAE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
+async function interceptarApi(page, permisos, { politicaContableE2E = false, importacionesSelectorPaginasE2E = false, produccionSelectorPaginasE2E = false, demorarPrevisualizacionProduccionEmpresaAE2E = false, fallarPermisosUnaVez = false, simularFalloPerfilEmpresaHastaReintentar = false, simularFalloSeriesHastaReintentar = false, simularFalloAfectacionesTributariasHastaReintentar = false, simularFalloIndicadorProductos = false, demorarIndicadorEmpresaA = false, demorarReporteFinancieroEmpresaA = false, demorarFacturasProveedorEmpresaA = false, demorarSaldosFavorEmpresaA = false, notaCreditoDisponibleEnSaldos = false, anticiposAplicablesDesdeReporte = false, reembolsosCobro = false, reembolsoReabreCuota = false, demorarAplicacionAnticipo = false, demorarResumenOperativoEmpresaA = false, resumenOperativoPorEmpresa = false, demorarServiciosDashboardEmpresaA = false, serviciosDashboardPorEmpresa = false, demorarProductosDespachadosEmpresaA = false, productosDespachadosPorEmpresa = false, simularFalloServicios = false, simularFalloInventario = false, fallarCargaPermisosRol = false, datosRolesResponsive = false, datosUsuariosAcciones = false, notaVentaRelacionadaE2E = false, saldoCuotaPrecargada = '75.00', empresas = [empresa], permisosPorEmpresa = {}, suscripcion = { estado: 'activa', puede_escribir: true, solo_lectura: false } } = {}) {
   const solicitudes = [];
   const selecciones = [];
   let intentosPermisos = 0;
@@ -994,6 +1005,10 @@ async function interceptarApi(page, permisos, { politicaContableE2E = false, imp
           ],
         }],
         devoluciones: [],
+        ...(notaVentaRelacionadaE2E ? {
+          nota_venta: { id: 55, numero: 'NV-000055', emitida_at: '2026-12-08' },
+          documentos_financieros: [{ id: 56, numero: 'DFV-000056', fecha: '2026-12-08', moneda: 'PEN', total: '118.00', cuenta_por_cobrar: { id: 57 } }],
+        } : { documentos_financieros: [] }),
       } });
     }
 
@@ -1802,6 +1817,111 @@ test('el texto visible del dashboard y navegación cumple contraste AA en navega
   expect(incumplimientos).toEqual([]);
 });
 
+test('el inicio usa superficies blancas y naranja accesible como acento', async ({ page }) => {
+  await interceptarApi(page, ['productos.ver']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+
+  const tema = await page.locator('.app-shell').evaluate((shell) => {
+    const sidebar = shell.querySelector('.erp-sidebar');
+    const inicio = sidebar.querySelector('.erp-nav-link.selected');
+    const tarjeta = shell.querySelector('.dashboard-page .stat-card');
+    return {
+      acento: getComputedStyle(shell).getPropertyValue('--blue').trim(),
+      fondoMenu: getComputedStyle(sidebar).backgroundColor,
+      fondoSeleccion: getComputedStyle(inicio).backgroundColor,
+      bordeTarjeta: getComputedStyle(tarjeta).borderTopColor,
+    };
+  });
+
+  expect(tema).toEqual({
+    acento: '#c45100',
+    fondoMenu: 'rgb(255, 255, 255)',
+    fondoSeleccion: 'rgb(255, 240, 228)',
+    bordeTarjeta: 'rgb(196, 81, 0)',
+  });
+
+  const enlaceModulo = page.locator('.quick-links button').first();
+  await expect(enlaceModulo.locator('svg.quick-link-icon[aria-hidden="true"]')).toHaveCount(1);
+  await expect(enlaceModulo.locator('span')).toHaveCount(0);
+});
+
+test('las gestiones empresariales conservan el mismo tema blanco y naranja de Inicio', async ({ page }) => {
+  await interceptarApi(page, ['ventas.ver', 'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear']);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+  await expect(page.getByRole('heading', { name: 'Cotizaciones de venta' })).toBeVisible();
+
+  const tema = await page.locator('.app-shell').evaluate((shell) => {
+    const sidebar = shell.querySelector('.erp-sidebar');
+    const gestion = sidebar.querySelector('.erp-nav-link[aria-current="page"]');
+    const accion = shell.querySelector('.content-page .primary-button');
+    const pestana = shell.querySelector('.erp-route-tabs a[aria-current="page"]');
+    return {
+      acento: getComputedStyle(shell).getPropertyValue('--blue').trim(),
+      fondoMenu: getComputedStyle(sidebar).backgroundColor,
+      fondoTrabajo: getComputedStyle(shell.querySelector('.main-area')).backgroundColor,
+      fondoSeleccion: getComputedStyle(gestion).backgroundColor,
+      fondoAccion: getComputedStyle(accion).backgroundColor,
+      colorPestana: getComputedStyle(pestana).color,
+      bordePestana: getComputedStyle(pestana).borderBottomColor,
+    };
+  });
+
+  expect(tema).toEqual({
+    acento: '#c45100',
+    fondoMenu: 'rgb(255, 255, 255)',
+    fondoTrabajo: 'rgb(255, 255, 255)',
+    fondoSeleccion: 'rgb(255, 240, 228)',
+    fondoAccion: 'rgb(196, 81, 0)',
+    colorPestana: 'rgb(159, 61, 0)',
+    bordePestana: 'rgb(196, 81, 0)',
+  });
+});
+
+test('el inicio carga primero los indicadores y después inicia los paneles detallados', async ({ page }) => {
+  await interceptarApi(page, ['terceros.ver', 'caja.ver']);
+  let marcarConsultaPendiente;
+  let liberarConsultaPendiente;
+  let marcarTesoreriaIniciada;
+  let tesoreriaIniciada = false;
+  const consultaPendiente = new Promise((resolve) => { marcarConsultaPendiente = resolve; });
+  const consultaTesoreria = new Promise((resolve) => { marcarTesoreriaIniciada = resolve; });
+  const esperaParaLiberar = new Promise((resolve) => { liberarConsultaPendiente = resolve; });
+
+  await page.route(
+    (url) => url.pathname.endsWith('/api/terceros') && url.searchParams.get('por_pagina') === '1',
+    async (route) => {
+      marcarConsultaPendiente();
+      await esperaParaLiberar;
+      await route.fallback();
+    },
+  );
+  await page.route('**/api/tesoreria/saldos', async (route) => {
+    tesoreriaIniciada = true;
+    marcarTesoreriaIniciada();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ saldos_tesoreria: {
+        cajas: [{ caja_id: 1, caja: 'Caja de prueba', sesion_caja_id: 1, moneda: 'PEN', saldo: '150.00' }],
+        cuentas_bancarias: [],
+      } }),
+    });
+  });
+
+  try {
+    await iniciarSesionYSeleccionarEmpresa(page);
+    await consultaPendiente;
+    expect(tesoreriaIniciada).toBe(false);
+  } finally {
+    liberarConsultaPendiente();
+  }
+
+  await expect(page.locator('.stat-card').first().locator('strong')).toHaveText('1');
+  await consultaTesoreria;
+  await expect(page.getByTestId('tesoreria-total-PEN')).toContainText('PEN 150.00');
+});
+
 test('los formularios y reportes visibles cumplen contraste AA', async ({ page }) => {
   test.setTimeout(120_000);
   const permisos = [
@@ -1999,9 +2119,17 @@ test('el dashboard restringe saldos y antiguedad por empresa y permiso activo', 
   await expect(antiguedad.getByText('PEN 5.00', { exact: true })).toBeVisible();
   await expect(antiguedad.getByText('PEN 10.00', { exact: true })).toBeVisible();
   await expect(antiguedad.getByText('No vencido', { exact: true })).toBeVisible();
+  const graficoAntiguedad = antiguedad.getByRole('img', { name: /Distribución de antigüedad de cuentas por pagar en PEN/ });
+  await expect(graficoAntiguedad).toBeVisible();
+  await expect(graficoAntiguedad.locator('.dashboard-aging-segment')).toHaveCount(5);
   let proximosVencimientos = page.locator('.upcoming-due-summary');
   await expect(proximosVencimientos.getByText('Por pagar', { exact: true })).toBeVisible();
   await expect(proximosVencimientos.getByText('PEN 75.00', { exact: true })).toBeVisible();
+  await expect(proximosVencimientos.getByTestId('dashboard-due-bars').getByRole('img', { name: 'Por pagar: PEN 75.00' })).toBeVisible();
+  const filaVencimiento = proximosVencimientos.getByTestId('dashboard-due-bars').locator('.dashboard-mini-bar-row').first();
+  const etiquetaVencimiento = await filaVencimiento.locator('.dashboard-mini-bar-label').boundingBox();
+  const detalleVencimiento = await filaVencimiento.locator('small').boundingBox();
+  expect(etiquetaVencimiento.y + etiquetaVencimiento.height).toBeLessThanOrEqual(detalleVencimiento.y + 1);
   await expect(proximosVencimientos.getByText('Por cobrar', { exact: true })).toHaveCount(0);
   const solicitudVencimientosA = api.solicitudes.find(({ path, query }) => path === '/api/reportes/vencimientos'
     && new URLSearchParams(query).get('tipo') === 'pagar');
@@ -2215,7 +2343,10 @@ test('el dashboard resume productos despachados por empresa y moneda con permiso
   await expect(resumen.getByText('PEN 100.00', { exact: true })).toBeVisible();
   await expect(resumen.getByText('USD 30.00', { exact: true })).toBeVisible();
   await expect(resumen.locator('[data-testid="producto-despachado-dashboard"]')).toHaveCount(2);
-  await expect(resumen.getByText(/no ingresos, ventas confirmadas ni utilidad/)).toBeVisible();
+  await expect(resumen.getByTestId('dashboard-top-product-bars').locator('.dashboard-mini-bar-group')).toHaveCount(2);
+  await expect(resumen.getByTestId('dashboard-top-product-bars').getByRole('img', { name: 'Producto de empresa A: PEN 100.00' })).toBeVisible();
+  await expect(resumen.getByText(/no es ingreso confirmado/)).toBeVisible();
+  await expect(resumen.getByTestId('dashboard-top-product-bars').getByRole('img', { name: 'Producto de empresa A: PEN 100.00' })).toBeVisible();
 
   const consultasA = api.solicitudes.filter(({ path, empresa_id_efectiva }) => path === '/api/reportes/ventas' && empresa_id_efectiva === empresa.id);
   expect(consultasA.length).toBeGreaterThan(0);
@@ -2286,10 +2417,11 @@ test('el dashboard muestra existencias valorizadas con permiso de inventario sin
   await iniciarSesionYSeleccionarEmpresa(page);
 
   const inventario = page.locator('.inventory-valuation-summary');
-  await expect(inventario.getByText('Productos con stock · 2', { exact: true })).toBeVisible();
+  await expect(inventario.getByTestId('dashboard-inventory-metrics').locator('.dashboard-metric-tile').first()).toContainText('Productos con stock');
+  await expect(inventario.getByTestId('dashboard-inventory-metrics').locator('.dashboard-metric-tile').first().locator('strong')).toHaveText('2');
   await expect(inventario.getByText('PEN 300.00', { exact: true })).toBeVisible();
   await expect(page.locator('.operational-flow-summary')).toHaveCount(0);
-  await expect(inventario.getByText(/unidades de medida distintas/)).toBeVisible();
+  await expect(inventario.getByTestId('dashboard-inventory-metrics').getByText(/Costo promedio · preliminar/)).toBeVisible();
   const resumenes = api.solicitudes.filter(({ path }) => path === '/api/reportes/resumen');
   expect(resumenes.length).toBeGreaterThan(0);
   for (const solicitud of resumenes) {
@@ -2489,8 +2621,10 @@ test('la navegación empresarial conserva sus módulos y se puede recorrer en m�
   await expect(page.getByRole('main')).toBeFocused();
 });
 
-test('los grupos y las pestañas conservan la ruta hash y el estado activo', async ({ page }) => {
-  await interceptarApi(page, ['ventas.ver', 'ventas.cotizaciones.ver']);
+test('las gestiones comerciales unificadas conservan ruta, pestañas y permisos', async ({ page }) => {
+  await interceptarApi(page, [
+    'ventas.ver', 'ventas.cotizaciones.ver', 'ventas.documentos_financieros.ver', 'cuentas_por_cobrar.ver',
+  ]);
   await iniciarSesionYSeleccionarEmpresa(page);
 
   const grupoComercial = grupoNavegacion(page, 'Comercial');
@@ -2511,13 +2645,29 @@ test('los grupos y las pestañas conservan la ruta hash y el estado activo', asy
   await expect(grupoComercial).toHaveAttribute('aria-expanded', 'true');
   await expect(enlaceNavegacion(page, 'Cotizaciones')).toHaveAttribute('aria-current', 'page');
 
-  const pestañas = page.getByRole('navigation', { name: 'Secciones de Comercial' });
-  const pestañaPedidos = pestañas.getByRole('link', { name: 'Pedidos', exact: true });
-  await expect(pestañaPedidos).toBeVisible();
-  await pestañaPedidos.click();
-  await expect(page).toHaveURL(/#\/comercial\/pedidos$/);
-  await expect(pestañaPedidos).toHaveAttribute('aria-current', 'page');
-  await expect(enlaceNavegacion(page, 'Ventas')).toHaveAttribute('aria-current', 'page');
+  const pestanas = page.getByRole('navigation', { name: 'Secciones de Comercial' });
+  const pestanaPedidosNotas = pestanas.getByRole('link', { name: 'Pedidos y notas de venta', exact: true });
+  await expect(pestanaPedidosNotas).toBeVisible();
+  await pestanaPedidosNotas.click();
+  await expect(page).toHaveURL(/#\/comercial\/pedidos-y-notas-de-venta$/);
+  await expect(pestanaPedidosNotas).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Pedidos', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Notas de venta generadas', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Notas de venta internas' })).toBeVisible();
+
+  await navegarA(page, 'Facturación');
+  const pestanaDocumentos = page.getByRole('tab', { name: 'Documentos de venta', exact: true });
+  const pestanaCredito = page.getByRole('tab', { name: 'Notas de crédito', exact: true });
+  const pestanaDebito = page.getByRole('tab', { name: 'Notas de débito', exact: true });
+  await expect(pestanaDocumentos).toHaveAttribute('aria-selected', 'true');
+  await pestanaCredito.click();
+  await expect(pestanaCredito).toHaveAttribute('aria-selected', 'true');
+  await pestanaCredito.focus();
+  await page.keyboard.press('End');
+  await expect(pestanaDebito).toHaveAttribute('aria-selected', 'true');
+  await expect(pestanaDebito).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(pestanaDocumentos).toHaveAttribute('aria-selected', 'true');
 });
 
 test('el menú móvil mantiene las etiquetas en una línea y usa un fondo claro legible', async ({ page }) => {
@@ -2528,7 +2678,8 @@ test('el menú móvil mantiene las etiquetas en una línea y usa un fondo claro 
   await page.getByRole('button', { name: 'Abrir menú de navegación' }).click();
   const sidebar = page.locator('#erp-sidebar');
   await expect(sidebar).toBeVisible();
-  await expect(sidebar).toHaveCSS('background-color', 'rgb(237, 242, 248)');
+  await expect(sidebar).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(sidebar.locator('.erp-nav-link[aria-current="page"]')).toHaveCSS('background-color', 'rgb(255, 240, 228)');
   await grupoNavegacion(page, 'Comercial').click();
 
   const etiqueta = enlaceNavegacion(page, 'Notas de venta').locator('.erp-nav-label');
@@ -2544,6 +2695,33 @@ test('el menú móvil mantiene las etiquetas en una línea y usa un fondo claro 
   expect(medidas.ajusteLinea).toBe('nowrap');
   expect(medidas.altura).toBeLessThanOrEqual(medidas.altoMaximo);
   expect(medidas.anchoContenido).toBeLessThanOrEqual(medidas.anchoDisponible + 1);
+});
+
+test('las acciones de cotizaciones son solo iconos y conservan nombres accesibles', async ({ page }) => {
+  await interceptarApi(page, [
+    'ventas.cotizaciones.ver',
+    'ventas.cotizaciones.registrar_respuesta',
+    'ventas.cotizaciones.anular',
+    'ventas.cotizaciones.editar',
+  ]);
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+
+  for (const etiqueta of [
+    'Aceptar Cotización COT-000071',
+    'Rechazar Cotización COT-000071',
+    'Anular Cotización COT-000071',
+    'Ver detalle de Cotización COT-000071',
+    'Editar Cotización COT-000071',
+  ]) {
+    const boton = page.getByRole('button', { name: etiqueta, exact: true });
+    await expect(boton).toBeVisible();
+    await expect(boton.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+    await expect(boton.locator('span')).toHaveCount(0);
+    await expect(boton).toHaveAttribute('title', etiqueta);
+  }
+
+  await expect(page.getByRole('button', { name: 'Aceptar Cotización COT-000071', exact: true })).toHaveCSS('color', 'rgb(159, 61, 0)');
 });
 
 test('la navegación móvil funciona con teclado y cierra por backdrop o Escape devolviendo el foco', async ({ page }) => {
@@ -3211,6 +3389,259 @@ test('los formularios de facturas de proveedor y cotizaciones son utilizables en
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 });
 
+test('la cotizacion separa cabecera y detalle, y usa selectores buscables compactos en escritorio', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await interceptarApi(page, [
+    'ventas.ver', 'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'ventas.descuentos.aplicar',
+    'terceros.ver', 'productos.ver', 'test.remote.selectors',
+  ]);
+  await page.route('**/api/cotizaciones/previsualizar', async (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ previsualizacion: {
+      moneda: 'PEN', subtotal: '20.0000000000', total_descuento: '0.0000000000', base_imponible: '20.0000000000', total_impuesto: '3.6000000000', total: '23.6000000000',
+      detalles: [{ precio_unitario: '10.00', total: '23.60' }],
+    } }),
+  }));
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.document-header-fieldset > legend')).toHaveText('Cabecera del documento');
+  await expect(dialog.locator('.line-items-fieldset > legend')).toHaveText('Productos y servicios cotizados');
+  await expect(dialog.locator('.selector-remoto-chosen')).toHaveCount(3);
+  await expect(dialog.locator('.selector-remoto-chosen select')).toHaveCount(0);
+  await expect(dialog.getByRole('textbox', { name: 'Tipo de cambio SUNAT, venta, PEN por USD' })).toHaveCount(0);
+  await expect(dialog.getByRole('textbox', { name: 'Cantidad de la línea 1' })).toHaveValue('');
+  await expect(dialog.getByRole('textbox', { name: 'Descuento de línea 1 en porcentaje' })).toHaveValue('');
+  await expect(dialog.getByRole('textbox', { name: 'Unidades bonificadas' })).toHaveValue('');
+
+  const cliente = dialog.getByRole('combobox', { name: 'Cliente', exact: true });
+  await cliente.fill('Cliente');
+  await expect(dialog.getByRole('option', { name: /Cliente p/ }).first()).toBeVisible();
+  await cliente.press('ArrowDown');
+  await cliente.press('Enter');
+  await expect(cliente).toHaveAttribute('aria-expanded', 'false');
+
+  const producto = dialog.getByRole('combobox', { name: 'Producto de la línea 1', exact: true });
+  await producto.fill('Servicio remoto');
+  await expect(dialog.getByRole('option', { name: /SRV-266/ })).toBeVisible();
+  await producto.press('ArrowDown');
+  await producto.press('Enter');
+  await dialog.getByLabel('Vigente hasta').fill('2026-12-31');
+  await dialog.getByRole('textbox', { name: 'Cantidad de la línea 1' }).fill('2');
+  await expect(dialog.getByText('Precio unitario · PEN')).toBeVisible();
+  await expect(dialog.getByText('Base imponible', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Impuestos configurados (IGV cuando corresponda)', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('10.00', { exact: true })).toBeVisible();
+  await expect(dialog.locator('.quote-grand-total')).toContainText('PEN 23.60');
+
+  for (const viewport of [{ width: 1366, height: 768 }, { width: 1920, height: 1080 }, { width: 2560, height: 1440 }]) {
+    await page.setViewportSize(viewport);
+    const medidas = await dialog.evaluate((modal) => ({
+      alturaContenido: modal.scrollHeight,
+      alturaVisible: modal.clientHeight,
+    }));
+    expect(medidas.alturaContenido - medidas.alturaVisible, `sin desplazamiento vertical a ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(2);
+  }
+});
+
+test('la gestión comercial muestra las notas de crédito y aclara qué documentos aún no son fiscales', async ({ page }) => {
+  await interceptarApi(page, ['cuentas_por_cobrar.ver', 'ventas.documentos_financieros.ver']);
+  await page.route('**/api/notas-credito-venta**', async (route) => {
+    const url = new URL(route.request().url());
+    const detalle = url.pathname.endsWith('/401');
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(detalle ? { nota_credito: {
+        id: 401, numero: 'NC-000401', fecha: '2026-12-27', naturaleza: 'comercial_no_fiscal', moneda: 'PEN',
+        importe_total: '20.00', importe_aplicado: '15.00', saldo_favor_disponible: '5.00', devolucion_venta_id: 91,
+        cliente: { razon_social: 'Cliente de prueba' }, devolucion: { numero: 'DEV-000091' }, usuario_registra: { name: 'Operador' },
+        detalles: [{ id: 1, codigo_producto: 'SKU-1', nombre_producto: 'Producto devuelto', cantidad: '2.000000', importe_total: '20.00' }],
+      } } : { notas_credito: { data: [{
+        id: 401, numero: 'NC-000401', fecha: '2026-12-27', naturaleza: 'comercial_no_fiscal', moneda: 'PEN',
+        importe_total: '20.00', importe_aplicado: '15.00', saldo_favor_disponible: '5.00', reversion: null,
+        cliente: { razon_social: 'Cliente de prueba' },
+      }], current_page: 1, last_page: 1, total: 1 } }),
+    });
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Notas de crédito comerciales');
+  await expect(page.getByRole('heading', { name: 'Notas de crédito comerciales' })).toBeVisible();
+  await page.getByRole('button', { name: /Ver nota de crédito/ }).click();
+  await expect(page.getByRole('heading', { name: 'NC-000401' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('DEV-000091');
+  await expect(page.getByRole('dialog')).toContainText('Saldo disponible');
+  await page.getByRole('button', { name: 'Cerrar' }).click();
+  await navegarA(page, 'Documentos financieros (no fiscales)');
+  await expect(page.getByRole('heading', { name: 'Documentos financieros (no fiscales)' })).toBeVisible();
+  await expect(page.getByText(/Facturas y boletas electrónicas reales no están habilitadas/)).toBeVisible();
+});
+
+test('cotizacion en USD obtiene automaticamente la tasa venta oficial BCRPData SBS', async ({ page }) => {
+  await interceptarApi(page, [
+    'ventas.ver', 'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'terceros.ver', 'productos.ver',
+  ]);
+  const consultasTipoCambio = [];
+  await page.route('**/api/listas-precios**', async (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ listas_precios: { data: [{ id: 44, nombre: 'Lista USD', moneda: 'USD', activo: true }], total: 1 } }),
+  }));
+  await page.route('**/api/ventas/tipo-cambio/sunat**', async (route) => {
+    const url = new URL(route.request().url());
+    const fecha = url.searchParams.get('fecha');
+    consultasTipoCambio.push({ url: route.request().url(), authorization: route.request().headers().authorization });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ tipo_cambio: {
+        moneda_origen: 'USD', moneda_destino: 'PEN', fecha_solicitada: fecha, fecha_publicada: fecha === '2026-12-28' ? '2026-12-27' : '2026-12-26',
+        compra: '3.4150', venta: '3.4250', fuente: 'BCRPData-SBS', estado: 'sin_publicacion', resolucion: 'ultima_publicacion_anterior_explicita',
+      } }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+  const dialog = page.getByRole('dialog');
+  const lista = dialog.getByRole('combobox', { name: 'Lista de precios (opcional)', exact: true });
+  await lista.fill('Lista USD');
+  await expect(dialog.getByRole('option', { name: 'Lista USD' })).toBeVisible();
+  await lista.press('ArrowDown');
+  await lista.press('Enter');
+
+  await dialog.getByLabel('Fecha').fill('2026-12-27');
+  await expect(dialog.getByRole('combobox', { name: 'Moneda' })).toHaveValue('USD');
+  const tasaAplicada = dialog.getByRole('textbox', { name: 'Tipo de cambio oficial de venta, PEN por USD' });
+  await expect(tasaAplicada).toHaveValue('3.4250');
+  await expect(dialog.getByRole('status')).toContainText('BCRPData');
+  await expect(dialog.getByRole('status')).toContainText('última publicación anterior a 2026-12-27');
+  await expect(dialog.getByRole('status')).toContainText('2026-12-26');
+  await expect(tasaAplicada).toHaveAttribute('readonly', '');
+  expect(consultasTipoCambio.length).toBeGreaterThan(0);
+  const consulta = new URL(consultasTipoCambio.at(-1).url);
+  expect(consulta.searchParams.get('fecha')).toBe('2026-12-27');
+  expect(consulta.searchParams.get('moneda')).toBe('USD');
+  expect(consulta.searchParams.has('empresa_id')).toBe(false);
+  expect(consultasTipoCambio.at(-1).authorization).toBe('Bearer pat-ui-e2e');
+
+  await dialog.getByLabel('Fecha').fill('2026-12-28');
+  await expect(tasaAplicada).toHaveValue('3.4250');
+  await expect(dialog.getByRole('status')).toContainText('última publicación anterior a 2026-12-28');
+  await expect(dialog.getByRole('status')).toContainText('2026-12-27');
+  await expect.poll(() => consultasTipoCambio.length).toBeGreaterThan(1);
+  expect(new URL(consultasTipoCambio.at(-1).url).searchParams.get('fecha')).toBe('2026-12-28');
+});
+
+test('la gestion de tipos de cambio consulta el historial y actualiza solo desde la fuente oficial', async ({ page }) => {
+  await interceptarApi(page, ['configuracion.ver', 'configuracion.gestionar']);
+  const solicitudes = [];
+  await page.route('**/api/tipos-cambio**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    solicitudes.push({ method: request.method(), url: request.url(), body: request.postDataJSON() });
+    if (request.method() === 'POST') {
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ message: 'Historial sincronizado.', actualizacion: { fuente: 'BCRPData-SBS', filas_publicadas: 20 } }),
+      });
+    }
+
+    const fecha = url.searchParams.get('fecha');
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        consulta: fecha === '2026-12-28'
+          ? { fecha_solicitada: fecha, moneda_origen: 'USD', moneda_destino: 'PEN', estado: 'sin_publicacion', tasa_compra: null, tasa_venta: null, fecha_publicada: null, fuente: 'BCRPData-SBS', publicacion_anterior: { fecha: '2026-12-26', tasa_compra: '3.4150000000', tasa_venta: '3.4250000000', fuente: 'BCRPData-SBS' } }
+          : { fecha_solicitada: fecha, moneda_origen: 'USD', moneda_destino: 'PEN', estado: 'publicada', tasa_compra: '3.4150000000', tasa_venta: '3.4250000000', fecha_publicada: fecha, fuente: 'BCRPData-SBS' },
+        historial: { data: [{ fecha: '2026-12-26', moneda_origen: 'USD', tasa_compra: '3.4150000000', tasa_venta: '3.4250000000', fuente: 'BCRPData-SBS', fecha_actualizacion: '2026-12-28T12:00:00-05:00', serie_compra: 'PD04639PD', serie_venta: 'PD04640PD' }] },
+      }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Tipos de cambio');
+  await expect(page.getByRole('heading', { name: 'Tipos de cambio' })).toBeVisible();
+  const fecha = page.getByLabel('Fecha de consulta');
+  await fecha.fill('2026-12-28');
+  await page.getByRole('button', { name: 'Consultar fecha' }).click();
+  await expect(page.getByText('SIN PUBLICACIÓN EN LA FECHA')).toBeVisible();
+  await expect(page.getByText('2026-12-26', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('Referencia anterior · publicada 2026-12-26')).toBeVisible();
+  await expect(page.getByText('Venta: 3.4250000000')).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Historial oficial de tipos de cambio' })).toContainText('3.4250000000');
+
+  await page.getByLabel('Actualizar periodo desde fuente oficial').fill('2026-12');
+  await page.getByRole('button', { name: 'Actualizar publicación' }).click();
+  await expect(page.locator('.notice.success')).toContainText('Historial sincronizado');
+  const actualizacion = solicitudes.find((solicitud) => solicitud.method === 'POST');
+  expect(actualizacion?.body).toEqual({ anio: 2026, mes: 12 });
+  expect(actualizacion?.body).not.toHaveProperty('tasa_compra');
+  expect(actualizacion?.body).not.toHaveProperty('tasa_venta');
+  expect(actualizacion?.body).not.toHaveProperty('empresa_id');
+});
+
+test('cotizacion no permite una tasa manual cuando SUNAT no esta disponible', async ({ page }) => {
+  const consultasFallidas = [];
+  await interceptarApi(page, [
+    'ventas.ver', 'ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'terceros.ver', 'productos.ver',
+  ]);
+  await page.route('**/api/listas-precios**', async (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ listas_precios: { data: [{ id: 45, nombre: 'Lista USD manual', moneda: 'USD', activo: true }], total: 1 } }),
+  }));
+  await page.route('**/api/ventas/tipo-cambio/sunat**', async (route) => {
+    consultasFallidas.push(route.request().url());
+    return route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'No se pudo consultar el tipo de cambio publicado por SUNAT.' }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+  const dialog = page.getByRole('dialog');
+  const lista = dialog.getByRole('combobox', { name: 'Lista de precios (opcional)', exact: true });
+  await lista.fill('Lista USD manual');
+  await expect(dialog.getByRole('option', { name: 'Lista USD manual' })).toBeVisible();
+  await lista.press('ArrowDown');
+  await lista.press('Enter');
+
+  const tasaAplicada = dialog.getByRole('textbox', { name: 'Tipo de cambio oficial de venta, PEN por USD' });
+  await expect(dialog.getByRole('status')).toContainText('No se pudo consultar');
+  const intentosAntesDeReintentar = consultasFallidas.length;
+  await dialog.getByRole('button', { name: 'Reintentar consulta' }).click();
+  await expect.poll(() => consultasFallidas.length).toBeGreaterThan(intentosAntesDeReintentar);
+  await expect(dialog.getByRole('status')).toContainText('No se pudo consultar');
+  await expect(tasaAplicada).toHaveAttribute('readonly', '');
+  await expect(tasaAplicada).toBeDisabled();
+});
+
+test('la nota interna queda vinculada al detalle del pedido', async ({ page }) => {
+  await interceptarApi(page, ['ventas.ver'], { notaVentaRelacionadaE2E: true });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Pedidos y notas de venta');
+  await page.getByRole('combobox', { name: 'Filtrar ventas por estado' }).selectOption('despachado');
+  await page.getByRole('button', { name: 'Ver detalle de Pedido PV-000321' }).click();
+  const pedidoDialog = page.getByRole('dialog');
+  await expect(pedidoDialog.getByRole('heading', { name: /Nota de venta interna NV-000055/ })).toBeVisible();
+  await expect(pedidoDialog.getByRole('heading', { name: 'Seguimiento de facturación' })).toBeVisible();
+  await expect(pedidoDialog.getByText('DFV-000056')).toBeVisible();
+  await pedidoDialog.getByRole('button', { name: 'Ver nota interna' }).click();
+  await expect(page.getByRole('heading', { name: 'NV-000055' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toContainText('PV-000055');
+});
+
 test('las listas comerciales y financieras mantienen sus tablas en movil', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await interceptarApi(page, [
@@ -3807,9 +4238,9 @@ test('asocia errores 422 de líneas comerciales al renglón enviado por la API',
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
+  await seleccionarPrimeraOpcionRemota(dialog, 'Cliente');
   await dialog.getByLabel('Fecha').fill('2026-12-08');
-  await dialog.getByLabel('Producto de la línea 1', { exact: true }).selectOption('66');
+  await seleccionarPrimeraOpcionRemota(dialog, 'Producto de la línea 1');
   const cantidad = dialog.getByLabel('Cantidad de la línea 1');
   await cantidad.fill('1');
   await dialog.getByRole('button', { name: 'Guardar registro' }).click();
@@ -3834,9 +4265,9 @@ test('envía la cantidad bonificada explícita en el pedido y conserva las unida
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Cliente', { exact: true }).selectOption('77');
+  await seleccionarPrimeraOpcionRemota(dialog, 'Cliente');
   await dialog.getByLabel('Fecha').fill('2026-12-08');
-  await dialog.getByLabel('Producto de la línea 1', { exact: true }).selectOption('166');
+  await seleccionarPrimeraOpcionRemota(dialog, 'Producto de la línea 1');
   await dialog.getByLabel('Cantidad de la línea 1').fill('5');
   await dialog.getByLabel('Unidades bonificadas').fill('2');
   await dialog.getByRole('button', { name: 'Guardar registro' }).click();
@@ -7583,7 +8014,18 @@ test('nombra las acciones de cada serie de documentos y expone la tabla a lector
   await expect(table.getByRole('button', { name: 'Activar serie PV01' })).toBeVisible();
   await expect(table.getByRole('button', { name: 'Usar por defecto la serie C001' })).toBeVisible();
   await expect(table.getByRole('button', { name: 'Desactivar serie C001' })).toBeVisible();
-  await expect(table.getByRole('button', { name: 'Guardar dígitos de serie C001' })).toBeDisabled();
+  const acciones = [
+    table.getByRole('button', { name: 'Activar serie PV01' }),
+    table.getByRole('button', { name: 'Usar por defecto la serie C001' }),
+    table.getByRole('button', { name: 'Desactivar serie C001' }),
+    table.getByRole('button', { name: 'Guardar dígitos de serie C001' }),
+  ];
+  for (const boton of acciones) {
+    await expect(boton.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+    await expect(boton.locator('span')).toHaveCount(0);
+    await expect(boton).toHaveAttribute('title', await boton.getAttribute('aria-label'));
+  }
+  await expect(acciones[3]).toBeDisabled();
 });
 
 test('bloquea la administración de series si falla la carga inicial y permite recuperarla', async ({ page }) => {

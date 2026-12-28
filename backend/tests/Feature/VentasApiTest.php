@@ -12,8 +12,10 @@ use App\Models\Producto;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use LogicException;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -40,6 +42,72 @@ class VentasApiTest extends TestCase
         $this->registrar->setPermissionsTeamId(null);
 
         parent::tearDown();
+    }
+
+    public function test_consulta_tipo_de_cambio_sunat_usa_la_publicacion_mas_reciente_aplicable_y_devuelve_compra_y_venta(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        Http::fake([
+            'https://estadisticas.bcrp.gob.pe/estadisticas/series/api/PD04639PD-PD04640PD/json/*' => Http::response([
+                'config' => ['series' => [
+                    ['name' => 'Tipo de cambio - TC Sistema bancario SBS (S/ por US$) - Compra'],
+                    ['name' => 'Tipo de cambio - TC Sistema bancario SBS (S/ por US$) - Venta'],
+                ]],
+                'periods' => [
+                    ['name' => '24.Dic.26', 'values' => ['3.410', '3.420']],
+                    ['name' => '25.Dic.26', 'values' => ['n.d.', 'n.d.']],
+                    ['name' => '26.Dic.26', 'values' => ['3.415', '3.425']],
+                ],
+            ]),
+        ]);
+
+        $this->solicitudConToken($token)->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=USD')
+            ->assertOk()
+            ->assertJsonPath('tipo_cambio.moneda_origen', 'USD')
+            ->assertJsonPath('tipo_cambio.moneda_destino', 'PEN')
+            ->assertJsonPath('tipo_cambio.fecha_solicitada', '2026-12-27')
+            ->assertJsonPath('tipo_cambio.fecha_publicada', '2026-12-26')
+            ->assertJsonPath('tipo_cambio.compra', '3.4150000000')
+            ->assertJsonPath('tipo_cambio.venta', '3.4250000000')
+            ->assertJsonPath('tipo_cambio.fuente', 'BCRPData-SBS')
+            ->assertJsonPath('tipo_cambio.estado', 'sin_publicacion')
+            ->assertJsonPath('tipo_cambio.resolucion', 'ultima_publicacion_anterior_explicita');
+
+        $this->solicitudConToken($token)->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-25&moneda=USD')
+            ->assertOk()
+            ->assertJsonPath('tipo_cambio.fecha_publicada', '2026-12-24')
+            ->assertJsonPath('tipo_cambio.compra', '3.4100000000');
+
+        Http::assertSent(fn (HttpRequest $request): bool => $request->method() === 'GET'
+            && str_contains($request->url(), 'estadisticas/series/api/PD04639PD-PD04640PD/json/2026-12-01/2026-12-28'));
+    }
+
+    public function test_consulta_tipo_de_cambio_sunat_requiere_autenticacion_y_responde_controladamente_si_no_hay_publicacion_parseable(): void
+    {
+        $this->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=USD')->assertUnauthorized();
+
+        [, , $token] = $this->prepararAdministrador();
+        Http::fake([
+            'https://estadisticas.bcrp.gob.pe/estadisticas/series/api/PD04639PD-PD04640PD/json/*' => Http::response('', 503),
+        ]);
+
+        $this->solicitudConToken($token)->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=USD')
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'tipo_cambio_sunat_no_disponible');
+
+        $this->solicitudConToken($token)->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=EUR')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('moneda');
+        $this->solicitudConToken($token)->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=USD&empresa_id=999')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('empresa_id');
+
+        [, $empresa] = $this->prepararAdministrador();
+        $consulta = $this->agregarMiembroConRol($empresa, 'consulta');
+        $tokenConsulta = $this->crearToken($consulta, $empresa, 'consulta');
+        $this->solicitudConToken($tokenConsulta)
+            ->getJson('/api/ventas/tipo-cambio/sunat?fecha=2026-12-27&moneda=USD')
+            ->assertForbidden();
     }
 
     public function test_crea_y_edita_borrador_con_precio_del_catalogo_sin_aceptar_precio_cliente(): void

@@ -15,7 +15,7 @@
 .erp-sidebar-brand-row { display: flex; align-items: center; justify-content: space-between; min-height: 43px; gap: 5px; }
 .erp-sidebar .brand { padding: 0 8px; gap: 9px; }
 .erp-sidebar .brand { color: #203752; }
-.erp-sidebar .brand-light { color: #6b7d95; }
+.erp-sidebar .brand-light { color: #52647c; }
 .erp-sidebar .brand-mark { flex: 0 0 32px; }
 .erp-sidebar-wordmark { white-space: nowrap; }
 .erp-collapse-button { display: grid; place-items: center; width: 31px; height: 31px; padding: 6px; color: #526781; border: 1px solid #cdd8e6; border-radius: 8px; background: #fff; cursor: pointer; }
@@ -33,8 +33,9 @@
 .erp-nav-group-button .erp-nav-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .erp-nav-link svg, .erp-nav-group-button > svg:first-child { flex: 0 0 18px; width: 18px; height: 18px; color: #607792; }
 .erp-nav-link:hover, .erp-nav-group-button:hover { color: #1e3553; background: #dfe8f3; }
-.erp-nav-link.selected { color: #173d83; background: #dce8ff; box-shadow: inset 3px 0 #4f73d9; }
-.erp-nav-link.selected svg { color: #274d9d; }
+.erp-sidebar .erp-nav-link.selected { color: #173d83; background: #dce8ff; box-shadow: inset 3px 0 #4f73d9; }
+.erp-sidebar .erp-nav-link.selected .erp-nav-label { color: #173d83; }
+.erp-sidebar .erp-nav-link.selected svg { color: #274d9d; }
 .erp-nav-group { margin-top: 2px; }
 .erp-nav-group-button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; color: #314862; font-size: 12px; font-weight: 700; }
 .erp-nav-group-button.expanded { color: #213b5c; background: #dfe8f3; }
@@ -47,6 +48,7 @@
 .erp-nav-group-items .erp-nav-link svg { width: 16px; height: 16px; flex-basis: 16px; }
 .erp-api-status { min-height: 35px; padding: 10px 5px 0; color: #526781; font-size: 10px; }
 .erp-sidebar .sidebar-foot { border-color: #d5deea; }
+.erp-sidebar .api-connectivity .api-check-button { color: #3156ae; }
 .erp-api-status .api-check-button { font-size: 10px; }
 .erp-sidebar.is-collapsed { width: 76px; flex-basis: 76px; padding-right: 9px; padding-left: 9px; }
 .erp-sidebar.is-collapsed .erp-sidebar-brand-row { flex-direction: column; justify-content: center; gap: 8px; }
@@ -134,4 +136,32 @@
 
 @media (prefers-reduced-motion: reduce) {
   .erp-sidebar, .erp-nav-chevron { transition: none; }
+}
+
+.facturacion-workspace { min-width: 0; }
+.facturacion-tabs { display: flex; align-items: center; gap: 4px; margin: 0 0 18px; overflow-x: auto; border-bottom: 1px solid var(--border, #dce4ee); }
+.facturacion-tabs button { min-height: 40px; padding: 0 15px; color: var(--muted, #52657e); border: 0; border-bottom: 2px solid transparent; background: transparent; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.facturacion-tabs button[aria-selected="true"], .facturacion-tabs button[aria-pressed="true"] { color: var(--accent, #c84d00); border-bottom-color: var(--accent, #c84d00); }
+.facturacion-tabs button:focus-visible { outline: 3px solid #ff9a45; outline-offset: -3px; }
+.facturacion-panel { min-width: 0; }
+.facturacion-scope-note { margin: 18px 0 0; padding: 10px 12px; color: #6f3a13; border: 1px solid #f0d2b7; border-radius: 9px; background: #fff8f2; font-size: 12px; line-height: 1.5; }
+.pedidos-notas-tabs { margin-bottom: 12px; }
+.related-sales-note { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px 0; padding: 14px 16px; border: 1px solid #edc9aa; border-radius: 11px; background: #fff8f2; }
+.related-sales-note h3 { margin: 4px 0; color: #172638; font-size: 14px; }
+.related-sales-note p { margin: 0; color: #5e7187; font-size: 12px; line-height: 1.45; }
+.related-sales-billing { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--border, #dce4ee); border-radius: 11px; background: #fff; }
+.related-sales-billing > header, .related-sales-billing li { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.related-sales-billing h3 { margin: 4px 0 0; color: #172638; font-size: 14px; }
+.related-sales-billing p { margin: 10px 0 0; color: #5e7187; font-size: 12px; line-height: 1.45; }
+.related-sales-billing ul { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.related-sales-billing li { padding-top: 9px; border-top: 1px solid var(--border, #dce4ee); font-size: 12px; }
+.related-sales-billing li div { display: grid; gap: 3px; }
+.related-sales-billing li small { color: #5e7187; }
+
+@media (max-width: 650px) {
+  .facturacion-tabs { margin-bottom: 13px; }
+  .facturacion-tabs button { min-height: 38px; padding: 0 11px; font-size: 12px; }
+  .facturacion-scope-note { font-size: 11px; }
+  .related-sales-note { align-items: stretch; flex-direction: column; }
+  .related-sales-billing > header, .related-sales-billing li { align-items: flex-start; flex-direction: column; }
 }
