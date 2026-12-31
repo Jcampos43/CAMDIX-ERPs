@@ -7,6 +7,7 @@ use App\Models\Empresa;
 use App\Models\User;
 use App\Services\CatalogoDemostrativoService;
 use App\Services\EscenariosComercialesDemostrativosService;
+use App\Services\PadronReducidoRucService;
 use App\Services\ProvisionarRolesInicialesService;
 use App\Services\TipoCambioService;
 use Database\Seeders\InstanciaDemostrativaSeeder;
@@ -48,6 +49,39 @@ Schedule::command('camdix:tipos-cambio:actualizar')
     ->dailyAt('06:15')
     ->timezone('America/Lima')
     ->withoutOverlapping();
+
+Artisan::command('camdix:sunat:padron-ruc:actualizar', function (PadronReducidoRucService $padron): int {
+    $rutaZip = null;
+    $comando = $this;
+
+    try {
+        $descarga = $padron->descargarFuente();
+        $rutaZip = $descarga['ruta_zip'];
+        $this->info('Padrón oficial detectado; fecha de corte: '.$descarga['fecha_corte'].'.');
+        $resultado = $padron->importarArchivo($rutaZip, $descarga['fecha_corte'], function (int $registros) use ($comando): void {
+            if ($registros % 1000000 === 0) {
+                $comando->line('Filas indexadas: '.$registros.'.');
+            }
+        });
+        $this->info('Índice privado del padrón actualizado correctamente.');
+        $this->line('Fecha de corte: '.$resultado['fecha_corte'].'; registros indexados: '.$resultado['registros'].'; filas no RUC omitidas: '.$resultado['filas_omitidas'].'.');
+
+        return 0;
+    } catch (Throwable $exception) {
+        $this->error('No se pudo actualizar el padrón reducido RUC: '.$exception->getMessage());
+
+        return 1;
+    } finally {
+        if (is_string($rutaZip) && is_file($rutaZip)) {
+            @unlink($rutaZip);
+        }
+    }
+})->purpose('Descargar e indexar en almacenamiento privado el padrón reducido RUC oficial de SUNAT.');
+
+Schedule::command('camdix:sunat:padron-ruc:actualizar')
+    ->dailyAt('06:30')
+    ->timezone('America/Lima')
+    ->withoutOverlapping(240);
 
 Artisan::command('camdix:aprovisionar-roles-iniciales {empresa_id}', function (ProvisionarRolesInicialesService $provisionar): int {
     $empresa = Empresa::query()->find((int) $this->argument('empresa_id'));

@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\ConsultaRucSunatNoDisponibleException;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\Tercero;
+use App\Services\ConsultarRucSunatService;
+use App\Services\PadronReducidoRucService;
 use App\Support\CsvSeguro;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -17,6 +20,45 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class TerceroController extends Controller
 {
+    public function consultarRuc(Request $request, ConsultarRucSunatService $consulta, PadronReducidoRucService $padron): JsonResponse
+    {
+        $this->empresaDelContexto($request);
+        abort_unless(
+            $request->user()?->can('terceros.crear') || $request->user()?->can('terceros.editar'),
+            403,
+            'No tienes permiso para completar datos de terceros.'
+        );
+
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'numero_documento' => ['required', 'string', 'regex:/^\\d{11}$/D'],
+        ]);
+
+        try {
+            $resultado = $consulta->consultar($datos['numero_documento']);
+        } catch (ConsultaRucSunatNoDisponibleException) {
+            return response()->json([
+                'code' => 'consulta_ruc_no_disponible',
+                'message' => 'No se pudo consultar SUNAT. Prueba de nuevo más tarde o completa los datos manualmente.',
+            ], 503);
+        }
+
+        if ($resultado === null) {
+            return response()->json([
+                'code' => 'ruc_no_encontrado',
+                'message' => 'SUNAT no encontró datos para ese RUC.',
+            ], 404);
+        }
+
+        $domicilio = $padron->buscar($datos['numero_documento']);
+        $resultado['direccion'] = $domicilio['encontrado'] ? $domicilio['direccion_fiscal'] : null;
+        $resultado['ubigeo_padron'] = $domicilio['encontrado'] ? $domicilio['ubigeo'] : null;
+        $resultado['fecha_corte_padron'] = $domicilio['disponible'] ? $domicilio['fecha_corte'] : null;
+        $resultado['fuente_direccion'] = $domicilio['encontrado'] ? 'Padrón reducido RUC de SUNAT' : null;
+
+        return response()->json(['consulta' => $resultado]);
+    }
+
     public function index(Request $request): JsonResponse
     {
         $this->authorize('terceros.ver');

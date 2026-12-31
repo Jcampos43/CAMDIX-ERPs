@@ -196,6 +196,69 @@ class CatalogoProductosApiTest extends TestCase
         ])->assertCreated()->assertJsonPath('unidad_medida.codigo_sunat', null);
     }
 
+    public function test_catalogo_sunat_se_precarga_al_abrir_unidades_sin_reemplazar_unidades_existentes(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('91333333340');
+        [, $empresaB, $tokenB] = $this->prepararAdministrador('91333333341');
+        $unidadPersonalizada = $empresaA->unidadesMedida()->create([
+            'codigo' => 'NIU',
+            'codigo_sunat' => null,
+            'descripcion' => 'Unidad propia previa',
+            'simbolo' => 'u',
+            'activo' => false,
+        ]);
+        $unidadSunatPersonalizada = $empresaA->unidadesMedida()->create([
+            'codigo' => 'KGM-PREVIO',
+            'codigo_sunat' => 'KGM',
+            'descripcion' => 'Kilogramo con nombre empresarial',
+            'simbolo' => 'kgx',
+            'activo' => false,
+        ]);
+
+        $this->assertDatabaseCount('unidades_medida', 2);
+
+        $this->solicitudConToken($tokenA)->getJson('/api/unidades-medida?por_pagina=100')
+            ->assertOk()
+            ->assertJsonPath('unidades_medida.total', 63);
+
+        $this->assertDatabaseHas('unidades_medida', [
+            'empresa_id' => $empresaA->id,
+            'codigo_sunat' => 'KGM',
+            'descripcion' => 'Kilogramo con nombre empresarial',
+            'activo' => false,
+        ]);
+        $this->assertDatabaseHas('unidades_medida', [
+            'empresa_id' => $empresaA->id,
+            'codigo' => 'NIU',
+            'codigo_sunat' => null,
+            'descripcion' => 'Unidad propia previa',
+            'activo' => false,
+        ]);
+        $this->assertDatabaseHas('unidades_medida', [
+            'empresa_id' => $empresaA->id,
+            'codigo' => 'SUNAT-NIU',
+            'codigo_sunat' => 'NIU',
+            'descripcion' => 'UNIDAD (BIENES)',
+        ]);
+        $this->assertDatabaseHas('unidades_medida', [
+            'id' => $unidadSunatPersonalizada->id,
+            'codigo' => 'KGM-PREVIO',
+            'codigo_sunat' => 'KGM',
+            'descripcion' => 'Kilogramo con nombre empresarial',
+            'activo' => false,
+        ]);
+
+        $totalEmpresaA = UnidadMedida::query()->where('empresa_id', $empresaA->id)->count();
+        $this->solicitudConToken($tokenA)->getJson('/api/unidades-medida?por_pagina=100')->assertOk();
+        $this->assertSame($totalEmpresaA, UnidadMedida::query()->where('empresa_id', $empresaA->id)->count());
+        $this->assertSame(0, UnidadMedida::query()->where('empresa_id', $empresaB->id)->count());
+
+        $this->solicitudConToken($tokenB)->getJson('/api/unidades-medida?por_pagina=100')
+            ->assertOk()
+            ->assertJsonPath('unidades_medida.total', 62);
+        $this->assertSame(62, UnidadMedida::query()->where('empresa_id', $empresaB->id)->count());
+    }
+
     public function test_productos_y_servicios_tienen_valores_por_defecto_y_control_independiente_de_existencias(): void
     {
         [, $empresa, $token] = $this->prepararAdministrador('91444444441');

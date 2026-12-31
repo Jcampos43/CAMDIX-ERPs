@@ -5,13 +5,18 @@ namespace Tests\Feature;
 use App\Models\Empresa;
 use App\Models\Tercero;
 use App\Models\User;
+use App\Services\PadronReducidoRucService;
 use App\Services\ProvisionarAdministradorInicialService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
+use ZipArchive;
 
 class TerceroApiTest extends TestCase
 {
@@ -186,6 +191,114 @@ class TerceroApiTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['es_cliente']);
     }
 
+    public function test_consulta_ruc_combina_razon_social_soap_y_domicilio_del_padron(): void
+    {
+        [, , $token] = $this->prepararAdministrador('90555555552');
+        $directorioPadron = $this->prepararPadronRuc('20601234567');
+        Http::fake([
+            'https://ww1.sunat.gob.pe/cl-ti-iaconsultaruc-ws/ServicioRucAdmColService.htm' => Http::response($this->respuestaSunatRuc(
+                '20601234567',
+                'EMPRESA DEMOSTRATIVA S.A.C.',
+                'ACTIVO',
+            ), 200, ['Content-Type' => 'text/xml; charset=utf-8']),
+        ]);
+
+        try {
+            $this->solicitudConToken($token)->postJson('/api/terceros/consulta-ruc', [
+                'numero_documento' => '20601234567',
+            ])->assertOk()
+                ->assertJsonPath('consulta.tipo_documento', '6')
+                ->assertJsonPath('consulta.numero_documento', '20601234567')
+                ->assertJsonPath('consulta.razon_social', 'EMPRESA DEMOSTRATIVA S.A.C.')
+                ->assertJsonPath('consulta.estado_ruc', 'ACTIVO')
+                ->assertJsonPath('consulta.direccion', 'AV. PRUEBA NRO. 10, URB. LOS PINOS')
+                ->assertJsonPath('consulta.ubigeo_padron', '150140')
+                ->assertJsonPath('consulta.fecha_corte_padron', '2026-12-28')
+                ->assertJsonPath('consulta.fuente_direccion', 'Padrón reducido RUC de SUNAT')
+                ->assertJsonMissingPath('consulta.nombre_comercial')
+                ->assertJsonMissingPath('consulta.correo');
+        } finally {
+            File::deleteDirectory($directorioPadron);
+        }
+
+        Http::assertSent(fn (HttpRequest $request): bool => $request->method() === 'POST'
+            && $request->url() === 'https://ww1.sunat.gob.pe/cl-ti-iaconsultaruc-ws/ServicioRucAdmColService.htm'
+            && str_contains($request->body(), '<arg0>20601234567</arg0>'));
+    }
+
+    private function prepararPadronRuc(string $ruc): string
+    {
+        $directorio = sys_get_temp_dir().DIRECTORY_SEPARATOR.'camdix-padron-test-'.bin2hex(random_bytes(6));
+        mkdir($directorio, 0700, true);
+        $rutaZip = $directorio.DIRECTORY_SEPARATOR.'padron_reducido_ruc.zip';
+        $rutaSqlite = $directorio.DIRECTORY_SEPARATOR.'padron.sqlite';
+        config(['sunat.padron_reducido_ruc.database_path' => $rutaSqlite]);
+
+        $zip = new ZipArchive;
+        $zip->open($rutaZip, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $encabezado = 'RUC|NOMBRE O RAZÓN SOCIAL|ESTADO DEL CONTRIBUYENTE|CONDICIÓN DE DOMICILIO|UBIGEO|TIPO DE VÍA|NOMBRE DE VÍA|CÓDIGO DE ZONA|TIPO DE ZONA|NÚMERO|INTERIOR|LOTE|DEPARTAMENTO|MANZANA|KILÓMETRO';
+        $fila = implode('|', [$ruc, 'EMPRESA DEMOSTRATIVA S.A.C.', 'ACTIVO', 'HABIDO', '150140', 'AV.', 'PRUEBA', 'LOS PINOS', 'URB.', '10', '-', '-', '-', '-', '-']);
+        $filaInvalida = implode('|', ['1234567890', 'FILA SIN RUC VÁLIDO', 'ACTIVO', 'HABIDO', '150140', 'AV.', 'PRUEBA', '-', '-', '10', '-', '-', '-', '-', '-']);
+        $filaAmbigua = implode('|', ['20609999999', 'FILA AMBIGUA', 'ACTIVO', 'HABIDO', '150140', 'AV.', 'CALLE|SEPARADOR EXTRA', '-', '-', '10', '-', '-', '-', '-', '-']);
+        $contenido = iconv('UTF-8', 'Windows-1252//TRANSLIT', $encabezado."|\r\n".$fila."|\r\n".$filaInvalida."|\r\n".$filaAmbigua."\r\n");
+        $zip->addFromString('padron_reducido_ruc.txt', $contenido);
+        $zip->close();
+
+        $resultado = app(PadronReducidoRucService::class)->importarArchivo($rutaZip, '28/12/2026');
+        $this->assertSame(2, $resultado['filas_omitidas']);
+        $this->assertSame(1, $resultado['registros']);
+
+        return $directorio;
+    }
+
+    public function test_consulta_ruc_no_persiste_datos_y_rechaza_entradas_invalidas(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('90555555553');
+        Http::fake([
+            'https://ww1.sunat.gob.pe/cl-ti-iaconsultaruc-ws/ServicioRucAdmColService.htm' => Http::response(
+                '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ns="http://service.consultarucws.registro.servicio2.sunat.gob.pe/"><soap:Body><ns:buscarRucResponse><return/></ns:buscarRucResponse></soap:Body></soap:Envelope>',
+                200,
+                ['Content-Type' => 'text/xml; charset=utf-8'],
+            ),
+        ]);
+
+        $this->solicitudConToken($token)->postJson('/api/terceros/consulta-ruc', [
+            'numero_documento' => '123',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['numero_documento']);
+
+        $this->solicitudConToken($token)->postJson('/api/terceros/consulta-ruc', [
+            'empresa_id' => $empresa->id,
+            'numero_documento' => '20601234567',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['empresa_id']);
+
+        $this->solicitudConToken($token)->postJson('/api/terceros/consulta-ruc', [
+            'numero_documento' => '20601234567',
+        ])->assertNotFound()->assertJsonPath('code', 'ruc_no_encontrado');
+
+        $this->assertDatabaseCount('terceros', 0);
+        $this->assertDatabaseHas('empresas', ['id' => $empresa->id]);
+        Http::assertSentCount(1);
+    }
+
+    public function test_consulta_ruc_exige_permiso_de_creacion_o_edicion_y_controla_falla_de_sunat(): void
+    {
+        [, $empresa, $tokenAdministrador] = $this->prepararAdministrador('90555555554');
+        $tokenSoloLectura = $this->tokenConPermisos($empresa, 'terceros-lectura-ruc', ['terceros.ver']);
+        Http::fake([
+            'https://ww1.sunat.gob.pe/cl-ti-iaconsultaruc-ws/ServicioRucAdmColService.htm' => Http::response('', 503),
+        ]);
+
+        $this->solicitudConToken($tokenSoloLectura)->postJson('/api/terceros/consulta-ruc', [
+            'numero_documento' => '20601234567',
+        ])->assertForbidden();
+
+        $this->solicitudConToken($tokenAdministrador)->postJson('/api/terceros/consulta-ruc', [
+            'numero_documento' => '20601234567',
+        ])->assertStatus(503)->assertJsonPath('code', 'consulta_ruc_no_disponible');
+
+        Http::assertSentCount(1);
+    }
+
     public function test_usuario_sin_permiso_no_puede_consultar_ni_modificar_terceros(): void
     {
         [, $empresa, $tokenAdministrador] = $this->prepararAdministrador('90666666661');
@@ -304,6 +417,14 @@ class TerceroApiTest extends TestCase
             'es_cliente' => true,
             'activo' => true,
         ]);
+    }
+
+    private function respuestaSunatRuc(string $ruc, string $razonSocial, string $estado): string
+    {
+        return '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ns="http://service.consultarucws.registro.servicio2.sunat.gob.pe/">'
+            .'<soap:Body><ns:buscarRucResponse><return><estado>00</estado><estadoDesc>'.$estado.'</estadoDesc>'
+            .'<nombre>'.$razonSocial.'</nombre><numRuc>'.$ruc.'</numRuc>'
+            .'</return></ns:buscarRucResponse></soap:Body></soap:Envelope>';
     }
 
     private function crearToken(User $usuario, ?Empresa $empresa, string $nombre): string

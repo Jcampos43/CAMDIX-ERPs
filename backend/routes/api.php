@@ -241,6 +241,7 @@ Route::middleware(['auth:sanctum', 'empresa.contexto', 'suscripcion.escritura', 
 
     Route::get('/terceros', [TerceroController::class, 'index']);
     Route::post('/terceros', [TerceroController::class, 'store']);
+    Route::post('/terceros/consulta-ruc', [TerceroController::class, 'consultarRuc'])->middleware('throttle:8,1');
     Route::get('/terceros/exportar', [TerceroController::class, 'exportar']);
     Route::get('/terceros/{tercero}', [TerceroController::class, 'show']);
     Route::put('/terceros/{tercero}', [TerceroController::class, 'update']);

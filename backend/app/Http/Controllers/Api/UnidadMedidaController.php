@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Models\UnidadMedida;
+use App\Services\CatalogoUnidadesSunatService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class UnidadMedidaController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, CatalogoUnidadesSunatService $catalogoSunat): JsonResponse
     {
         $this->authorize('productos.ver');
         $filtros = $request->validate([
@@ -23,7 +24,10 @@ class UnidadMedidaController extends Controller
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
-        $consulta = $this->empresaDelContexto($request)->unidadesMedida()
+        $empresa = $this->empresaDelContexto($request);
+        $catalogoSunat->asegurarParaEmpresa($empresa);
+
+        $consulta = $empresa->unidadesMedida()
             ->withCount(['productos' => fn ($consulta) => $consulta->withTrashed()])
             ->orderBy('descripcion')
             ->orderBy('id');
