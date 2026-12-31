@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\CpeBetaSunatNoDisponibleException;
 use App\Http\Controllers\Controller;
 use App\Models\Empresa;
 use App\Services\DocumentoFinancieroVentaService;
+use App\Services\FacturacionElectronica\CpeBetaSunatGuard;
 use App\Services\FacturacionElectronica\CpePruebaLocalGuard;
+use App\Services\FacturacionElectronica\EnviarXmlCpeBetaSunatService;
 use App\Services\PreparacionElectronicaVentaService;
 use App\Services\ValidacionXmlUblVentaService;
 use Illuminate\Http\JsonResponse;
@@ -102,6 +105,7 @@ class DocumentoFinancieroVentaController extends Controller
         $registro = $empresa->documentosFinancierosVenta()->whereKey($documento)->firstOrFail();
         $resultado = $preparacion->evaluar($empresa, $registro);
         $resultado['simulacion_prueba_habilitada'] = $guardiaCpe->habilitadaPara($empresa);
+        $resultado['validacion_sunat_beta_habilitada'] = app(CpeBetaSunatGuard::class)->habilitadaPara($empresa);
 
         return response()->json([
             'preparacion' => $resultado,
@@ -124,6 +128,33 @@ class DocumentoFinancieroVentaController extends Controller
         return response()->json([
             'validacion_estructural' => $validacion->validar($empresa, $registro, $datos['archivo_xml']),
         ]);
+    }
+
+    public function validarSunatBeta(
+        Request $request,
+        string $documento,
+        CpeBetaSunatGuard $guardia,
+        EnviarXmlCpeBetaSunatService $validacion,
+    ): JsonResponse {
+        $this->authorize('ventas.documentos_financieros.confirmar');
+        $empresa = $this->empresaDelContexto($request);
+        $guardia->exigirHabilitadaPara($empresa);
+        $datos = $request->validate([
+            'empresa_id' => ['prohibited'],
+            'archivo_xml' => ['required', 'file', 'extensions:xml', 'max:5120'],
+        ]);
+        $empresa->documentosFinancierosVenta()->whereKey($documento)->firstOrFail();
+
+        try {
+            return response()->json([
+                'validacion_beta' => $validacion->validar($empresa, $datos['archivo_xml']),
+            ]);
+        } catch (CpeBetaSunatNoDisponibleException) {
+            return response()->json([
+                'code' => 'sunat_beta_no_disponible',
+                'message' => 'No se pudo completar la validación con SUNAT Beta. El XML no se considera validado.',
+            ], 503);
+        }
     }
 
     private function empresaDelContexto(Request $request): Empresa

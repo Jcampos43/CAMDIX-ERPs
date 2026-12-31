@@ -16,11 +16,13 @@ use App\Services\ProvisionarAdministradorInicialService;
 use App\Services\ValidacionXmlUblVentaService;
 use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -70,6 +72,78 @@ class DocumentosFinancierosVentaApiTest extends TestCase
         $this->assertSame($cuentasAntes, DB::table('cuentas_por_cobrar')->count());
         $this->assertSame($cuotasAntes, DB::table('cuentas_por_cobrar_cuotas')->count());
         $this->assertSame((int) $empresa->getKey(), (int) $documento->empresa_id);
+    }
+
+    public function test_sunat_beta_oficial_devuelve_resultado_de_prueba_sin_persistir_xml_ni_habilitar_emision(): void
+    {
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('BETA');
+        $rucPrueba = '20100066603';
+        config()->set('cpe_prueba.beta.habilitada', true);
+        config()->set('cpe_prueba.beta.empresas_permitidas', [(int) $empresa->getKey()]);
+        config()->set('cpe_prueba.beta.ruc_emisor_prueba', $rucPrueba);
+        Http::fake([
+            'https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService' => Http::response($this->respuestaBetaConCdr('0', 'Prueba recibida.')),
+        ]);
+
+        $respuesta = $this->solicitudConToken($token)
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/documentos-financieros-venta/'.$documento->getKey().'/validacion-sunat-beta', [
+                'archivo_xml' => UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceBetaConRuc($rucPrueba)),
+            ])
+            ->assertOk()
+            ->assertJsonPath('validacion_beta.modo', 'sunat_beta_estructural')
+            ->assertJsonPath('validacion_beta.es_prueba_beta', true)
+            ->assertJsonPath('validacion_beta.emision_fiscal_habilitada', false)
+            ->assertJsonPath('validacion_beta.xml_persistido', false)
+            ->assertJsonPath('validacion_beta.cdr_fiscal', false)
+            ->assertJsonPath('validacion_beta.codigo_respuesta', '0')
+            ->assertJsonPath('validacion_beta.resultado', 'aceptado_en_beta');
+
+        $this->assertSame('20100066603-01-F001-1.zip', $respuesta->json('validacion_beta.nombre_archivo'));
+        Http::assertSent(fn (HttpRequest $solicitud): bool => $solicitud->method() === 'POST'
+            && $solicitud->url() === 'https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService'
+            && str_contains($solicitud->body(), '<wsse:Username>20100066603MODDATOS</wsse:Username>')
+            && str_contains($solicitud->body(), '<wsse:Password>MODDATOS</wsse:Password>')
+            && str_contains($solicitud->body(), '<fileName>20100066603-01-F001-1.zip</fileName>'));
+        $this->assertDatabaseCount('documentos_financieros_venta', 1);
+        $this->assertDatabaseCount('simulaciones_documentos_electronicos', 0);
+    }
+
+    public function test_sunat_beta_solo_acepta_xml_con_ruc_de_prueba_autorizado_y_no_contacta_produccion(): void
+    {
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('BETA-RUC');
+        config()->set('cpe_prueba.beta.habilitada', true);
+        config()->set('cpe_prueba.beta.empresas_permitidas', [(int) $empresa->getKey()]);
+        config()->set('cpe_prueba.beta.ruc_emisor_prueba', '20100066603');
+        Http::fake();
+
+        $this->solicitudConToken($token)
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/documentos-financieros-venta/'.$documento->getKey().'/validacion-sunat-beta', [
+                'archivo_xml' => UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceBetaConRuc('20111111111')),
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('archivo_xml');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_validacion_sunat_beta_permanece_cerrada_por_defecto(): void
+    {
+        [$empresa, $token, $documento] = $this->prepararDocumentoXml('BETA-CERRADO');
+        config()->set('cpe_prueba.beta.habilitada', false);
+        config()->set('cpe_prueba.beta.empresas_permitidas', [(int) $empresa->getKey()]);
+        config()->set('cpe_prueba.beta.ruc_emisor_prueba', '20100066603');
+        Http::fake();
+
+        $this->solicitudConToken($token)
+            ->withHeader('Accept', 'application/json')
+            ->post('/api/documentos-financieros-venta/'.$documento->getKey().'/validacion-sunat-beta', [
+                'archivo_xml' => UploadedFile::fake()->createWithContent('invoice.xml', $this->invoiceBetaConRuc('20100066603')),
+            ])
+            ->assertNotFound();
+
+        Http::assertNothingSent();
     }
 
     public function test_validacion_local_acepta_credit_note_y_debit_note_ubl_21_con_xsd_oasis(): void
@@ -1253,6 +1327,43 @@ class DocumentosFinancierosVentaApiTest extends TestCase
   <cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="NIU">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="PEN">1.00</cbc:LineExtensionAmount><cac:Item><cbc:Description>Artículo de prueba</cbc:Description></cac:Item><cac:Price><cbc:PriceAmount currencyID="PEN">1.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
 </Invoice>
 XML;
+    }
+
+    private function invoiceBetaConRuc(string $ruc): string
+    {
+        return '<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" '
+            .'xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" '
+            .'xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">'
+            .'<cbc:ID>F001-1</cbc:ID><cbc:InvoiceTypeCode>01</cbc:InvoiceTypeCode>'
+            .'<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">'.$ruc.'</cbc:ID>'
+            .'</cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty></Invoice>';
+    }
+
+    private function respuestaBetaConCdr(string $codigo, string $descripcion): string
+    {
+        $cdr = '<ApplicationResponse xmlns="urn:oasis:names:specification:ubl:schema:xsd:ApplicationResponse-2" '
+            .'xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" '
+            .'xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">'
+            .'<cac:DocumentResponse><cac:Response><cbc:ResponseCode>'.$codigo.'</cbc:ResponseCode>'
+            .'<cbc:Description>'.$descripcion.'</cbc:Description></cac:Response></cac:DocumentResponse></ApplicationResponse>';
+        $rutaTemporal = tempnam(sys_get_temp_dir(), 'camdix-beta-test-');
+        $this->assertIsString($rutaTemporal);
+
+        try {
+            $zip = new \ZipArchive;
+            $this->assertTrue($zip->open($rutaTemporal, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) === true);
+            $zip->addFromString('R-20100066603-01-F001-1.xml', $cdr);
+            $zip->close();
+            $contenido = file_get_contents($rutaTemporal);
+            $this->assertIsString($contenido);
+
+            return '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" '
+                .'xmlns:ser="http://service.sunat.gob.pe"><soapenv:Body><ser:sendBillResponse>'
+                .'<applicationResponse>'.base64_encode($contenido).'</applicationResponse>'
+                .'</ser:sendBillResponse></soapenv:Body></soapenv:Envelope>';
+        } finally {
+            @unlink($rutaTemporal);
+        }
     }
 
     private function creditNoteUblMinima(): string

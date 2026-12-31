@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\DocumentoFinancieroVentaController;
 use App\Http\Controllers\Api\SimulacionElectronicaDePruebaController;
 use Illuminate\Support\Facades\Route;
 
@@ -10,3 +11,6 @@ Route::middleware(['auth:sanctum', 'empresa.contexto'])
         Route::post('/', [SimulacionElectronicaDePruebaController::class, 'store']);
         Route::post('/{simulacion}/reintentar', [SimulacionElectronicaDePruebaController::class, 'reintentar']);
     });
+
+Route::middleware(['auth:sanctum', 'empresa.contexto', 'throttle:3,1'])
+    ->post('/documentos-financieros-venta/{documento}/validacion-sunat-beta', [DocumentoFinancieroVentaController::class, 'validarSunatBeta']);
