@@ -6,6 +6,7 @@ import SelectorRemoto from './SelectorRemoto.jsx';
 import RecepcionesPreliminaresProduccionPanel from './RecepcionesPreliminaresProduccionPanel.jsx';
 import SimulacionesCostoProduccionPanel from './SimulacionesCostoProduccionPanel.jsx';
 import './fabricacion-formulas.css';
+import './operaciones-compactas.css';
 
 const FORMULARIO_VACIO = { codigo: '', formula_produccion_id: '', version_id: '', cantidad_objetivo: '', fecha_programada: '' };
 

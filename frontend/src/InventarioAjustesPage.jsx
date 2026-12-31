@@ -3,6 +3,7 @@ import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './inventario-ajustes.css';
 import './inventario-ajustes-export.css';
+import './operaciones-compactas.css';
 
 const FORMULARIO_VACIO = { almacen_id: '', producto_id: '', cantidad_contada: '', observacion: '' };
 const FORMATO_CANTIDAD = /^\d{1,16}(?:\.\d{1,6})?$/;

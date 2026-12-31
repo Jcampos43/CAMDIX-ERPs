@@ -33,9 +33,9 @@
 .erp-nav-group-button .erp-nav-label { flex: 1 1 auto; min-width: 0; white-space: nowrap; }
 .erp-nav-link svg, .erp-nav-group-button > svg:first-child { flex: 0 0 18px; width: 18px; height: 18px; color: #607792; }
 .erp-nav-link:hover, .erp-nav-group-button:hover { color: #1e3553; background: #dfe8f3; }
-.erp-sidebar .erp-nav-link.selected { color: #173d83; background: #dce8ff; box-shadow: inset 3px 0 #4f73d9; }
-.erp-sidebar .erp-nav-link.selected .erp-nav-label { color: #173d83; }
-.erp-sidebar .erp-nav-link.selected svg { color: #274d9d; }
+.erp-sidebar .erp-nav-link.selected { color: var(--blue-dark, #173d83); background: color-mix(in srgb, var(--blue, #4f73d9) 13%, #fff); box-shadow: inset 3px 0 var(--blue, #4f73d9); }
+.erp-sidebar .erp-nav-link.selected .erp-nav-label { color: inherit; }
+.erp-sidebar .erp-nav-link.selected svg { color: inherit; }
 .erp-nav-group { margin-top: 2px; }
 .erp-nav-group-button { display: flex; align-items: center; gap: 10px; padding: 7px 10px; color: #314862; font-size: 12px; font-weight: 700; }
 .erp-nav-group-button.expanded { color: #213b5c; background: #dfe8f3; }
@@ -84,7 +84,7 @@
 .erp-route-tabs a { flex: 0 0 auto; display: inline-flex; align-items: center; min-height: 38px; padding: 0 13px; color: #5b6b82; border-bottom: 2px solid transparent; text-decoration: none; font-size: 11px; font-weight: 600; white-space: nowrap; }
 .erp-route-tabs a:hover { color: #284eb6; background: #f7f9fd; }
 .erp-route-tabs a[aria-current="page"] { color: #254db8; border-color: #4168dd; }
-.erp-sidebar a:focus-visible, .erp-sidebar button:focus-visible, .erp-route-tabs a:focus-visible, .erp-breadcrumbs a:focus-visible, .mobile-menu-trigger:focus-visible { outline: 3px solid #315ee7; outline-offset: 2px; }
+.erp-sidebar a:focus-visible, .erp-sidebar button:focus-visible, .erp-route-tabs a:focus-visible, .erp-breadcrumbs a:focus-visible, .mobile-menu-trigger:focus-visible { outline: 3px solid var(--blue, #315ee7); outline-offset: 2px; }
 .erp-topbar .user-sessions-trigger { white-space: nowrap; }
 
 @media (min-width: 651px) {

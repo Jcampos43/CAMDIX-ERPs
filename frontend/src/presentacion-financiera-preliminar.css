@@ -1,1 +1,41 @@
 .preliminary-financial-presentation{grid-column:1/-1}.preliminary-presentation-version{color:#59667b;font-size:12px}.preliminary-presentation-editor{display:grid;gap:12px}.preliminary-presentation-group-form,.preliminary-presentation-account-search,.preliminary-presentation-report-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end}.preliminary-presentation-account-search,.preliminary-presentation-report-form{grid-template-columns:repeat(3,minmax(0,1fr))}.preliminary-presentation-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.preliminary-presentation-group{min-width:0;padding:12px;border:1px solid #e2e7ef;border-radius:9px;background:#fbfcfe}.preliminary-presentation-group>header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.preliminary-presentation-group>header div{display:grid;gap:4px}.preliminary-presentation-group small,.preliminary-presentation-group p{color:#59667b;font-size:12px}.preliminary-presentation-group ul{list-style:none;padding:0;margin:10px 0 0;display:grid;gap:5px}.preliminary-presentation-group li{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid #edf0f4;padding-top:6px;font-size:12px}.preliminary-presentation-currency{margin-top:16px}.preliminary-presentation-currency h3{font-size:14px}.preliminary-presentation-total,.preliminary-presentation-section-total{font-weight:700;background:#f2f5f9}.preliminary-presentation-results{display:grid;gap:10px}@media(max-width:960px){.preliminary-presentation-group-form{grid-template-columns:repeat(2,minmax(0,1fr))}.preliminary-presentation-account-search,.preliminary-presentation-report-form{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.preliminary-presentation-group-form,.preliminary-presentation-account-search,.preliminary-presentation-report-form,.preliminary-presentation-groups{grid-template-columns:1fr}.preliminary-presentation-group{padding:10px}}
+
+.preliminary-financial-presentation { display: grid; gap: .85rem; min-width: 0; }
+.preliminary-financial-presentation > .accounting-section-heading { margin: 0; }
+.preliminary-financial-presentation > .inline-info { margin: 0; line-height: 1.5; }
+.preliminary-financial-presentation h2[id]:focus { outline: 2px solid var(--blue, #3666f5); outline-offset: .3rem; border-radius: .15rem; }
+.preliminary-presentation-version { margin: 0; color: #4f5e73; font-size: .82rem; }
+.preliminary-presentation-editor { gap: .75rem; }
+.preliminary-presentation-group-form,
+.preliminary-presentation-account-search,
+.preliminary-presentation-report-form { gap: .6rem; }
+.preliminary-presentation-groups { gap: .65rem; }
+.preliminary-presentation-group { padding: .8rem; border-color: var(--line, #e8ecf2); border-radius: .65rem; background: #fbfcfe; }
+.preliminary-presentation-group > header { align-items: center; }
+.preliminary-presentation-group > header strong { color: var(--navy, #172840); font-size: .92rem; }
+.preliminary-presentation-group small,
+.preliminary-presentation-group p { color: var(--muted, #626e80); font-size: .8rem; line-height: 1.45; }
+.preliminary-presentation-group ul { gap: .4rem; margin-top: .6rem; }
+.preliminary-presentation-group li { gap: .6rem; padding-top: .45rem; font-size: .82rem; line-height: 1.4; }
+.preliminary-presentation-group li > span:first-child { overflow-wrap: anywhere; }
+.preliminary-presentation-currency { min-width: 0; margin-top: .9rem; }
+.preliminary-presentation-currency h3 { margin-bottom: .55rem; color: var(--navy, #172840); font-size: .95rem; }
+.preliminary-presentation-results { gap: .7rem; }
+.preliminary-presentation-results .table-scroll { max-width: 100%; border: 1px solid var(--line, #e8ecf2); border-radius: .5rem; }
+.preliminary-presentation-results table { min-width: 560px; font-size: .82rem; }
+.preliminary-presentation-results th,
+.preliminary-presentation-results td { padding: .6rem; line-height: 1.4; }
+.preliminary-presentation-results tfoot { font-weight: 700; }
+.preliminary-presentation-total,
+.preliminary-presentation-section-total { background: #f4f6f9; }
+.preliminary-financial-presentation input:focus-visible,
+.preliminary-financial-presentation select:focus-visible,
+.preliminary-financial-presentation button:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue, #3666f5) 30%, transparent); outline-offset: 2px; }
+
+@media (max-width: 720px) {
+  .preliminary-presentation-group-form,
+  .preliminary-presentation-account-search,
+  .preliminary-presentation-report-form,
+  .preliminary-presentation-groups { grid-template-columns: 1fr; }
+  .preliminary-presentation-group { padding: .65rem; }
+}

@@ -1,0 +1,304 @@
+.accounting-preliminary-page {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.accounting-preliminary-page .page-heading {
+  margin-bottom: 0;
+}
+
+.accounting-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem;
+  border: 1px solid var(--line, #e8ecf2);
+  border-radius: 0.7rem;
+  background: var(--surface, #fff);
+}
+
+.accounting-section-nav button {
+  min-height: 2.35rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--navy, #172840);
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.accounting-section-nav button:hover,
+.accounting-section-nav button:focus-visible {
+  border-color: color-mix(in srgb, var(--blue, #3666f5) 24%, white);
+  background: color-mix(in srgb, var(--blue, #3666f5) 9%, white);
+  color: var(--blue-dark, #2856e5);
+}
+
+.accounting-preliminary-page h2[id]:focus {
+  outline: 2px solid var(--blue, #3666f5);
+  outline-offset: 0.3rem;
+  border-radius: 0.15rem;
+}
+
+.accounting-preliminary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.85rem;
+}
+
+.accounting-preliminary-grid > .table-card,
+.accounting-preliminary-page > .table-card {
+  min-width: 0;
+  padding: 1rem;
+}
+
+.accounting-section-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.8rem;
+}
+
+.accounting-section-heading h2,
+.accounting-section-heading h3 {
+  margin: 0 0 0.25rem;
+  color: var(--navy, #172840);
+  font-size: 1rem;
+  line-height: 1.3;
+}
+
+.accounting-section-heading p {
+  max-width: 76ch;
+  margin: 0;
+  color: var(--muted, #626e80);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.accounting-preliminary-page .accounting-inline-form {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.65rem;
+  margin: 0 0 0.85rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line, #e8ecf2);
+  border-radius: 0.65rem;
+  background: #fbfcfe;
+}
+
+.accounting-preliminary-page .accounting-inline-form > label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--muted, #626e80);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.accounting-preliminary-page .accounting-inline-form input,
+.accounting-preliminary-page .accounting-inline-form select,
+.accounting-preliminary-page .accounting-inline-form textarea,
+.accounting-draft-fields input,
+.accounting-draft-fields select,
+.accounting-draft-form table input,
+.accounting-draft-form table select {
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid #d6deea;
+  border-radius: 0.5rem;
+  background: #fff;
+  color: var(--navy, #172840);
+  font-size: 0.875rem;
+}
+
+.accounting-preliminary-page .accounting-inline-form textarea {
+  min-height: 4rem;
+  resize: vertical;
+}
+
+.accounting-preliminary-page .accounting-inline-form input:focus-visible,
+.accounting-preliminary-page .accounting-inline-form select:focus-visible,
+.accounting-preliminary-page .accounting-inline-form textarea:focus-visible,
+.accounting-draft-fields input:focus-visible,
+.accounting-draft-fields select:focus-visible,
+.accounting-draft-form table input:focus-visible,
+.accounting-draft-form table select:focus-visible {
+  border-color: var(--blue, #3666f5);
+  outline: 3px solid color-mix(in srgb, var(--blue, #3666f5) 24%, transparent);
+  outline-offset: 1px;
+}
+
+.accounting-preliminary-page .table-scroll {
+  max-width: 100%;
+  border-radius: 0.45rem;
+}
+
+.accounting-preliminary-page table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.accounting-preliminary-page th,
+.accounting-preliminary-page td {
+  padding: 0.62rem 0.6rem;
+  border-bottom: 1px solid var(--line, #e8ecf2);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.accounting-preliminary-page th {
+  color: var(--muted, #626e80);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.accounting-preliminary-page td small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--muted, #626e80);
+  line-height: 1.4;
+}
+
+.accounting-cost-center-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.accounting-draft-form {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--blue, #3666f5) 25%, white);
+  border-radius: 0.7rem;
+  background: color-mix(in srgb, var(--blue, #3666f5) 3%, white);
+}
+
+.accounting-draft-form > h3 {
+  margin: 0;
+  color: var(--navy, #172840);
+  font-size: 0.98rem;
+}
+
+.accounting-draft-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.accounting-draft-fields > label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  color: var(--muted, #626e80);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.accounting-draft-fields > label:last-child {
+  grid-column: span 2;
+}
+
+.accounting-draft-form .table-scroll {
+  border: 1px solid var(--line, #e8ecf2);
+  background: white;
+}
+
+.accounting-draft-form table {
+  min-width: 760px;
+  table-layout: auto;
+}
+
+.accounting-draft-form table input,
+.accounting-draft-form table select {
+  min-height: 2.3rem;
+  padding: 0.4rem 0.5rem;
+}
+
+.accounting-draft-totals {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  padding: 0.65rem;
+  border: 1px solid var(--line, #e8ecf2);
+  border-radius: 0.6rem;
+  background: white;
+}
+
+.accounting-draft-totals > div {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.2rem 0.45rem;
+}
+
+.accounting-draft-totals span {
+  color: var(--muted, #626e80);
+  font-size: 0.76rem;
+}
+
+.accounting-draft-totals strong {
+  color: var(--navy, #172840);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.accounting-draft-totals .is-balanced strong { color: var(--green, #17875d); }
+.accounting-draft-totals .is-unbalanced strong { color: var(--red, #d44747); }
+
+.accounting-draft-totals > small {
+  grid-column: 1 / -1;
+  padding: 0 0.45rem 0.15rem;
+  color: var(--muted, #626e80);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.accounting-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.accounting-draft-actions .primary-button { margin-left: auto; }
+
+.accounting-balance-currency { margin: 0.8rem 0; }
+.accounting-balance-currency h3 { font-size: 0.92rem; }
+.accounting-preliminary-page .empty-state { padding: 1rem; }
+
+@media (min-width: 1700px) {
+  .accounting-preliminary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .accounting-preliminary-grid > section:last-child { grid-column: span 1; }
+}
+
+@media (max-width: 1050px) {
+  .accounting-preliminary-page .accounting-inline-form,
+  .accounting-draft-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .accounting-preliminary-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 620px) {
+  .accounting-section-nav { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .accounting-section-nav button { flex: 0 0 auto; }
+  .accounting-preliminary-grid > .table-card,
+  .accounting-preliminary-page > .table-card { padding: 0.75rem; }
+  .accounting-preliminary-page .accounting-inline-form,
+  .accounting-draft-fields { grid-template-columns: 1fr; }
+  .accounting-draft-fields > label:last-child { grid-column: auto; }
+  .accounting-draft-totals { grid-template-columns: 1fr; }
+  .accounting-draft-totals > small { grid-column: auto; }
+  .accounting-draft-actions { align-items: stretch; }
+  .accounting-draft-actions .primary-button { margin-left: 0; }
+  .accounting-draft-actions > button { flex: 1 1 100%; }
+}

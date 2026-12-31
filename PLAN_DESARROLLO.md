@@ -1,4 +1,11 @@
 # Plan maestro de finalización de CAMDIX ERP
+## Reorganizacion integral de interfaz — 2026-12-31
+
+- Cobertura visual automatizada preparada para todas las rutas empresariales visibles registradas por la navegacion. Los cambios abarcan Inicio, Comercial, Compras, Almacenes, Tesoreria, Fabricacion, Importaciones, Contabilidad preliminar, Activos fijos, Maestros y Administracion.
+- Estandar vigente: sistema blanco/naranja, grillas compactas, cabecera/detalle distinguibles, campos etiquetados y sin datos de ejemplo en placeholders, selector remoto buscable, totales visibles, encabezado/acciones de modal persistentes y responsive movil. Las preferencias de pagina/columnas se particionan por usuario y empresa.
+- Evidencia visual generada fuera del repositorio en `D:\CAMDIX-ERP\ui-evidence\antes` y `D:\CAMDIX-ERP\ui-evidence\despues`. Las capturas cubren 1366x768, 1920x1080, 2560x1440 y 375x812; se usan respuestas API ficticias y no prueban integracion.
+- Verificación del bloque: PHPUnit directo con PHP 8.3.37 **755/755, 9,462 aserciones**; Playwright **265 aprobadas / 25 omitidas** y dashboard adicional **1/1**; frontend unitario **26/26**, ESLint **0 errores / 11 avisos preexistentes**, Vite build y `git diff --check` aprobados. El wrapper `artisan test` se cortó prematuramente dentro de importaciones; la clase dirigida pasó **27/27, 365 aserciones** y PHPUnit directo completó la suite. Capturas: 18 antes y 220 después. El recorrido visual usa respuestas API ficticias y no se cuenta como integración MariaDB. La aceptación de teclado/lector de pantalla de Jorge es manual. No se cambiaron reglas de negocio ni se habilitaron operaciones oficiales.
+
 ## Estado vigente del plan — 2026-12-26
 
 - Rama de trabajo: `main`. La versión candidata local `v0.1.0-rc.2` se conserva sin mover; no hay push.
@@ -2744,3 +2751,9 @@ Verificación dirigida: DocumentosFinancierosVentaApiTest 20/20 y 380 aserciones
 - Pendiente productivo: dominio/TLS/secretos del entorno final, monitoreo, capacidad, despliegue y restauración en infraestructura autorizada. Ninguna publicación externa se realizó.
 - Cierre automatizado RC3: PHPUnit directo 735/735 (9,262 aserciones); frontend 26/26; Playwright global 245/245 aprobadas y 25 optativas omitidas; 7/7 E2E Laravel/MariaDB habilitadas aparte; ESLint, Vite build, Pint y chequeo Git aprobados. Las integraciones omitidas globalmente no se cuentan como fallidas ni como aprobadas por esa corrida.
 - Indicadores separados al cierre: programación por módulo mantiene los porcentajes documentados en la matriz; integración local de las tres bases 123/123 migraciones; aprobación contable y validación tributaria no otorgadas; aceptación de usuario pendiente; preparación productiva externa pendiente.
+
+## Unidades de medida SUNAT
+
+- [x] Precarga idempotente del Catálogo 03 al abrir la gestión de unidades, por empresa y sin reemplazar registros existentes.
+- [x] Mantener unidades personalizadas y las asociaciones de productos; verificar aislamiento y repetición segura.
+- [ ] Comparar el snapshot con la descarga vigente del Catálogo 03 cuando el artefacto oficial esté accesible y documentar cualquier diferencia antes de actualizarlo.

@@ -3,3 +3,75 @@
 @media(max-width:560px){.accounting-policy-page.content-page{padding:18px 14px}.accounting-policy-card{padding:12px}.accounting-policy-grid{grid-template-columns:1fr 1fr}.accounting-line-row,.accounting-cost-row,.accounting-production-grid{grid-template-columns:1fr 1fr}.accounting-policy-card>header{align-items:flex-start;flex-direction:column}.accounting-policy-form>.primary-button,.accounting-preview-form>.primary-button{width:100%}.accounting-repeatable-fieldset{padding:8px}}
 .accounting-production-policy-grid{grid-column:1/-1;grid-template-columns:repeat(3,minmax(130px,1fr))}.accounting-production-policy-grid>label{display:grid;gap:5px;min-width:0;color:#59667b;font-size:9px}.accounting-production-policy-grid select{width:100%;min-width:0;height:35px;padding:0 9px;border:1px solid #dfe4ec;border-radius:6px;background:#fff;color:#263247;font-size:10px}@media(max-width:900px){.accounting-production-policy-grid{grid-template-columns:repeat(2,minmax(120px,1fr))}}@media(max-width:560px){.accounting-production-policy-grid{grid-template-columns:1fr}}
 .accounting-import-policy-grid{grid-column:1/-1;grid-template-columns:repeat(3,minmax(160px,1fr));align-items:start}.accounting-import-policy-grid>label{display:grid;gap:5px;min-width:0;color:#59667b;font-size:9px}.accounting-import-policy-grid select{width:100%;min-width:0;height:35px;padding:0 9px;border:1px solid #dfe4ec;border-radius:6px;background:#fff;color:#263247;font-size:10px}.accounting-policy-choice-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0;margin:0;padding:8px;border:1px solid #edf0f4;border-radius:7px}.accounting-policy-choice-list legend{padding:0 4px;color:#59667b;font-size:9px;font-weight:600}.accounting-policy-choice-list .accounting-policy-checkbox{font-size:9px}@media(max-width:900px){.accounting-import-policy-grid{grid-template-columns:repeat(2,minmax(120px,1fr))}}@media(max-width:560px){.accounting-import-policy-grid{grid-template-columns:1fr}.accounting-policy-choice-list{grid-template-columns:1fr 1fr}}
+
+/* Desktop-first readability and compact grouping for policy and scenario forms. */
+.accounting-policy-page { gap: .85rem; }
+.accounting-policy-page > .page-heading { margin-bottom: 0; }
+.accounting-policy-alert { gap: .3rem; padding: .8rem 1rem; font-size: .875rem; line-height: 1.5; }
+.accounting-policy-alert strong { font-size: .95rem; }
+.accounting-policy-card { min-width: 0; padding: 1rem; border-radius: .75rem; }
+.accounting-policy-card > header { align-items: flex-start; margin-bottom: .8rem; }
+.accounting-policy-card > header h2 { margin-top: .2rem; font-size: 1.05rem; line-height: 1.35; }
+.accounting-policy-grid { gap: .55rem; }
+.accounting-policy-grid > div { gap: .25rem; padding: .65rem .7rem; }
+.accounting-policy-grid span { color: #526174; font-size: .78rem; line-height: 1.35; }
+.accounting-policy-grid strong { color: #26364d; font-size: .875rem; line-height: 1.45; }
+.accounting-policy-note { margin-top: .65rem; color: #526174; font-size: .82rem; line-height: 1.5; }
+.policy-chip { padding: .35rem .6rem; font-size: .78rem; }
+.accounting-policy-form { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.accounting-policy-form > label,
+.accounting-preview-form > label,
+.accounting-line-row > label,
+.accounting-cost-row > label,
+.accounting-production-policy-grid > label,
+.accounting-import-policy-grid > label { gap: .35rem; color: #4e5d73; font-size: .8rem; line-height: 1.35; }
+.accounting-policy-form select,
+.accounting-preview-form select,
+.accounting-preview-form input,
+.accounting-line-row input,
+.accounting-line-row select,
+.accounting-cost-row input,
+.accounting-cost-row select,
+.accounting-production-policy-grid select,
+.accounting-import-policy-grid select { min-height: 2.45rem; height: auto; padding: .45rem .65rem; border-radius: .5rem; color: #263247; font-size: .875rem; }
+.accounting-policy-checkbox { gap: .55rem !important; color: #435168 !important; font-size: .82rem !important; line-height: 1.45; }
+.accounting-policy-checkbox input { width: 1rem !important; height: 1rem !important; accent-color: var(--blue, #3666f5); }
+.accounting-policy-readonly { padding: .65rem .75rem; font-size: .82rem !important; line-height: 1.45; }
+.accounting-preview-form { gap: .75rem; }
+.accounting-repeatable-fieldset { gap: .65rem; padding: .8rem; border-color: #dfe5ed; border-radius: .65rem; }
+.accounting-repeatable-fieldset legend { padding: 0 .4rem; color: #24344c; font-size: .9rem; font-weight: 700; }
+.accounting-import-policy-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+.accounting-policy-choice-list { gap: .45rem .7rem; padding: .65rem; border-color: #e4e9f0; }
+.accounting-policy-choice-list legend { font-size: .78rem; }
+.accounting-policy-choice-list .accounting-policy-checkbox { font-size: .78rem !important; }
+.accounting-line-row { grid-template-columns: minmax(150px, 1.3fr) repeat(4, minmax(100px, .8fr)) auto; gap: .55rem; padding: .65rem; }
+.accounting-cost-row { grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: .55rem; padding: .65rem; }
+.accounting-result { gap: .65rem; padding: .85rem; border-radius: .7rem; }
+.accounting-result h3 { font-size: 1rem; }
+.accounting-result > p { font-size: .82rem; line-height: 1.5; }
+.accounting-result table { min-width: 520px; font-size: .82rem; }
+.accounting-excluded-list { color: #634d24; font-size: .8rem; line-height: 1.5; }
+.accounting-policy-page input:focus-visible,
+.accounting-policy-page select:focus-visible,
+.accounting-policy-page textarea:focus-visible,
+.accounting-policy-page button:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue, #3666f5) 32%, transparent); outline-offset: 2px; }
+
+@media (max-width: 1000px) {
+  .accounting-import-policy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .accounting-line-row { grid-template-columns: repeat(3, minmax(120px, 1fr)); }
+  .accounting-cost-row { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .accounting-policy-card { padding: .75rem; }
+  .accounting-policy-card > header { flex-wrap: wrap; }
+  .accounting-policy-form { grid-template-columns: 1fr; }
+  .accounting-policy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .accounting-import-policy-grid,
+  .accounting-production-policy-grid,
+  .accounting-line-row,
+  .accounting-cost-row { grid-template-columns: 1fr; }
+  .accounting-policy-form > .primary-button,
+  .accounting-preview-form > .primary-button { width: 100%; }
+  .accounting-policy-choice-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

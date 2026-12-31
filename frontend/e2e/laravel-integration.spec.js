@@ -5,6 +5,14 @@ import process from 'node:process';
 const enabled = process.env.CAMDIX_E2E_LARAVEL === '1';
 const apiBase = process.env.CAMDIX_E2E_API_URL || 'http://127.0.0.1:8000/api';
 
+async function elegirOpcionRemota(page, label, searchTerm) {
+  const selector = page.getByRole('combobox', { name: label, exact: true });
+  await selector.fill(searchTerm);
+  await expect(page.getByRole('option').first()).toBeVisible();
+  await selector.press('ArrowDown');
+  await selector.press('Enter');
+}
+
 test('integración real Laravel recorre onboarding, compras, ventas, obligaciones, tesorería y conciliación', async ({ page, request }) => {
   test.skip(!enabled, 'Requiere el servidor Laravel conectado al esquema MariaDB aislado autorizado.');
   test.setTimeout(600_000);
@@ -165,9 +173,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   await expect(page.getByRole('heading', { name: 'Crear en órdenes y recepciones' })).toBeVisible();
   await page.getByLabel('Número de orden').fill(numeroOrden);
-  await page.getByLabel('Proveedor', { exact: true }).selectOption(String(proveedor.tercero.id));
+  await elegirOpcionRemota(page, 'Proveedor', proveedor.tercero.razon_social);
   await page.getByLabel('Fecha').fill(fecha);
-  await page.getByLabel('Producto de la línea 1', { exact: true }).selectOption(String(producto.producto.id));
+  await elegirOpcionRemota(page, 'Producto de la línea 1', producto.producto.nombre);
   await page.getByLabel('Cantidad de la línea 1').fill('3');
   await page.getByLabel('Precio unitario').fill('4.00');
   await page.getByRole('button', { name: 'Guardar registro' }).click();
@@ -394,9 +402,9 @@ test('integración real Laravel recorre onboarding, compras, ventas, obligacione
   await navegarA(page, /Ventas/);
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
   await expect(page.getByRole('heading', { name: 'Crear en pedidos' })).toBeVisible();
-  await page.getByLabel('Cliente', { exact: true }).selectOption(String(cliente.tercero.id));
+  await elegirOpcionRemota(page, 'Cliente', cliente.tercero.razon_social);
   await page.getByLabel('Fecha').fill(fecha);
-  await page.getByLabel('Producto de la línea 1', { exact: true }).selectOption(String(producto.producto.id));
+  await elegirOpcionRemota(page, 'Producto de la línea 1', producto.producto.nombre);
   await page.getByLabel('Cantidad de la línea 1').fill('2');
   await page.getByRole('button', { name: 'Guardar registro' }).click();
   const pedidosCreados = await consultarJson(`/ventas?tercero_id=${cliente.tercero.id}&por_pagina=100`);

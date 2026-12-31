@@ -67,7 +67,8 @@ test('registra y revierte una nota de débito comercial interna sin crear cuenta
   await page.locator('input[type="password"]').fill('password-de-prueba');
   await page.getByRole('button', { name: /Iniciar/ }).click();
   await page.getByRole('button', { name: 'Demo' }).click();
-  await navegarA(page, 'Notas de débito');
+  await navegarA(page, 'Facturación');
+  await page.getByRole('tab', { name: 'Notas de débito', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Notas de débito' })).toBeVisible();
   await page.getByRole('button', { name: 'Nueva nota de débito' }).click();
   const dialog = page.getByRole('dialog', { name: 'Nueva nota de débito' });

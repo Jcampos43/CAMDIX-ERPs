@@ -46,11 +46,11 @@
   min-width: 62rem;
 }
 
-.import-shipment-modal {
+.modal-backdrop .modal-card.import-shipment-modal {
   width: min(92vw, 86rem);
 }
 
-.import-event-modal {
+.modal-backdrop .modal-card.import-event-modal {
   width: min(92vw, 48rem);
 }
 
@@ -233,5 +233,181 @@
 
   .import-shipment-summary {
     grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Import documents use the same readable, compact workspace hierarchy as the ERP shell. */
+.import-page {
+  gap: 0.85rem;
+}
+
+.import-page .page-heading p {
+  max-width: 76rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.modal-backdrop .modal-card.import-shipment-modal {
+  width: min(94vw, 2400px);
+  max-height: min(92dvh, 76rem);
+}
+
+.modal-backdrop .modal-card.import-event-modal {
+  width: min(94vw, 54rem);
+}
+
+.import-shipment-modal .modal-form {
+  gap: 0.65rem 0.8rem;
+}
+
+.import-shipment-modal .modal-form .form-field {
+  font-size: 0.78rem;
+}
+
+.import-shipment-modal .modal-form input,
+.import-shipment-modal .modal-form select,
+.import-shipment-modal .modal-form textarea {
+  min-height: 2.45rem;
+  font-size: 0.9rem;
+}
+
+.import-order-picker {
+  padding: 0.75rem;
+  border-color: #edc9aa;
+  border-radius: 0.7rem;
+  background: #fffdfa;
+}
+
+.import-order-picker legend {
+  color: #913d09;
+  font-size: 0.82rem;
+}
+
+.import-order-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));
+  gap: 0.5rem;
+}
+
+.import-order-option {
+  padding: 0.58rem 0.68rem;
+  border-color: #eee2d8;
+  border-radius: 0.55rem;
+}
+
+.import-order-option:has(input:checked) {
+  border-color: #d88850;
+  background: #fff6ee;
+}
+
+.import-order-option strong {
+  color: #26364d;
+  font-size: 0.86rem;
+}
+
+.import-order-option small {
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.import-shipment-detail {
+  gap: 0.75rem;
+}
+
+.import-shipment-summary {
+  gap: 0.55rem;
+}
+
+.import-shipment-summary > div {
+  padding: 0.65rem 0.72rem;
+  border-color: #eee2d8;
+  border-radius: 0.58rem;
+  background: #fffaf6;
+}
+
+.import-shipment-summary small,
+.import-linked-list span,
+.import-event-timeline small {
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.import-shipment-summary strong {
+  color: #27364a;
+  font-size: 0.88rem;
+}
+
+.import-detail-section {
+  gap: 0.42rem;
+  padding-top: 0.68rem;
+  border-color: #eee5dc;
+}
+
+.import-detail-section h3 {
+  font-size: 0.98rem;
+}
+
+.import-linked-list li {
+  padding: 0.5rem 0.6rem;
+  background: #fbf8f5;
+}
+
+.import-linked-list li > strong {
+  font-size: 0.85rem;
+}
+
+.import-event-timeline {
+  gap: 0.4rem;
+  padding-left: 1.1rem;
+}
+
+.import-event-timeline li {
+  padding: 0.5rem 0.65rem;
+  border-left-color: var(--blue, #c45100);
+  background: #fbf8f5;
+}
+
+.import-event-timeline time,
+.import-event-timeline small {
+  font-size: 0.74rem;
+}
+
+.import-table-wrap th,
+.import-table-wrap td {
+  padding-block: 0.62rem;
+  font-size: 0.82rem;
+}
+
+.import-table-wrap th {
+  color: #655545;
+  font-size: 0.7rem;
+}
+
+@media (min-width: 1920px) {
+  .import-shipment-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .modal-backdrop .modal-card.import-shipment-modal {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+
+  .import-shipment-modal .modal-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .import-shipment-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .import-event-timeline li > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.2rem;
   }
 }

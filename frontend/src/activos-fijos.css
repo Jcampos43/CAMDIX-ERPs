@@ -70,3 +70,70 @@
   .fixed-assets-pagination { justify-content: space-between; gap: .35rem; }
   .fixed-assets-pagination span { font-size: .8rem; }
 }
+
+/* Finance workspaces use the available desktop canvas and keep controls legible. */
+.fixed-assets-page { gap: .8rem; }
+.fixed-assets-heading h1 { font-size: clamp(1.45rem, 1.8vw, 1.8rem); }
+.fixed-assets-heading p { font-size: .88rem; line-height: 1.45; }
+.fixed-assets-toolbar { flex-wrap: wrap; gap: .55rem; padding: .7rem; }
+.fixed-assets-toolbar label { font-size: .8rem; }
+.fixed-assets-toolbar input,
+.fixed-assets-toolbar select { min-height: 2.45rem; font-size: .875rem; }
+.fixed-assets-portfolio { gap: .6rem; padding: .75rem; }
+.fixed-assets-portfolio-heading { align-items: flex-start; }
+.fixed-assets-portfolio-heading p { max-width: 82ch; font-size: .8rem; line-height: 1.45; }
+.fixed-assets-portfolio-controls label { gap: .35rem; font-size: .8rem; }
+.fixed-assets-portfolio-controls input { min-height: 2.4rem; }
+.fixed-assets-table-wrap { padding: .65rem; }
+.fixed-assets-table th,
+.fixed-assets-table td { padding: .55rem .5rem; line-height: 1.4; }
+.fixed-assets-table th { font-size: .76rem; letter-spacing: .02em; }
+.fixed-assets-table td { font-size: .83rem; }
+.fixed-assets-table td small { font-size: .77rem; }
+.fixed-assets-backdrop { padding: 1rem; }
+.fixed-assets-modal { width: min(92vw, calc(100vw - 2rem)); max-width: none; max-height: calc(100dvh - 2rem); padding: 1rem; }
+.fixed-assets-modal > .modal-head { margin: -1rem -1rem .65rem; padding: .8rem 1rem; }
+.fixed-assets-modal > .modal-head h2 { margin: .15rem 0 0; font-size: 1.2rem; }
+.fixed-assets-modal .modal-form,
+.fixed-assets-detail { gap: .7rem; }
+.fixed-assets-fieldset { padding: .7rem .8rem .8rem; }
+.fixed-assets-fieldset legend { font-size: .88rem; }
+.fixed-assets-form-grid { gap: .6rem .75rem; }
+.fixed-assets-form-grid label,
+.fixed-assets-inline-fields label,
+.fixed-assets-description { gap: .3rem; font-size: .8rem; line-height: 1.35; }
+.fixed-assets-modal input,
+.fixed-assets-modal select,
+.fixed-assets-modal textarea { min-height: 2.45rem; font-size: .875rem; }
+.fixed-assets-modal textarea { min-height: 4rem; }
+.fixed-assets-note { font-size: .81rem; line-height: 1.5; }
+.fixed-assets-detail-grid { gap: .55rem; }
+.fixed-assets-detail-grid > div { gap: .22rem; padding: .6rem .65rem; }
+.fixed-assets-detail-grid span { font-size: .76rem; }
+.fixed-assets-detail-grid strong { font-size: .875rem; line-height: 1.4; overflow-wrap: anywhere; }
+.fixed-assets-simulation,
+.fixed-assets-history { gap: .55rem; padding-top: .6rem; }
+.fixed-assets-simulation h3,
+.fixed-assets-history h3 { font-size: .95rem; }
+.fixed-assets-simulation-result { padding: .7rem; }
+.fixed-assets-simulation-result p { font-size: .81rem; line-height: 1.5; }
+.fixed-assets-simulation-result table { min-width: 460px; font-size: .82rem; }
+.fixed-assets-modal .form-actions { margin: 0 -.15rem -.15rem; padding: .6rem .15rem .15rem; border-top: 1px solid var(--line, #e8ecf2); }
+.fixed-assets-modal input:focus-visible,
+.fixed-assets-modal select:focus-visible,
+.fixed-assets-modal textarea:focus-visible,
+.fixed-assets-modal button:focus-visible,
+.fixed-assets-page input:focus-visible,
+.fixed-assets-page select:focus-visible,
+.fixed-assets-page button:focus-visible { outline: 3px solid color-mix(in srgb, var(--blue, #3666f5) 28%, transparent); outline-offset: 2px; }
+
+@media (max-width: 900px) {
+  .fixed-assets-modal { width: min(96vw, calc(100vw - 1rem)); }
+}
+
+@media (max-width: 620px) {
+  .fixed-assets-backdrop { padding: 0; }
+  .fixed-assets-modal { width: 100vw; max-width: none; max-height: 100dvh; height: 100dvh; padding: .75rem; border-radius: 0; }
+  .fixed-assets-modal > .modal-head { margin: -.75rem -.75rem .6rem; padding: .75rem; }
+  .fixed-assets-modal .form-actions { margin: 0 -.1rem -.1rem; }
+}

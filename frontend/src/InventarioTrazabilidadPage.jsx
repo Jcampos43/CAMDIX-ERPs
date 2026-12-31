@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import './inventario-trazabilidad.css';
+import './operaciones-compactas.css';
 
 const SECCIONES = [
   ['lotes', 'Lotes'],

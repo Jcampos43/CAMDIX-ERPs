@@ -4,6 +4,7 @@ import { formatearFechaEnZona } from './fechasEmpresa.js';
 import InventarioTransferenciasTransitoPanel from './InventarioTransferenciasTransitoPanel.jsx';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './inventario-transferencias.css';
+import './operaciones-compactas.css';
 
 const FORMULARIO_VACIO = {
   almacen_origen_id: '',

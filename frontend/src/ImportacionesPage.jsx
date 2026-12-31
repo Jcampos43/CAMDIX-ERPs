@@ -4,6 +4,7 @@ import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import GastosImportacionPreliminaresPanel from './GastosImportacionPreliminaresPanel.jsx';
 import DocumentosSeguimientoImportacionPanel from './DocumentosSeguimientoImportacionPanel.jsx';
 import './importaciones.css';
+import './operaciones-compactas.css';
 
 const ESTADOS = ['planificado', 'en_transito', 'arribado', 'finalizado', 'cancelado'];
 const NUEVO_EVENTO = { estado: '', nota: '' };

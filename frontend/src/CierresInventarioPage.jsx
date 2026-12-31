@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import './cierres-inventario.css';
+import './operaciones-compactas.css';
 
 const fechaHoy = () => {
   const fecha = new Date();

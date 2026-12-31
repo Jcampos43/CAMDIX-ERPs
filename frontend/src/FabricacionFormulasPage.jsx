@@ -3,6 +3,7 @@ import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import './fabricacion-formulas.css';
+import './operaciones-compactas.css';
 
 const VACIA = { codigo: '', nombre: '', descripcion: '', producto_id: '', rendimiento: '1.000000', unidad_medida_id: '', componentes: [{ producto_id: '', cantidad: '', merma_porcentaje: '0' }] };
 

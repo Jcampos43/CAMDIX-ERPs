@@ -54,6 +54,8 @@ export default function SelectorRemoto({
   session = 'empresa',
   optionDisabled = () => false,
   appearance = 'native',
+  onCreateMissing = null,
+  createMissingLabel = 'Crear registro',
 }) {
   const [buscar, setBuscar] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -254,6 +256,12 @@ export default function SelectorRemoto({
                   >{texto}</div>;
                 })}
         </div>
+        {onCreateMissing && buscar.trim() && !cargandoActual && !errorActual && visibles.length === 0 && <button
+          type="button"
+          className="selector-remoto-crear"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => { setAbierto(false); onCreateMissing(buscar.trim()); }}
+        >{createMissingLabel}</button>}
         {errorActual && <button type="button" className="selector-remoto-reintentar" onClick={() => { setCargando(true); setError(false); setReintento((actual) => actual + 1); }} disabled={disabled}>Reintentar</button>}
         <div className="selector-remoto-pie">
           <span role={errorActual ? 'alert' : 'status'} aria-live={errorActual ? 'assertive' : 'polite'}>

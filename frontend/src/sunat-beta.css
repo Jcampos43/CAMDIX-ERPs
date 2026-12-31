@@ -1,0 +1,8 @@
+.sunat-beta-panel { display: grid; gap: .8rem; margin: 1rem 0; padding: 1rem; border: 1px solid #d8c4ae; border-left: 4px solid #b64b00; border-radius: .75rem; background: #fffaf5; }
+.sunat-beta-panel h3, .sunat-beta-panel p { margin: 0; }
+.sunat-beta-notice { display: grid; gap: .35rem; color: #65330e; }
+.sunat-beta-form { display: flex; align-items: end; gap: .8rem; flex-wrap: wrap; }
+.sunat-beta-form .form-field { min-width: min(100%, 24rem); flex: 1; }
+.sunat-beta-result { display: grid; gap: .35rem; padding: .75rem; border: 1px solid #b5d8bd; border-radius: .5rem; background: #f3fbf4; }
+.sunat-beta-result small { color: #5b6c61; }
+@media (max-width: 600px) { .sunat-beta-form { align-items: stretch; flex-direction: column; } .sunat-beta-form .form-field { min-width: 0; width: 100%; } }

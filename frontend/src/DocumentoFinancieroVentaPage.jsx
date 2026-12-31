@@ -3,6 +3,7 @@ import { apiRequest } from './api.js';
 import { fechaISOEnZona, sumarDiasISO } from './fechasEmpresa.js';
 import ModalMaximizeButton from './ModalMaximizeButton.jsx';
 import SimulacionCpePruebaPanel from './SimulacionCpePruebaPanel.jsx';
+import ValidacionSunatBetaPanel from './ValidacionSunatBetaPanel.jsx';
 
 const CANTIDAD = /^(?:0|[1-9]\d{0,15})(?:\.\d{1,6})?$/;
 
@@ -529,6 +530,16 @@ export function DocumentoFinancieroVentaPage({ token, company, permissions, onNo
                 token={token}
                 permisos={permissions}
                 simulacionHabilitada
+              />
+            </div>
+          )}
+          {preparacionElectronica?.validacion_sunat_beta_habilitada === true && (
+            <div className="print-screen-only">
+              <ValidacionSunatBetaPanel
+                key={`beta-${detalle.id}`}
+                documentoId={detalle.id}
+                token={token}
+                permissions={permissions}
               />
             </div>
           )}

@@ -1,0 +1,572 @@
+/* Shared information hierarchy for warehouse and production operations. */
+.inventory-adjustments-page,
+.inventory-levels-page,
+.inventory-transfers-page,
+.inventario-trazabilidad-page,
+.inventory-recalculation-page,
+.cierres-inventario-page,
+.formula-page,
+.import-page {
+  color: #253247;
+}
+
+.inventory-adjustments-page .page-heading,
+.inventory-levels-page .page-heading,
+.inventory-transfers-page .page-heading,
+.inventory-recalculation-page .page-heading,
+.cierres-inventario-page .page-heading,
+.formula-page-header,
+.import-page .page-heading {
+  margin-bottom: 0.15rem;
+}
+
+.inventory-adjustments-page .page-heading p,
+.inventory-levels-page .page-heading p,
+.inventory-transfers-page .page-heading p,
+.inventory-recalculation-page .page-heading p,
+.cierres-inventario-page .page-heading p,
+.formula-page-header p,
+.import-page .page-heading p {
+  max-width: 76rem;
+  line-height: 1.5;
+}
+
+.inventory-adjustments-page .table-card,
+.inventory-levels-page .table-card,
+.inventory-transfers-page .table-card,
+.inventory-recalculation-page .table-card,
+.cierres-inventario-page > .ci-close-form,
+.cierres-inventario-page > .table-scroll,
+.formula-list-panel,
+.formula-detail-panel {
+  border-color: #eee2d8;
+  box-shadow: 0 2px 8px rgb(65 42 24 / 4%);
+}
+
+.inventory-adjustments-form-heading,
+.inventory-levels-form-heading,
+.inventory-transfer-form-card > header,
+.ci-section-heading,
+.ci-list-heading {
+  padding: 0.82rem 0.95rem 0.65rem;
+  border-bottom: 1px solid #f0e7df;
+  background: #fffaf6;
+}
+
+.inventory-adjustments-form-heading h2,
+.inventory-levels-form-heading h2,
+.inventory-transfer-form-card > header h2,
+.ci-section-heading h2,
+.ci-list-heading h2 {
+  color: #26364d;
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.inventory-adjustments-form-heading p,
+.inventory-levels-form-heading p,
+.inventory-transfer-form-card > header p,
+.ci-section-heading p,
+.ci-list-heading p {
+  max-width: 72rem;
+  color: #626e80;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.inventory-adjustments-form-body,
+.inventory-levels-form,
+.inventory-transfer-form,
+.inventory-transfer-filters,
+.inventory-transit-filters,
+.trace-form-row,
+.trace-filters,
+.trace-transition-form,
+.trace-alert-settings form,
+.recalculation-filter-grid,
+.recalculation-request-grid,
+.ci-fields {
+  gap: 0.65rem 0.8rem;
+}
+
+.trace-form-row {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) auto;
+  align-items: end;
+}
+
+.trace-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+}
+
+.trace-alert-settings form {
+  display: grid;
+  grid-template-columns: minmax(16rem, 1fr) auto;
+  align-items: end;
+}
+
+.trace-alert-settings form small {
+  grid-column: 1 / -1;
+  color: #626e80;
+  font-size: 0.76rem;
+}
+
+.trace-transition-form {
+  display: grid;
+}
+
+.trace-warehouse-count {
+  border-color: #edc9aa;
+  background: #fffdfa;
+}
+
+.trace-warehouse-count legend {
+  color: #913d09;
+  font-size: 0.88rem;
+}
+
+.trace-warehouse-count > p {
+  color: #626e80;
+  font-size: 0.82rem;
+}
+
+.trace-lot-inputs {
+  padding: 0.65rem;
+  border-color: #eee2d8;
+  border-radius: 0.55rem;
+  background: #fff;
+}
+
+.inventory-adjustments-selectors {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.inventory-count-context,
+.recalculation-history-metadata {
+  gap: 0.55rem;
+}
+
+.inventory-count-context > *,
+.recalculation-history-metadata > div {
+  padding: 0.6rem 0.7rem;
+  border-color: #eee2d8;
+  border-radius: 0.55rem;
+  background: #fffaf6;
+}
+
+.inventory-count-context span,
+.inventory-adjustments-toolbar label,
+.inventory-count-lot label,
+.inventory-count-new-series label,
+.inventory-adjustments-page .form-field,
+.inventory-levels-page .form-field,
+.inventory-transfers-page .form-field,
+.inventario-trazabilidad-page label,
+.inventory-recalculation-page .form-field,
+.cierres-inventario-page .form-field {
+  color: #526075;
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.inventory-count-context span,
+.recalculation-history-metadata dt {
+  font-size: 0.7rem;
+  letter-spacing: 0.035em;
+}
+
+.inventory-count-context strong,
+.recalculation-history-metadata dd {
+  color: #26364d;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-adjustments-page :is(input:not([type="checkbox"]), select, textarea),
+.inventory-levels-page :is(input, select),
+.inventory-transfers-page :is(input, select, textarea),
+.inventario-trazabilidad-page :is(input, select, textarea),
+.inventory-recalculation-page :is(input, select, textarea),
+.cierres-inventario-page :is(input, select, textarea) {
+  min-height: 2.45rem;
+  border-color: #dcdfe5;
+  border-radius: 0.48rem;
+  color: #26364d;
+  font-size: 0.88rem;
+}
+
+.inventory-adjustments-page textarea,
+.inventory-transfers-page textarea,
+.inventario-trazabilidad-page textarea,
+.inventory-recalculation-page textarea {
+  min-height: 4rem;
+}
+
+.inventory-count-lot,
+.inventory-count-new-series {
+  padding: 0.6rem;
+  border-color: #eee2d8;
+  border-radius: 0.55rem;
+  background: #fff;
+}
+
+.inventory-count-lot input,
+.inventory-count-new-series input,
+.inventory-count-new-series select {
+  min-height: 2.35rem;
+  font-size: 0.88rem;
+}
+
+.inventory-count-total {
+  padding: 0.55rem 0.7rem;
+  background: #fff4e9;
+  color: #604932;
+  font-size: 0.78rem;
+}
+
+.inventory-count-total strong {
+  color: #913d09;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-adjustments-page table,
+.inventory-levels-page table,
+.inventory-transfers-page table,
+.inventario-trazabilidad-page table,
+.inventory-recalculation-page table,
+.cierres-inventario-page table {
+  font-variant-numeric: tabular-nums;
+}
+
+.inventory-adjustments-page th,
+.inventory-levels-page th,
+.inventory-transfers-page th,
+.inventario-trazabilidad-page th,
+.inventory-recalculation-page th,
+.cierres-inventario-page th {
+  color: #655545;
+  font-size: 0.7rem;
+  letter-spacing: 0.035em;
+}
+
+.inventory-adjustments-page td,
+.inventory-levels-page td,
+.inventory-transfers-page td,
+.inventario-trazabilidad-page td,
+.inventory-recalculation-page td,
+.cierres-inventario-page td {
+  color: #303a49;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.inventory-adjustments-page td small,
+.inventory-levels-page td small,
+.inventory-transfers-page td small,
+.inventario-trazabilidad-page td small,
+.inventory-recalculation-page td small,
+.cierres-inventario-page td small {
+  font-size: 0.74rem;
+}
+
+.inventory-adjustments-page .table-scroll,
+.inventory-levels-page .table-scroll,
+.inventory-transfers-page .table-scroll,
+.inventario-trazabilidad-page .table-scroll,
+.inventory-recalculation-page .table-scroll,
+.cierres-inventario-page .table-scroll {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+}
+
+.trace-tabs button,
+.inventory-transfer-tabs button {
+  min-height: 2.65rem;
+  color: #566477;
+  font-size: 0.86rem;
+}
+
+.trace-tabs button.selected,
+.inventory-transfer-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--blue, #c45100);
+  background: #fff5ec;
+  color: #913d09;
+}
+
+.trace-tabs button:focus-visible,
+.inventory-transfer-tabs button:focus-visible,
+.inventory-transit-panel :is(button, input, select):focus-visible,
+.inventory-adjustments-page :is(button, input, select, textarea):focus-visible,
+.inventory-levels-page :is(button, input, select):focus-visible,
+.inventory-transfers-page :is(button, input, select, textarea):focus-visible,
+.inventario-trazabilidad-page :is(button, input, select, textarea):focus-visible,
+.inventory-recalculation-page :is(button, input, select, textarea):focus-visible,
+.cierres-inventario-page :is(button, input, select, textarea):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--blue, #c45100) 40%, transparent);
+  outline-offset: 2px;
+}
+
+.recalculation-notice,
+.recalculation-preview-banner {
+  border-color: #eed8c6;
+  border-left-color: var(--blue, #c45100);
+  background: #fffaf6;
+  color: #604932;
+}
+
+.recalculation-section-heading h2,
+.recalculation-candidates-card h2,
+.recalculation-history-card h2,
+.recalculation-history-detail h3 {
+  color: #26364d;
+  font-size: 1rem;
+}
+
+.recalculation-section-heading p,
+.recalculation-preview-banner p,
+.recalculation-candidates-card .table-toolbar small,
+.recalculation-history-card .table-toolbar small {
+  color: #626e80;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.recalculation-candidates-card th,
+.recalculation-preview th,
+.recalculation-history-card th {
+  font-size: 0.7rem;
+}
+
+.recalculation-candidates-card td,
+.recalculation-preview td,
+.recalculation-history-card td {
+  font-size: 0.82rem;
+}
+
+.recalculation-candidates-card td small,
+.recalculation-preview td small,
+.recalculation-history-card td small,
+.recalculation-history-metadata dt {
+  font-size: 0.72rem;
+}
+
+.recalculation-history-detail {
+  border-color: #eee2d8;
+  background: #fffaf6;
+}
+
+.recalculation-history-metadata > div {
+  background: #fff;
+}
+
+.ci-close-form,
+.ci-detail-dialog,
+.ci-reopen-dialog {
+  border-color: #eee2d8;
+  border-radius: 0.7rem;
+  padding: 0.85rem;
+}
+
+.ci-fields {
+  grid-template-columns: repeat(2, minmax(11rem, 1fr)) auto;
+}
+
+.ci-table th,
+.ci-table td {
+  padding: 0.62rem 0.7rem;
+}
+
+.ci-table th {
+  font-size: 0.7rem;
+}
+
+.ci-table td {
+  font-size: 0.82rem;
+}
+
+.ci-detail-dialog {
+  width: min(94vw, 100rem);
+}
+
+.ci-status {
+  font-size: 0.74rem;
+}
+
+.ci-error {
+  font-size: 0.82rem;
+}
+
+@media (min-width: 1600px) {
+  .inventory-adjustments-selectors {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .inventory-levels-form {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .inventory-transfer-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .inventory-transfer-observation {
+    grid-column: span 2;
+  }
+
+  .recalculation-filter-grid {
+    grid-template-columns: minmax(15rem, 1.45fr) minmax(12rem, 1fr) repeat(2, minmax(10rem, 0.8fr)) auto;
+  }
+}
+
+@media (max-width: 1100px) {
+  .inventory-adjustments-selectors,
+  .inventory-levels-form,
+  .inventory-transfer-form,
+  .inventory-transfer-filters,
+  .inventory-transit-filters,
+  .trace-filters,
+  .trace-alert-settings form,
+  .recalculation-filter-grid,
+  .ci-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inventory-transfer-observation,
+  .inventory-transfer-actions,
+  .inventory-transfer-error,
+  .inventory-transit-filters > .form-field:first-child,
+  .inventory-transit-filter-actions,
+  .ci-fields > .primary-button {
+    grid-column: 1 / -1;
+  }
+
+  .inventory-transfer-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 700px) {
+  .inventory-adjustments-selectors,
+  .inventory-levels-form,
+  .inventory-transfer-form,
+  .inventory-transfer-filters,
+  .inventory-transit-filters,
+  .trace-form-row,
+  .trace-filters,
+  .trace-alert-settings form,
+  .recalculation-filter-grid,
+  .recalculation-request-grid,
+  .ci-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inventory-transfer-observation,
+  .inventory-transfer-actions,
+  .inventory-transfer-error,
+  .inventory-transit-filters > .form-field:first-child,
+  .inventory-transit-filter-actions,
+  .ci-fields > .primary-button {
+    grid-column: auto;
+  }
+
+  .inventory-adjustments-form,
+  .inventory-adjustment-detail,
+  .inventory-levels-form-card {
+    padding: 0.75rem;
+  }
+
+  .inventory-adjustments-toolbar {
+    width: 100%;
+  }
+
+  .inventory-adjustments-toolbar label,
+  .inventory-adjustments-toolbar select,
+  .inventory-adjustments-actions,
+  .inventory-adjustment-reject {
+    width: 100%;
+  }
+
+  .inventory-adjustments-actions {
+    align-items: stretch;
+  }
+
+  .inventory-adjustments-actions button,
+  .inventory-transfer-actions button,
+  .ci-fields > .primary-button {
+    width: 100%;
+  }
+
+  .inventory-count-context {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inventory-count-lot {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .inventory-count-lot > button {
+    grid-column: 1 / -1;
+  }
+
+  .inventory-transit-filter-actions {
+    align-items: stretch;
+  }
+
+  .ci-section-heading,
+  .ci-list-heading,
+  .inventory-adjustments-form-heading,
+  .inventory-levels-form-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .ci-list-heading {
+    display: grid;
+  }
+
+  .ci-filter {
+    width: 100%;
+  }
+
+  .modal-backdrop .modal-card.ci-detail-dialog {
+    width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 0.7rem;
+  }
+
+  .modal-backdrop .modal-card.ci-detail-dialog header {
+    gap: 0.5rem;
+  }
+
+  .ci-row-actions {
+    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .trace-tabs {
+    scrollbar-width: thin;
+  }
+
+  .trace-tabs button,
+  .inventory-transfer-tabs button {
+    flex: 0 0 auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inventory-adjustments-page *,
+  .inventory-levels-page *,
+  .inventory-transfers-page *,
+  .inventario-trazabilidad-page *,
+  .inventory-recalculation-page *,
+  .cierres-inventario-page *,
+  .formula-page *,
+  .import-page * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiBlob, apiRequest, collectionFrom, paginationFrom } from './api.js';
 import PresentacionFinancieraPreliminarPanel from './PresentacionFinancieraPreliminarPanel.jsx';
+import './contabilidad-preliminar.css';
 
 const LINEA_VACIA = { cuenta_contable_id: '', centro_costo_id: '', glosa: '', lado: 'debe', importe: '' };
+
+function importeEnCentimos(valor) {
+  const coincidencia = String(valor ?? '').trim().match(/^(\d{1,14})(?:\.(\d{1,2}))?$/);
+  if (!coincidencia) return 0n;
+  return BigInt(coincidencia[1]) * 100n + BigInt((coincidencia[2] || '').padEnd(2, '0'));
+}
+
+function centimosVisibles(valor) {
+  return `${valor / 100n}.${String(valor % 100n).padStart(2, '0')}`;
+}
 
 function idempotencyKey() {
   if (!globalThis.crypto?.randomUUID) throw new Error('No se pudo generar una clave segura para la operación.');
@@ -338,6 +349,19 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     return [...cuentas.values()].sort((left, right) => left.codigo.localeCompare(right.codigo));
   }, [simulacionesSeleccionadas]);
 
+  const totalBorradorCentimos = useMemo(() => borradorForm.lineas.reduce((totales, linea) => {
+    const importe = importeEnCentimos(linea.importe);
+    if (linea.lado === 'haber') totales.haber += importe;
+    else totales.debe += importe;
+    return totales;
+  }, { debe: 0n, haber: 0n }), [borradorForm.lineas]);
+
+  function enfocarSeccion(id) {
+    const destino = document.getElementById(id);
+    destino?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    destino?.focus({ preventScroll: true });
+  }
+
   function changeLine(index, field, value) {
     setBorradorForm((actual) => ({ ...actual, lineas: actual.lineas.map((line, position) => position === index ? { ...line, [field]: value } : line) }));
     idempotency.current = null;
@@ -476,7 +500,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   }
 
   const balanceSection = canSeeDrafts && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-balance-title">
-    <header className="accounting-section-heading"><div><h2 id="accounting-balance-title">Balanza preliminar por borradores</h2><p>Los importes se separan por moneda y solo incluyen comprobantes no publicados.</p></div></header>
+    <header className="accounting-section-heading"><div><h2 id="accounting-balance-title" tabIndex="-1">Balanza preliminar por borradores</h2><p>Los importes se separan por moneda y solo incluyen comprobantes no publicados.</p></div></header>
     <div className="inline-info" role="note">Este resumen no es una balanza oficial ni genera saldos contables. Puede mostrar descuadres de comprobantes en preparaciÃ³n.</div>
     <form className="accounting-inline-form" onSubmit={loadBalanza}>
       <label><span>Periodo de borradores</span><select required value={periodoBalanzaId} onChange={(event) => { setPeriodoBalanzaId(event.target.value); setBalanza(null); setBalanzaError(''); }}><option value="">Selecciona periodo</option>{periods.map((period) => <option key={period.id} value={period.id}>{period.anio}-{String(period.mes).padStart(2, '0')} Â· {period.estado}</option>)}</select></label>
@@ -495,7 +519,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
   </section>;
 
   const integrationRulesSection = canSeeIntegrationRules && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-rules-title">
-    <header className="accounting-section-heading"><div><h2 id="accounting-rules-title">Reglas de integración preliminares</h2><p>Referencias configurables para revisión; no están conectadas a eventos operativos.</p></div></header>
+    <header className="accounting-section-heading"><div><h2 id="accounting-rules-title" tabIndex="-1">Reglas de integración preliminares</h2><p>Referencias configurables para revisión; no están conectadas a eventos operativos.</p></div></header>
     <div className="inline-info" role="note">Todas permanecen pendientes de validación profesional. No activan reglas, no crean vouchers y no contabilizan movimientos.</div>
     {canManageIntegrationRules && <form className="accounting-inline-form" onSubmit={saveIntegrationRule}>
       {!reglaEditandoId && <label><span>Código de referencia</span><input required maxLength="60" pattern="[A-Za-z0-9._-]+" value={reglaForm.codigo} onChange={(event) => setReglaForm((actual) => ({ ...actual, codigo: event.target.value }))} /></label>}
@@ -558,9 +582,19 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     <ApiError error={error} retry={load} />
     {formError && <ApiError error={formError} />}
 
+    <nav className="accounting-section-nav" aria-label="Accesos de contabilidad preliminar">
+      {canSeeAccounts && <button type="button" onClick={() => enfocarSeccion('accounting-accounts-title')}>Cuentas</button>}
+      {canSeeCostCenters && <button type="button" onClick={() => enfocarSeccion('accounting-cost-centers-title')}>Centros de costo</button>}
+      {canSeePeriods && <button type="button" onClick={() => enfocarSeccion('accounting-periods-title')}>Periodos</button>}
+      {canSeeDrafts && <button type="button" onClick={() => enfocarSeccion('accounting-drafts-title')}>Comprobantes</button>}
+      {canSeeDrafts && <button type="button" onClick={() => enfocarSeccion('accounting-balance-title')}>Balanza</button>}
+      {(canSeeAccounts || canManageAccounts) && (canSeeDrafts || canManageAccounts) && <button type="button" onClick={() => enfocarSeccion('financial-presentation-title')}>Presentación</button>}
+      {canSeeIntegrationRules && <button type="button" onClick={() => enfocarSeccion('accounting-rules-title')}>Reglas</button>}
+    </nav>
+
     <div className="accounting-preliminary-grid">
       {canSeeAccounts && <section className="table-card" aria-labelledby="accounting-accounts-title">
-        <header className="accounting-section-heading"><div><h2 id="accounting-accounts-title">Cuentas manuales</h2><p>No contienen un mapeo PCGE verificado.</p></div></header>
+        <header className="accounting-section-heading"><div><h2 id="accounting-accounts-title" tabIndex="-1">Cuentas manuales</h2><p>No contienen un mapeo PCGE verificado.</p></div></header>
         {canManageAccounts && <form className="accounting-inline-form" onSubmit={saveAccount}>
           <label><span>Código</span><input required maxLength="50" value={cuentaForm.codigo} onChange={(event) => setCuentaForm((actual) => ({ ...actual, codigo: event.target.value }))} /></label>
           <label><span>Nombre</span><input required maxLength="160" value={cuentaForm.nombre} onChange={(event) => setCuentaForm((actual) => ({ ...actual, nombre: event.target.value }))} /></label>
@@ -571,7 +605,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       </section>}
 
       {canSeeCostCenters && <section className="table-card" aria-labelledby="accounting-cost-centers-title">
-        <header className="accounting-section-heading"><div><h2 id="accounting-cost-centers-title">Centros de costo</h2><p>Clasificación preliminar por empresa; no activa ni determina asientos.</p></div></header>
+        <header className="accounting-section-heading"><div><h2 id="accounting-cost-centers-title" tabIndex="-1">Centros de costo</h2><p>Clasificación preliminar por empresa; no activa ni determina asientos.</p></div></header>
         {canManageCostCenters && <form className="accounting-inline-form accounting-cost-center-form" onSubmit={saveCostCenter}>
           {!centroEditandoId && <label><span>Código</span><input required maxLength="50" pattern="[A-Za-z0-9._-]+" value={centroForm.codigo} onChange={(event) => setCentroForm((actual) => ({ ...actual, codigo: event.target.value }))} /></label>}
           {centroEditandoId && <p className="muted">Código estable {costCenters.find((center) => Number(center.id) === Number(centroEditandoId))?.codigo}</p>}
@@ -584,7 +618,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
       </section>}
 
       {canSeePeriods && <section className="table-card" aria-labelledby="accounting-periods-title">
-        <header className="accounting-section-heading"><div><h2 id="accounting-periods-title">Periodos mensuales</h2><p>Un periodo cerrado bloquea nuevos borradores y cambios.</p></div></header>
+        <header className="accounting-section-heading"><div><h2 id="accounting-periods-title" tabIndex="-1">Periodos mensuales</h2><p>Un periodo cerrado bloquea nuevos borradores y cambios.</p></div></header>
         {canManagePeriods && <form className="accounting-inline-form" onSubmit={savePeriod}>
           <label><span>Año</span><input type="number" min="1900" max="2200" required value={periodForm.anio} onChange={(event) => setPeriodForm((actual) => ({ ...actual, anio: event.target.value }))} /></label>
           <label><span>Mes</span><select required value={periodForm.mes} onChange={(event) => setPeriodForm((actual) => ({ ...actual, mes: event.target.value }))}>{Array.from({ length: 12 }, (_, index) => <option key={index + 1} value={index + 1}>{String(index + 1).padStart(2, '0')}</option>)}</select></label>
@@ -604,7 +638,7 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
     </div>
 
     {canSeeDrafts && <section className="table-card accounting-drafts-section" aria-labelledby="accounting-drafts-title">
-      <header className="accounting-section-heading"><div><h2 id="accounting-drafts-title">Comprobantes preliminares</h2><p>El descuadre se muestra, no genera un asiento definitivo.</p></div></header>
+      <header className="accounting-section-heading"><div><h2 id="accounting-drafts-title" tabIndex="-1">Comprobantes preliminares</h2><p>El descuadre se muestra, no genera un asiento definitivo.</p></div></header>
       {(canCreateDrafts || borradorEditandoId !== null) && <form className="accounting-draft-form" aria-labelledby="accounting-draft-form-title" onSubmit={saveDraft}>
         <h3 id="accounting-draft-form-title">{borradorEditandoId ? `Editar borrador ${borradorEditandoId}` : 'Nuevo comprobante preliminar'}</h3>
         <div className="accounting-draft-fields">
@@ -621,6 +655,12 @@ export default function ContabilidadPreliminarPage({ token, company, permissions
           <td><input aria-label={`Importe de línea ${index + 1}`} required inputMode="decimal" pattern="\d{1,14}(\.\d{1,2})?" value={line.importe} onChange={(event) => changeLine(index, 'importe', event.target.value)} /></td>
           <td><button type="button" className="action-link danger-link" aria-label={`Quitar línea ${index + 1}`} disabled={borradorForm.lineas.length <= 2} onClick={() => setBorradorForm((actual) => ({ ...actual, lineas: actual.lineas.filter((_, position) => position !== index) }))}>Quitar</button></td>
         </tr>)}</tbody></table></div>
+        <div className="accounting-draft-totals" aria-live="polite" aria-label="Totales preliminares del comprobante">
+          <div><span>Debe preliminar</span><strong>{centimosVisibles(totalBorradorCentimos.debe)} {borradorForm.codigo_moneda}</strong></div>
+          <div><span>Haber preliminar</span><strong>{centimosVisibles(totalBorradorCentimos.haber)} {borradorForm.codigo_moneda}</strong></div>
+          <div className={totalBorradorCentimos.debe === totalBorradorCentimos.haber ? 'is-balanced' : 'is-unbalanced'}><span>Diferencia</span><strong>{centimosVisibles(totalBorradorCentimos.debe >= totalBorradorCentimos.haber ? totalBorradorCentimos.debe - totalBorradorCentimos.haber : totalBorradorCentimos.haber - totalBorradorCentimos.debe)} {borradorForm.codigo_moneda}</strong></div>
+          <small>Resumen local del borrador; el servidor valida los importes y no se genera un asiento definitivo.</small>
+        </div>
         <div className="accounting-draft-actions"><button type="button" className="secondary-button" onClick={() => setBorradorForm((actual) => ({ ...actual, lineas: [...actual.lineas, { ...LINEA_VACIA }] }))}>Añadir línea</button>{borradorEditandoId !== null && <button type="button" className="secondary-button" onClick={resetDraftForm} disabled={saving !== ''}>Cancelar edición</button>}<button type="submit" className="primary-button" disabled={saving === 'borrador' || !openPeriods.some((periodo) => Number(periodo.id) === Number(borradorForm.periodo_contable_id)) || !activeAccounts.length}>{saving === 'borrador' ? 'Guardando…' : borradorEditandoId ? 'Guardar cambios' : 'Guardar borrador'}</button></div>
       </form>}
       {cancelacionBorrador && <form className="accounting-inline-form" aria-label={`Cancelar borrador ${cancelacionBorrador.id}`} onSubmit={cancelDraft}>

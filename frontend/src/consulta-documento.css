@@ -1,0 +1,131 @@
+.document-lookup-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.document-lookup-button {
+  min-height: 38px;
+  white-space: nowrap;
+}
+
+.document-lookup-help,
+.document-lookup-message {
+  display: block;
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.document-lookup-help {
+  color: var(--muted, #667286);
+}
+
+.document-lookup-message.success {
+  color: #18764d;
+}
+
+.document-lookup-message.error {
+  color: #a32e39;
+}
+
+.tercero-form-layout {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 12px;
+  min-width: 0;
+  width: 100%;
+}
+
+.tercero-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px 14px;
+}
+
+.tercero-form-grid > .field-control-group:has(textarea) {
+  grid-column: 1 / -1;
+}
+
+.tercero-flags-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+
+.tercero-flags-group {
+  min-width: 220px;
+  margin: 0;
+  padding: 9px 12px 11px;
+  border: 1px solid var(--line, #e0e5ed);
+  border-radius: 8px;
+  background: #fffdfa;
+}
+
+.tercero-flags-group legend {
+  padding: 0 5px;
+  color: var(--muted, #667286);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.tercero-flags-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 22px;
+}
+
+.tercero-flags-group:first-child {
+  min-width: 280px;
+}
+
+.tercero-flag-wrap {
+  min-width: 0;
+}
+
+.tercero-flag-option {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  color: #44516a;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.tercero-flag-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #c95700;
+}
+
+@media (max-width: 850px) {
+  .tercero-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .tercero-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tercero-flags-grid,
+  .tercero-flags-group,
+  .tercero-flags-group:first-child {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .document-lookup-control {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .document-lookup-button {
+    justify-self: start;
+  }
+}

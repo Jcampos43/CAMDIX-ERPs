@@ -73,6 +73,8 @@ test('crea centro de costo, lo asigna a una linea y omite empresa_id en ambos cu
   await montarPantallaContable(page);
   await expect(page.getByRole('heading', { name: /Preparaci/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Centros de costo' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Accesos de contabilidad preliminar' }).getByRole('button', { name: 'Periodos' }).click();
+  await expect(page.getByRole('heading', { name: 'Periodos mensuales' })).toBeFocused();
 
   await page.getByLabel('Código', { exact: true }).fill('ADM-01');
   await page.getByLabel('Nombre', { exact: true }).fill('Administración');
@@ -89,7 +91,14 @@ test('crea centro de costo, lo asigna a una linea y omite empresa_id en ambos cu
   await page.getByLabel('Centro de costo de línea 1').selectOption('51');
   await page.getByLabel('Importe de línea 1').fill('125.50');
   await page.getByLabel('Cuenta de línea 2').selectOption('12');
+  await page.getByLabel('Importe de línea 2').fill('124.40');
+  const totales = page.locator('.accounting-draft-totals');
+  await expect(totales).toContainText('Debe preliminar');
+  await expect(totales).toContainText('125.50 PEN');
+  await expect(totales).toContainText('124.40 PEN');
+  await expect(totales).toContainText('1.10 PEN');
   await page.getByLabel('Importe de línea 2').fill('125.50');
+  await expect(totales).toContainText('0.00 PEN');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
 
   await expect.poll(() => state.creacionBorrador).not.toBeNull();
@@ -104,4 +113,8 @@ test('crea centro de costo, lo asigna a una linea y omite empresa_id en ambos cu
   });
   expect(state.creacionBorrador).not.toHaveProperty('empresa_id');
   expect(state.creacionBorrador).toHaveProperty('clave_idempotencia');
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  const mobile = await page.locator('.accounting-preliminary-page').evaluate((element) => ({ width: element.getBoundingClientRect().width, scrollWidth: element.scrollWidth }));
+  expect(mobile.scrollWidth).toBeLessThanOrEqual(mobile.width);
 });

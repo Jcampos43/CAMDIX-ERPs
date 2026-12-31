@@ -804,6 +804,8 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
   return <div className="modal-backdrop"><section className="modal-card treasury-modal treasury-operation-modal" role="dialog" aria-modal="true" aria-labelledby="operation-form-title"><header className="modal-head"><div><span className="eyebrow">TESORERÍA · REGISTRO IDEMPOTENTE</span><h2 id="operation-form-title">Registrar {esCobro ? 'cobro' : 'pago'}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <Notice type="error" text={error} />}
     <form className="treasury-form" onSubmit={submit}>
+      <fieldset className="treasury-operation-header">
+        <legend>Datos del movimiento</legend>
         <div className="treasury-form-grid">
           <div className="form-field"><span>{partyLabel(esCobro)} <b>*</b></span><SelectorRemoto
             id={`operacion-${tipo}-tercero`}
@@ -843,6 +845,7 @@ function OperacionFormulario({ token, company, permissions, tipo, initialTarget 
           <Field label="Importe total" required error={buscarErrorCampo('importe_total')}><input inputMode="decimal" value={values.importe_total} onChange={(event) => update('importe_total', event.target.value)} required pattern="^(?:0|[1-9]\d{0,37})(?:\.\d{1,2})?$" /></Field>
           <Field label="Descripción" error={buscarErrorCampo('descripcion')}><input maxLength="250" value={values.descripcion} onChange={(event) => update('descripcion', event.target.value)} /></Field>
         </div>
+      </fieldset>
         {accountsError && <Notice type="error" text={`No se pudieron consultar los vencimientos: ${accountsError}`} onRetry={() => loadAccounts(values.tercero_id, 1)} />} {initialTargetError && <Notice type="error" text={initialTargetError} onRetry={retryInitialTarget} />} {initialTarget && !initialTargetError && <div className="inline-info">Borrador precargado desde la cuota seleccionada. No se registra ningún movimiento hasta que confirmes el formulario; la API volverá a validar empresa, tercero y saldo.</div>}
         <section className="application-editor"><header><div><strong>Aplicar a vencimientos</strong><small>Opcional. Si dejas saldo sin aplicar, se conserva como anticipo o saldo a favor.</small></div><span>{applications.length} aplicación(es)</span></header>
           <div className="application-add-row"><select aria-label="Cuota pendiente para aplicar al cobro o pago" value={candidate} onChange={(event) => setCandidate(event.target.value)} disabled={!values.tercero_id || accountsLoading || cuotasDisponibles.length === 0}><option value="">{accountsLoading ? 'Cargando vencimientos…' : cuotasDisponibles.length ? 'Selecciona una cuota pendiente' : 'Sin cuotas con saldo'}</option>{cuotasDisponibles.filter((item) => !applications.some((application) => application.cuota_id === item.quota.id)).map((item) => <option key={item.key} value={item.key}>{item.document} · Cuota {item.quota.numero} · {item.quota.fecha_vencimiento} · {item.currency} {item.quota.saldo_pendiente}</option>)}</select><button type="button" className="secondary-button" onClick={addApplication} disabled={!candidate}>Agregar aplicación</button></div>

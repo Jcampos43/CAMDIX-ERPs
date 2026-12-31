@@ -10,6 +10,9 @@ import './reportes.css';
 import './configuracion.css';
 import './modal-system.css';
 import './tema-dashboard.css';
+import './sunat-beta.css';
+import './consulta-documento.css';
+import './design-system.css';
 
 const App = lazy(() => import('./App.jsx'));
 const PlataformaApp = lazy(() => import('./PlataformaApp.jsx'));

@@ -1,0 +1,534 @@
+/* Shared CAMDIX workspace standards. Semantic status colors remain module-owned. */
+.app-shell {
+  --erp-accent: #c45100;
+  --erp-accent-dark: #913b0a;
+  --erp-accent-soft: #fff4e9;
+  --erp-ink: #182b43;
+  --erp-muted: #53667f;
+  --erp-line: #dce4ee;
+  color: var(--erp-ink);
+  font-size: 13px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+.app-shell .content-page {
+  width: 100%;
+  max-width: none;
+  padding: 20px clamp(20px, 2.1vw, 42px) 16px;
+}
+
+.app-shell .page-heading {
+  align-items: end;
+  gap: 18px;
+  margin-bottom: 14px;
+}
+
+.app-shell .page-heading h1,
+.app-shell .welcome-block h1 {
+  font-size: clamp(25px, 1.8vw, 34px);
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+}
+
+.app-shell .page-heading p,
+.app-shell .inline-info,
+.app-shell .permission-note {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.app-shell .eyebrow {
+  font-size: 10px;
+  letter-spacing: 0.13em;
+}
+
+.app-shell .table-card {
+  border-radius: 11px;
+  box-shadow: 0 2px 10px rgb(24 43 67 / 4%);
+}
+
+.app-shell .table-toolbar {
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 16px;
+  padding: 12px 16px;
+}
+
+.app-shell .table-toolbar strong {
+  font-size: 12px;
+}
+
+.app-shell .table-toolbar small,
+.app-shell .quote-filter > span,
+.app-shell .page-size-filter > span {
+  color: var(--erp-muted);
+  font-size: 11px;
+}
+
+.app-shell .toolbar-controls {
+  flex: 1 1 520px;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 7px;
+}
+
+.app-shell .quote-filter select,
+.app-shell .quote-filter input,
+.app-shell .toolbar-controls > select {
+  min-height: 36px;
+  font-size: 12px;
+}
+
+.app-shell .search-box {
+  min-height: 38px;
+  flex: 1 1 210px;
+  max-width: 340px;
+}
+
+.app-shell .search-box input {
+  min-height: 34px;
+  width: 100%;
+  font-size: 13px;
+}
+
+.app-shell .table-scroll {
+  scrollbar-color: #b9c7d9 #f5f7fa;
+  scrollbar-width: thin;
+}
+
+.app-shell .table-scroll table {
+  min-width: 720px;
+}
+
+.app-shell .table-scroll th {
+  padding: 10px 13px;
+  color: #435973;
+  font-size: 10px;
+  letter-spacing: 0.055em;
+}
+
+.app-shell .table-scroll td {
+  padding: 10px 13px;
+  color: #354b66;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.app-shell .table-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.app-shell .table-sort-button span {
+  color: var(--erp-accent);
+  font-size: 12px;
+}
+
+.app-shell .table-sort-button:focus-visible,
+.app-shell .list-column-preferences summary:focus-visible {
+  outline: 3px solid var(--erp-accent-dark);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.app-shell .list-column-preferences {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.app-shell .list-column-preferences summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--erp-line);
+  border-radius: 8px;
+  background: #fff;
+  color: #354b66;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+
+.app-shell .list-column-preferences summary::-webkit-details-marker {
+  display: none;
+}
+
+.app-shell .list-column-preferences summary::after {
+  content: '▾';
+  margin-left: 9px;
+  color: var(--erp-accent);
+}
+
+.app-shell .list-column-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  min-width: 205px;
+  max-width: min(300px, 84vw);
+  max-height: min(330px, 60vh);
+  overflow: auto;
+  padding: 11px;
+  border: 1px solid var(--erp-line);
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(24 43 67 / 18%);
+}
+
+.app-shell .list-column-menu label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 29px;
+  color: #354b66;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.app-shell .selector-remoto-crear {
+  display: block;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-top: 1px solid var(--erp-line);
+  background: #fffaf5;
+  color: var(--erp-accent-dark);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.app-shell .selector-remoto-crear:hover,
+.app-shell .selector-remoto-crear:focus-visible {
+  background: var(--erp-accent-soft);
+}
+
+.app-shell .inline-related-master {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 10px;
+  margin: 8px 0 0;
+  padding: 9px;
+  border: 1px solid #e8c5a7;
+  border-radius: 8px;
+  background: #fffaf5;
+}
+
+.app-shell .inline-related-master legend {
+  padding: 0 5px;
+  color: var(--erp-accent-dark);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.app-shell .inline-related-master .field-control-group {
+  min-width: 0;
+}
+
+.app-shell .inline-related-master .inline-related-master-help,
+.app-shell .inline-related-master .field-validation-error,
+.app-shell .inline-related-master [role="alert"] {
+  grid-column: 1 / -1;
+}
+
+.app-shell .inline-related-master .inline-related-master-actions {
+  display: flex;
+  justify-content: end;
+  gap: 7px;
+  grid-column: 1 / -1;
+}
+
+.app-shell .empty-state,
+.app-shell .table-loading {
+  min-height: 150px;
+  padding: 18px;
+}
+
+.app-shell .empty-state strong {
+  font-size: 13px;
+}
+
+.app-shell .empty-state p,
+.app-shell .table-loading {
+  font-size: 12px;
+}
+
+.app-shell .table-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  font-size: 12px;
+}
+
+.app-shell .table-pagination span {
+  float: none;
+  text-align: center;
+}
+
+.app-shell .modal-backdrop .modal-form .form-field,
+.app-shell .modal-backdrop .field-control-group > label,
+.app-shell .modal-backdrop .treasury-form-grid label,
+.app-shell .modal-backdrop .stack-form > label {
+  color: #41546e;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.app-shell .modal-backdrop .modal-form input:not([type='checkbox']),
+.app-shell .modal-backdrop .modal-form select,
+.app-shell .modal-backdrop .modal-form textarea,
+.app-shell .modal-backdrop .treasury-form-grid input:not([type='checkbox']),
+.app-shell .modal-backdrop .treasury-form-grid select,
+.app-shell .modal-backdrop .treasury-form-grid textarea {
+  color: #263c57;
+  font-size: 13px;
+}
+
+.app-shell .modal-backdrop .modal-form .field-help,
+.app-shell .modal-backdrop .modal-form small,
+.app-shell .modal-backdrop .modal-form .decimal-note {
+  color: #53667f;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.app-shell .modal-card:has(.document-header-fieldset) {
+  padding: 12px 16px;
+  max-height: min(95dvh, 1200px);
+}
+
+.app-shell .modal-card:has(.document-header-fieldset) .modal-head {
+  margin-bottom: 8px;
+}
+
+.app-shell .modal-form:has(.document-header-fieldset) {
+  gap: 7px;
+}
+
+.app-shell .product-form-sections {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-shell .product-form-section {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid #e9d7c8;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #fffaf5, #fff 72%);
+}
+
+.app-shell .product-form-section > legend {
+  padding: 0 6px;
+  color: var(--erp-accent-dark);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.app-shell .product-form-section > p {
+  margin: 0 0 7px;
+  color: var(--erp-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.app-shell .product-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px 10px;
+}
+
+.app-shell .product-form-grid > .field-control-group {
+  min-width: 0;
+}
+
+.app-shell .product-form-grid > .field-control-group:has(input[type='checkbox']) {
+  min-height: 37px;
+  padding: 5px 8px;
+  border: 1px solid #eee5de;
+  border-radius: 7px;
+  background: #fff;
+}
+.app-shell .document-header-fieldset,
+.app-shell .line-items-fieldset {
+  padding: 7px 10px;
+}
+
+.app-shell .quote-totals-preview {
+  margin-top: 8px;
+  padding: 8px 10px;
+}
+
+.app-shell .line-items-fieldset .line-item-row {
+  margin: 4px 0;
+}
+
+.app-shell .dashboard-page .stats-grid {
+  gap: 10px;
+}
+
+.app-shell .dashboard-page .stat-card {
+  min-height: 96px;
+  padding: 12px 14px;
+}
+
+.app-shell .dashboard-page .stat-card > strong {
+  margin: 8px 0 4px;
+  font-size: 22px;
+}
+
+.app-shell .dashboard-page .stat-label,
+.app-shell .dashboard-page .stat-card small {
+  font-size: 11px;
+}
+
+.app-shell .dashboard-page .dashboard-bottom {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.app-shell .dashboard-page .welcome-card,
+.app-shell .dashboard-page .module-card,
+.app-shell .dashboard-page .treasury-balance-card {
+  min-height: 0;
+  margin-top: 0;
+  padding: 15px;
+}
+
+.app-shell .dashboard-page .dashboard-bottom > .module-card > header h2,
+.app-shell .dashboard-page .welcome-card h2 {
+  font-size: 15px;
+}
+
+.app-shell .dashboard-page .quick-links button {
+  min-height: 35px;
+  padding: 7px 3px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.app-shell .dashboard-page .balance-section {
+  margin-top: 10px;
+}
+
+.app-shell .dashboard-page .balance-empty,
+.app-shell .dashboard-page .treasury-balance-card > small,
+.app-shell .dashboard-page .dashboard-mini-bars,
+.app-shell .dashboard-page .dashboard-metric-tiles {
+  font-size: 11px;
+}
+
+.app-shell .dashboard-page .table-loading {
+  min-height: 58px;
+}
+
+@media (min-width: 1600px) {
+  .app-shell .modal-backdrop .modal-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .app-shell .product-form-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .app-shell .modal-backdrop .document-header-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell .product-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .app-shell .content-page {
+    padding: 18px 20px 14px;
+  }
+
+  .app-shell .dashboard-page .dashboard-bottom {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .app-shell .product-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell .content-page {
+    padding: 16px 13px 12px;
+  }
+
+  .app-shell .page-heading {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .app-shell .page-heading-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .app-shell .dashboard-page .dashboard-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app-shell .toolbar-controls {
+    flex-basis: 100%;
+    justify-content: stretch;
+  }
+
+  .app-shell .toolbar-controls > * {
+    max-width: 100%;
+  }
+
+  .app-shell .table-pagination {
+    flex-wrap: wrap;
+  }
+
+  .app-shell .table-pagination span {
+    order: -1;
+    flex: 1 0 100%;
+  }
+
+  .app-shell .inline-related-master {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell *,
+  .app-shell *::before,
+  .app-shell *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

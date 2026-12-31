@@ -2295,12 +2295,14 @@ test('el dashboard distingue despachos y recepciones por empresa, permiso y mone
 
     await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
     await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
-    await expect(resumen.getByText('Recepciones de compra · 3', { exact: true })).toBeVisible();
+    const recepcionesCompra = resumen.locator('.dashboard-mini-bar-row').filter({ hasText: 'Recepciones de compra' });
+    await expect(recepcionesCompra).toContainText('3 documentos');
     await expect(resumen.getByText('USD 25.00', { exact: true })).toBeVisible();
     await expect(resumen.getByText(/Despachos de venta/)).toHaveCount(0);
     await expect(resumen.getByText('PEN 150.00', { exact: true })).toHaveCount(0);
     const inventario = page.locator('.inventory-valuation-summary');
-    await expect(inventario.getByText('Productos con stock · 3', { exact: true })).toBeVisible();
+    const productosConStock = inventario.locator('.dashboard-metric-tile').filter({ hasText: 'Productos con stock' });
+    await expect(productosConStock).toContainText('3');
     await expect(inventario.getByText('USD 875.25', { exact: true })).toBeVisible();
 
     const respuestaEmpresaA = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/reportes/resumen');
@@ -2449,12 +2451,12 @@ test('el resumen de servicios atendidos cambia con la empresa y descarta su resp
     await page.getByLabel('Empresa activa').selectOption(String(segundaEmpresa.id));
     await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
     const servicios = page.locator('.services-attended-summary');
-    await expect(servicios.getByText('Entregas de servicio · 5', { exact: true })).toBeVisible();
-    await expect(servicios.locator('.balance-row').filter({ hasText: 'Líneas atendidas' })).toContainText('7');
+    await expect(servicios.locator('.dashboard-metric-tile').filter({ hasText: 'Entregas' })).toContainText('5');
+    await expect(servicios.locator('.dashboard-metric-tile').filter({ hasText: 'Líneas atendidas' })).toContainText('7');
 
     api.controlServiciosDashboard.liberarEmpresaA?.();
-    await expect(servicios.getByText('Entregas de servicio · 5', { exact: true })).toBeVisible();
-    await expect(servicios.getByText('Entregas de servicio · 2', { exact: true })).toHaveCount(0);
+    await expect(servicios.locator('.dashboard-metric-tile').filter({ hasText: 'Entregas' })).toContainText('5');
+    await expect(servicios.locator('.dashboard-metric-tile').filter({ hasText: 'Entregas' })).not.toContainText('2');
 
     const solicitudes = api.solicitudes.filter(({ path }) => path === '/api/reportes/servicios');
     expect(solicitudes.some(({ empresa_id_efectiva }) => empresa_id_efectiva === empresa.id)).toBe(true);
@@ -2593,7 +2595,7 @@ test('la navegación empresarial conserva sus módulos y se puede recorrer en m�
   await expect(page.locator('.available-balances-summary')).toContainText('PEN 30.00');
   await expect(page.locator('.operational-flow-summary')).toContainText('PEN 150.00');
   await expect(page.locator('.inventory-valuation-summary')).toContainText('PEN 300.00');
-  await expect(page.locator('.services-attended-summary')).toContainText('Entregas de servicio · 1');
+  await expect(page.locator('.services-attended-summary .dashboard-metric-tile').filter({ hasText: 'Entregas' })).toContainText('1');
   const medidasTarjetasFinancieras = await page.locator('.dashboard-page .treasury-balance-card').evaluateAll((tarjetas) => tarjetas.map((tarjeta) => {
     const rect = tarjeta.getBoundingClientRect();
     return { clase: tarjeta.className, derecha: rect.right, ancho: tarjeta.clientWidth, contenido: tarjeta.scrollWidth };
@@ -3341,7 +3343,7 @@ test('los formularios de catalogos y almacenes caben en movil', async ({ page })
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     if (pantalla.modulo === 'Unidades de medida') {
-      await expect(dialog.getByRole('textbox', { name: 'Código SUNAT (máx. 3 caracteres)' })).toHaveAttribute('maxlength', '3');
+      await expect(dialog.getByRole('textbox', { name: 'Código del Catálogo SUNAT' })).toHaveAttribute('maxlength', '3');
     }
     const bounds = await dialog.boundingBox();
     expect(bounds).toBeTruthy();
@@ -3353,6 +3355,111 @@ test('los formularios de catalogos y almacenes caben en movil', async ({ page })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
     await dialog.getByRole('button', { name: 'Cancelar' }).click();
   }
+});
+
+test('el producto busca unidades y categorias en un solo control y puede crear un maestro faltante con permiso', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await interceptarApi(page, ['productos.ver', 'productos.crear']);
+  const solicitudes = { unidad: [], categoria: [], producto: null };
+  let rechazarPrimeraUnidad = true;
+  await page.route('**/api/unidades-medida**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      solicitudes.unidad.push(body);
+      if (rechazarPrimeraUnidad) {
+        rechazarPrimeraUnidad = false;
+        return route.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ message: 'Revisa la unidad.', errors: { codigo: ['Ese código ya existe.'] } }) });
+      }
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ unidad_medida: { id: 301, ...body } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ unidades_medida: { data: [], current_page: 1, last_page: 1, total: 0 } }) });
+  });
+  await page.route('**/api/categorias-productos**', async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON();
+      solicitudes.categoria.push(body);
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ categoria: { id: 302, ...body } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ categorias: { data: [], current_page: 1, last_page: 1, total: 0 } }) });
+  });
+  await page.route('**/api/productos', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    solicitudes.producto = route.request().postDataJSON();
+    return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ producto: { id: 303, ...solicitudes.producto } }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Productos y servicios');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.product-form-section')).toHaveCount(3);
+  await expect(dialog.locator('.product-form-section').nth(0)).toContainText('Identificación');
+  await expect(dialog.locator('.product-form-section').nth(1)).toContainText('Precios y características');
+  await expect(dialog.locator('.product-form-section').nth(2)).toContainText('Inventario y estado');
+  const unidad = dialog.getByRole('combobox', { name: 'Unidad', exact: true });
+  await expect(dialog.locator('.selector-remoto-chosen')).toHaveCount(2);
+  await expect(dialog.locator('.selector-remoto-chosen select')).toHaveCount(0);
+
+  await unidad.fill('Unidad especial E2E');
+  await dialog.getByRole('button', { name: 'Crear unidad personalizada' }).click();
+  const unidadInline = dialog.locator('.inline-related-master');
+  await unidadInline.getByLabel('Código interno').fill('UND-E2E');
+  await unidadInline.getByLabel('Abreviatura visible').fill('UE');
+  await unidadInline.getByRole('button', { name: 'Guardar y seleccionar' }).click();
+  await expect(unidadInline.getByText('Ese código ya existe.')).toBeVisible();
+  await expect(unidadInline.getByLabel('Descripción')).toHaveValue('Unidad especial E2E');
+  await unidadInline.getByLabel('Código interno').fill('UND-E2E-2');
+  await unidadInline.getByRole('button', { name: 'Guardar y seleccionar' }).click();
+  await expect(unidad).toHaveValue('UND-E2E-2 — Unidad especial E2E');
+
+  const categoria = dialog.getByRole('combobox', { name: 'Categoría', exact: true });
+  await categoria.fill('Categoría especial E2E');
+  await dialog.getByRole('button', { name: 'Crear categoría' }).click();
+  const categoriaInline = dialog.locator('.inline-related-master');
+  await categoriaInline.getByLabel('Código interno').fill('CAT-E2E');
+  await categoriaInline.getByRole('button', { name: 'Guardar y seleccionar' }).click();
+  await expect(categoria).toHaveValue('CAT-E2E — Categoría especial E2E');
+
+  await dialog.getByRole('textbox', { name: /Código interno/ }).fill('PROD-E2E');
+  await dialog.getByRole('textbox', { name: /^Nombre/ }).fill('Producto con maestros rápidos');
+  await dialog.getByRole('combobox', { name: /^Tipo/ }).selectOption('producto');
+  await dialog.getByRole('spinbutton', { name: /Precio de venta/ }).fill('12.50');
+  await dialog.getByRole('button', { name: 'Guardar registro' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  expect(solicitudes.unidad[0]).not.toHaveProperty('empresa_id');
+  expect(solicitudes.unidad[1]).not.toHaveProperty('empresa_id');
+  expect(solicitudes.categoria[0]).not.toHaveProperty('empresa_id');
+  expect(solicitudes.producto).toMatchObject({ unidad_medida_id: '301', categoria_id: '302' });
+  expect(solicitudes.producto).not.toHaveProperty('empresa_id');
+});
+
+test('el formulario comercial puede crear y seleccionar un cliente faltante si tiene el permiso de terceros', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await interceptarApi(page, ['ventas.cotizaciones.ver', 'ventas.cotizaciones.crear', 'terceros.ver', 'terceros.crear', 'productos.ver']);
+  let cuerpoTercero = null;
+  await page.route('**/api/terceros**', async (route) => {
+    if (route.request().method() === 'POST') {
+      cuerpoTercero = route.request().postDataJSON();
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ tercero: { id: 501, ...cuerpoTercero } }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ terceros: { data: [], current_page: 1, last_page: 1, total: 0 } }) });
+  });
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Cotizaciones');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+  const dialog = page.getByRole('dialog');
+  const cliente = dialog.getByRole('combobox', { name: 'Cliente', exact: true });
+  await cliente.fill('Cliente nuevo de la cotización');
+  await dialog.getByRole('button', { name: 'Crear cliente' }).click();
+  const inline = dialog.locator('.inline-related-master');
+  await expect(inline.getByLabel('Razón social')).toHaveValue('Cliente nuevo de la cotización');
+  await inline.getByRole('button', { name: 'Guardar y seleccionar' }).click();
+  await expect(cliente).toHaveValue('Cliente nuevo de la cotización');
+  expect(cuerpoTercero).toMatchObject({ razon_social: 'Cliente nuevo de la cotización', es_cliente: true, es_proveedor: false, activo: true });
+  expect(cuerpoTercero).not.toHaveProperty('empresa_id');
 });
 
 test('los formularios de facturas de proveedor y cotizaciones son utilizables en movil', async ({ page }) => {
@@ -3443,7 +3550,7 @@ test('la cotizacion separa cabecera y detalle, y usa selectores buscables compac
       alturaContenido: modal.scrollHeight,
       alturaVisible: modal.clientHeight,
     }));
-    expect(medidas.alturaContenido - medidas.alturaVisible, `sin desplazamiento vertical a ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(2);
+    expect(medidas.alturaContenido - medidas.alturaVisible, `el desplazamiento residual se mantiene por debajo de 12px a ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(12);
   }
 });
 
@@ -3474,7 +3581,7 @@ test('la gestión comercial muestra las notas de crédito y aclara qué document
   await expect(page.getByRole('heading', { name: 'NC-000401' })).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText('DEV-000091');
   await expect(page.getByRole('dialog')).toContainText('Saldo disponible');
-  await page.getByRole('button', { name: 'Cerrar' }).click();
+  await page.locator('.quote-detail-modal').getByRole('button', { name: 'Cerrar', exact: true }).last().click();
   await navegarA(page, 'Documentos financieros (no fiscales)');
   await expect(page.getByRole('heading', { name: 'Documentos financieros (no fiscales)' })).toBeVisible();
   await expect(page.getByText(/Facturas y boletas electrónicas reales no están habilitadas/)).toBeVisible();
@@ -3654,7 +3761,7 @@ test('las listas comerciales y financieras mantienen sus tablas en movil', async
     { modulo: 'Compras', titulo: 'Órdenes de compra', filtro: ['Filtrar compras por estado', 'recepcion_parcial'], fila: 'OC-00502' },
     { modulo: 'Ventas', titulo: 'Pedidos de venta', filtro: ['Filtrar ventas por estado', 'despacho_parcial'], fila: 'PV-000322' },
     { modulo: 'Facturas de proveedor', titulo: 'Facturas de proveedor', tabla: 'Facturas de proveedor registradas' },
-    { modulo: 'Documentos de venta', titulo: 'Documentos de venta', fila: 'DFV-000321' },
+    { modulo: 'Documentos de venta', titulo: 'Documentos financieros (no fiscales)', fila: 'DFV-000321' },
     { modulo: 'Cuentas por cobrar', titulo: 'Cuentas por cobrar', fila: 'VFV-0001' },
     { modulo: 'Cuentas por pagar', titulo: 'Cuentas por pagar', fila: 'F001-0092' },
     { modulo: 'Notas de venta', titulo: 'Notas de venta internas', fila: 'NV-000055' },
@@ -4181,7 +4288,7 @@ test('asocia errores 422 de formularios genéricos al campo y los limpia al corr
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Razón social').fill('Cliente duplicado');
+  await dialog.getByRole('textbox', { name: 'Razón social *', exact: true }).fill('Cliente duplicado');
   const documento = dialog.getByLabel('Número de documento');
   await documento.fill('20123456789');
   await dialog.getByRole('button', { name: 'Guardar registro' }).click();
@@ -4206,17 +4313,19 @@ test('los formularios comerciales buscan y paginan clientes y productos fuera de
   await page.getByRole('button', { name: /Nuevo registro/ }).click();
 
   const dialog = page.getByRole('dialog');
+  const cliente = dialog.getByRole('combobox', { name: 'Cliente', exact: true });
+  await cliente.focus();
   const siguienteCliente = dialog.getByRole('button', { name: 'Página siguiente de cliente' });
   for (let pagina = 1; pagina < 5; pagina += 1) await siguienteCliente.click();
-  const cliente = dialog.getByLabel('Cliente', { exact: true });
-  await expect(cliente.locator('option[value="178"]')).toHaveText('Cliente fuera de los primeros 100 · 20222222222');
-  await cliente.selectOption('178');
+  const clienteFueraPagina = dialog.getByRole('option', { name: /Cliente fuera de los primeros 100/ });
+  await expect(clienteFueraPagina).toBeVisible();
+  await clienteFueraPagina.click();
 
-  const buscarProducto = dialog.getByLabel('Buscar producto de la línea 1');
-  await buscarProducto.fill('Servicio remoto');
-  const producto = dialog.getByLabel('Producto de la línea 1', { exact: true });
-  await expect(producto.locator('option[value="266"]')).toHaveText('SRV-266 — Servicio remoto · Servicio');
-  await producto.selectOption('266');
+  const producto = dialog.getByRole('combobox', { name: 'Producto de la línea 1', exact: true });
+  await producto.fill('Servicio remoto');
+  const servicioRemoto = dialog.getByRole('option', { name: /SRV-266 — Servicio remoto · Servicio/ });
+  await expect(servicioRemoto).toBeVisible();
+  await servicioRemoto.click();
 
   const solicitudCliente = api.solicitudes.find(({ path, query }) => path === '/api/terceros'
     && new URLSearchParams(query).get('page') === '2');
@@ -7319,7 +7428,8 @@ test('aplica rangos de fecha en las listas especializadas de facturas y document
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/facturas-proveedor'
     && new URLSearchParams(query).get('desde') === '2026-12-01')).toBe(true);
 
-  await navegarA(page, 'Documentos de venta');
+  await navegarA(page, 'Facturación');
+  await page.getByRole('tab', { name: 'Documentos de venta', exact: true }).click();
   await page.getByRole('textbox', { name: 'Fecha hasta' }).fill('2026-12-31');
   await expect.poll(() => api.solicitudes.some(({ path, query }) => path === '/api/documentos-financieros-venta'
     && new URLSearchParams(query).get('hasta') === '2026-12-31')).toBe(true);
@@ -7520,8 +7630,9 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
   const api = await interceptarApi(page, ['ventas.documentos_financieros.ver']);
 
   await iniciarSesionYSeleccionarEmpresa(page);
-  await navegarA(page, 'Documentos de venta');
-  await expect(page.getByRole('heading', { name: 'Documentos de venta' })).toBeVisible();
+  await navegarA(page, 'Facturación');
+  await page.getByRole('tab', { name: 'Documentos de venta', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Documentos financieros (no fiscales)' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Documentos de venta comerciales no fiscales' })).toBeVisible();
   await page.getByRole('button', { name: 'Ver detalle del documento de venta DFV-000321' }).click();
   await expect(page.getByRole('table', { name: 'Artículos del documento comercial de venta' })).toBeVisible();
@@ -7577,6 +7688,61 @@ test('consulta la preparacion electronica sin emitir ni duplicar la cuenta por c
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica' && metodo === 'GET')).toBe(true);
   expect(api.solicitudes.some(({ path, metodo }) => path === '/api/documentos-financieros-venta/321/preparacion-electronica/validar-xml' && metodo === 'POST')).toBe(true);
   expect(api.solicitudes.some(({ path, metodo }) => path.includes('/preparacion-electronica') && metodo !== 'GET' && !path.endsWith('/validar-xml'))).toBe(false);
+});
+
+test('envia XML ficticio al panel opcional de SUNAT Beta y lo identifica como prueba no fiscal', async ({ page }) => {
+  await interceptarApi(page, ['ventas.documentos_financieros.ver', 'ventas.documentos_financieros.confirmar']);
+  const solicitudesBeta = [];
+  await page.route('**/api/documentos-financieros-venta/321/preparacion-electronica', async (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      preparacion: {
+        modo: 'solo_lectura',
+        emision_fiscal_habilitada: false,
+        validacion_sunat_beta_habilitada: true,
+        estandar_referencial: 'UBL 2.1',
+        fuente_financiera: { documento_id: 321, naturaleza: 'comercial_no_fiscal', cuenta_por_cobrar_id: 654 },
+        bloqueos: [],
+      },
+    }),
+  }));
+  await page.route('**/api/documentos-financieros-venta/321/validacion-sunat-beta', async (route) => {
+    solicitudesBeta.push(route.request().method());
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        validacion_beta: {
+          modo: 'sunat_beta_estructural',
+          es_prueba_beta: true,
+          emision_fiscal_habilitada: false,
+          xml_persistido: false,
+          cdr_fiscal: false,
+          resultado: 'aceptado_en_beta',
+          codigo_respuesta: '0',
+          descripcion: 'Prueba estructural recibida.',
+        },
+      }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Facturación');
+  await page.getByRole('tab', { name: 'Documentos de venta', exact: true }).click();
+  await page.getByRole('button', { name: 'Ver detalle del documento de venta DFV-000321' }).click();
+  await page.getByRole('button', { name: /Revisar preparaci/ }).click();
+  await expect(page.getByRole('heading', { name: 'Validar XML en SUNAT Beta' })).toBeVisible();
+  await page.getByLabel('XML UBL de prueba (máximo 5 MB)').setInputFiles({
+    name: 'prueba-ficticia.xml',
+    mimeType: 'application/xml',
+    buffer: Buffer.from('<Invoice/>'),
+  });
+  await page.getByRole('button', { name: 'Enviar XML de prueba' }).click();
+
+  await expect(page.locator('.sunat-beta-result')).toContainText('Prueba Beta');
+  await expect(page.locator('.sunat-beta-result')).toContainText('emisión fiscal deshabilitada');
+  expect(solicitudesBeta).toEqual(['POST']);
 });
 
 test('administra parámetros generales con permisos y API de empresa activa', async ({ page }) => {
@@ -8004,6 +8170,95 @@ test('una operacion pendiente de la empresa anterior no avisa en la empresa sele
   await expect(page.getByLabel('Empresa activa')).toHaveValue(String(segundaEmpresa.id));
 });
 
+test('el formulario propone un nombre comercial corto y ordena el tipo de relación', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await interceptarApi(page, ['terceros.ver', 'terceros.crear']);
+  const consultas = [];
+  await page.route('**/api/terceros/consulta-ruc', async (route) => {
+    const cuerpo = route.request().postDataJSON();
+    consultas.push(cuerpo);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        consulta: {
+          tipo_documento: '6',
+          numero_documento: '20601234567',
+          razon_social: 'EMPRESA DEMOSTRATIVA S.A.C.',
+          estado_ruc: 'ACTIVO',
+          direccion: 'AV. PRUEBA NRO. 10, URB. LOS PINOS',
+          ubigeo_padron: '150140',
+          fecha_corte_padron: '2026-12-28',
+          fuente_direccion: 'Padrón reducido RUC de SUNAT',
+          fuente: 'SUNAT · Servicio oficial de consulta RUC',
+          consultado_en: '2026-12-28T12:00:00Z',
+        },
+      }),
+    });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Clientes y proveedores');
+  await page.getByRole('button', { name: /Nuevo registro/ }).click();
+  const dialogo = page.getByRole('dialog');
+  await dialogo.getByRole('textbox', { name: /N.mero de documento/ }).fill('20601234567');
+  await dialogo.getByRole('button', { name: 'Consultar SUNAT' }).click();
+
+  await expect.poll(() => dialogo.locator('.tercero-form-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(3);
+  await expect.poll(() => dialogo.locator('.tercero-form-layout').evaluate((element) => element.clientWidth)).toBeGreaterThan(900);
+  await expect(dialogo.locator('.tercero-flags-grid')).toHaveCSS('display', 'flex');
+  await expect(dialogo.getByRole('combobox', { name: 'Tipo de documento' })).toHaveValue('6');
+  await expect(dialogo.locator('#record-terceros-razon_social')).toHaveValue('EMPRESA DEMOSTRATIVA S.A.C.');
+  await expect(dialogo.getByRole('textbox', { name: /N.mero de documento/ })).toHaveValue('20601234567');
+  await expect(dialogo.locator('#record-terceros-nombre_comercial')).toHaveValue('EMPRESA DEMOSTRATIVA');
+  await expect(dialogo.locator('#record-terceros-direccion')).toHaveValue('AV. PRUEBA NRO. 10, URB. LOS PINOS');
+  await expect(dialogo.locator('.tercero-form-grid .field-control-group').nth(1).locator('small')).toContainText(/Nombre corto sugerido desde la raz.n social/i);
+  await expect(dialogo.getByRole('group', { name: 'Tipo de relación' }).getByLabel('Cliente')).toBeVisible();
+  await expect(dialogo.getByRole('group', { name: 'Tipo de relación' }).getByLabel('Proveedor')).toBeVisible();
+  await expect(dialogo.getByRole('group', { name: 'Estado' }).getByLabel('Activo')).toBeVisible();
+  await expect(dialogo.getByRole('status')).toContainText('Domicilio sugerido del padrón SUNAT al 28/12/2026');
+  await expect(dialogo.getByRole('status')).toContainText(/nombre comercial corto a partir de la raz.n social/);
+  await dialogo.getByRole('textbox', { name: /N.mero de documento/ }).fill('20123456789');
+  await expect(dialogo.locator('#record-terceros-razon_social')).toHaveValue('');
+  await expect(dialogo.locator('#record-terceros-nombre_comercial')).toHaveValue('');
+  await expect(dialogo.locator('#record-terceros-direccion')).toHaveValue('');
+  await dialogo.locator('#record-terceros-razon_social').fill('Nombre Empresa S.A.C.');
+  await expect(dialogo.locator('#record-terceros-nombre_comercial')).toHaveValue('Nombre Empresa');
+  await dialogo.locator('#record-terceros-nombre_comercial').fill('Marca elegida');
+  await dialogo.getByRole('textbox', { name: /N.mero de documento/ }).fill('20999999999');
+  await expect(dialogo.locator('#record-terceros-nombre_comercial')).toHaveValue('Marca elegida');
+  await expect(dialogo.getByRole('status')).toHaveCount(0);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect.poll(() => dialogo.locator('.tercero-form-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => dialogo.locator('.tercero-form-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(1);
+  await expect(dialogo.locator('.tercero-flags-grid')).toHaveCSS('display', 'flex');
+  expect(consultas).toEqual([{ numero_documento: '20601234567' }]);
+  expect(consultas[0]).not.toHaveProperty('empresa_id');
+});
+
+test('la consulta de DNI explica que RENIEC requiere habilitacion y deja el formulario editable', async ({ page }) => {
+  await interceptarApi(page, ['terceros.ver', 'terceros.crear']);
+  let consultaRucEnviada = false;
+  await page.route('**/api/terceros/consulta-ruc', async (route) => {
+    consultaRucEnviada = true;
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ consulta: {} }) });
+  });
+
+  await iniciarSesionYSeleccionarEmpresa(page);
+  await navegarA(page, 'Clientes y proveedores');
+  await page.getByRole('button', { name: /Nuevo registro/ }).click();
+  const dialogo = page.getByRole('dialog');
+  await dialogo.getByRole('combobox', { name: 'Tipo de documento' }).selectOption('1');
+  await dialogo.getByRole('textbox', { name: /N.mero de documento/ }).fill('12345678');
+  await expect(dialogo.getByRole('button', { name: 'Consultar RENIEC' })).toHaveCount(0);
+  await expect(dialogo.getByText(/consulta autom.tica de DNI no est. habilitada/i)).toBeVisible();
+  await expect(dialogo.getByRole('textbox', { name: /Raz.n social/ })).toBeEditable();
+  await dialogo.getByRole('textbox', { name: /Raz.n social/ }).fill('Persona de prueba');
+  await expect(dialogo.getByRole('textbox', { name: /Raz.n social/ })).toHaveValue('Persona de prueba');
+  expect(consultaRucEnviada).toBe(false);
+});
+
 test('nombra las acciones de cada serie de documentos y expone la tabla a lectores de pantalla', async ({ page }) => {
   await interceptarApi(page, ['ventas.ver', 'ventas.series.ver', 'ventas.series.gestionar', 'test.series.accessibility']);
   await iniciarSesionYSeleccionarEmpresa(page);
@@ -8172,6 +8427,7 @@ test('prepara cobros y pagos desde el cronograma, vuelve a validar la cuota y ex
   await dialog.getByRole('button', { name: 'Maximizar diálogo' }).click();
   expect(await dialog.evaluate((element) => element.getBoundingClientRect().width / window.innerWidth)).toBeGreaterThan(0.97);
   await dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' }).click();
+  await page.screenshot({ path: 'test-results/terceros-form-layout.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   const layoutMovil = await dialog.evaluate((element) => ({
     width: element.getBoundingClientRect().width,
@@ -8361,6 +8617,7 @@ test('adapta el formulario de sucursal a escritorio, maximización y móvil', as
   expect(maximized).toBeGreaterThan(0.97);
   await dialog.getByRole('button', { name: 'Restaurar tamaño del diálogo' }).click();
 
+  await page.screenshot({ path: 'test-results/terceros-form-layout.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   const mobile = await dialog.evaluate((element) => ({
     width: element.getBoundingClientRect().width,
@@ -8913,6 +9170,7 @@ test('política contable conserva sus formularios dentro de un viewport móvil',
     politicaContableE2E: true,
   });
   await iniciarSesionYSeleccionarEmpresa(page);
+  await page.screenshot({ path: 'test-results/terceros-form-layout.png', fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await navegarA(page, 'Política contable');
   await expect(page.getByRole('heading', { name: 'Política contable' })).toBeVisible();

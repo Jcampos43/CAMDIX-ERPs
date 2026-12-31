@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './inventario-niveles.css';
+import './operaciones-compactas.css';
 
 const VACIO = { almacen_id: '', producto_id: '', cantidad_minima: '', cantidad_maxima: '' };
 

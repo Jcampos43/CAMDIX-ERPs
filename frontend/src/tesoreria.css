@@ -12,3 +12,57 @@
 
 .due-schedule-heading{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin:4px 0 10px;color:var(--muted);font-size:9px}.due-schedule-heading strong{font-family:Manrope,sans-serif;color:#344155;font-size:12px}.due-currency-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:13px}.due-currency-card{border:1px solid var(--line);border-radius:9px;background:#fff;padding:12px}.due-currency-card>header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-bottom:8px}.due-currency-card>header strong{font-family:Manrope,sans-serif;font-size:12px}.due-currency-card>header span{font-size:10px;font-weight:700;color:#344155}.due-currency-card>small{color:var(--muted);font-size:9px}.due-date-summary{margin-bottom:12px}
 .dashboard-page .treasury-balance-card>header .text-button,.dashboard-page .financial-aging-summary>header .text-button,.dashboard-page .financial-sales-summary>header .text-button,.dashboard-page .supplier-invoice-summary>header .text-button,.dashboard-page .available-balances-summary>header .text-button,.dashboard-page .operational-flow-summary>header .text-button,.dashboard-page .inventory-valuation-summary>header .text-button,.dashboard-page .services-attended-summary>header .text-button{color:#4d5a70}
+
+/* Treasury workspace refinement: readable type, balanced density and clear financial totals. */
+.treasury-page{width:100%;max-width:none}
+.treasury-page .page-heading{align-items:flex-end;gap:18px}
+.treasury-page .page-heading p{max-width:72ch;line-height:1.45}
+.treasury-page .table-toolbar{min-height:56px;padding:10px 16px}
+.treasury-page .table-toolbar strong{font-size:13px}
+.treasury-page .table-toolbar small{font-size:10px;line-height:1.35}
+.treasury-page table{min-width:900px}
+.treasury-page th{font-size:10px;letter-spacing:.035em}
+.treasury-page td{font-size:11px;line-height:1.45}
+.treasury-page td small{font-size:10px;line-height:1.35}
+.treasury-page .row-actions{gap:7px}
+.treasury-page .row-actions .action-link{font-size:10px}
+.treasury-filters{padding:12px 14px;gap:10px}
+.treasury-filters .form-field>span{font-size:10px;font-weight:650}
+.treasury-filters input,.treasury-filters select{height:38px;padding-inline:10px;font-size:12px}
+.treasury-filters>.secondary-button{height:38px;min-width:88px}
+.treasury-subline{font-size:10px;line-height:1.35}
+.modal-backdrop .modal-card.treasury-modal{width:92vw;max-width:92vw;max-height:min(94dvh,1100px);border-radius:12px}
+.modal-backdrop .modal-card.treasury-operation-modal{width:94vw;max-width:94vw}
+.treasury-modal .modal-head h2{font-size:clamp(18px,1.25vw,22px)}
+.treasury-form{gap:12px}
+.treasury-form-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 14px}
+.treasury-form .form-field>span,.treasury-form .form-field>span>label{font-size:11px;font-weight:650;line-height:1.35}
+.treasury-form input:not([type=checkbox]),.treasury-form select{height:40px;padding-inline:10px;font-size:12px}
+.treasury-form .field-validation-error{font-size:10px;line-height:1.35}
+.treasury-form .inline-info{font-size:11px;line-height:1.45}
+.treasury-operation-header{min-width:0;margin:0;padding:12px 14px 14px;border:1px solid #dce3eb;border-radius:9px;background:#fff}
+.treasury-operation-header>legend{padding:0 6px;color:#873900;font-size:10px;font-weight:750;letter-spacing:.04em}
+.application-editor{padding:14px 16px;border-color:#e5d3c4;background:linear-gradient(145deg,#fffaf5,#fff 72%)}
+.application-editor>header{align-items:center;padding-bottom:10px;border-bottom:1px solid #eee1d7}
+.application-editor>header strong,.apply-balance-form>header strong{font-size:12px}
+.application-editor>header small,.apply-balance-form>header small{font-size:10px;line-height:1.45}
+.application-editor>header>span{padding:5px 8px;border:1px solid #ead5c5;border-radius:999px;background:#fff;font-size:10px;font-weight:650}
+.application-add-row{gap:10px}
+.application-add-row select{height:40px;padding-inline:10px;font-size:12px}
+.application-add-row .secondary-button{min-height:40px;white-space:nowrap}
+.application-line{grid-template-columns:minmax(210px,1.6fr) minmax(135px,.8fr) minmax(135px,.8fr) auto;gap:12px;padding:10px 8px;font-size:11px;line-height:1.4}
+.application-line>span small{font-size:10px;line-height:1.4}
+.application-line>div>input,.application-line>input{height:38px;padding-inline:9px;font-size:12px;font-variant-numeric:tabular-nums}
+.application-line-heading{padding-block:8px;background:#f6f7f9;font-size:9px;letter-spacing:.04em}
+.application-total{margin-top:6px;padding:12px;border:1px solid #ead5c5;border-radius:8px;background:#fff;color:#59677c;font-size:11px}
+.application-total strong{font-size:14px;font-variant-numeric:tabular-nums;color:#923b00}
+.application-total span{display:inline-block;color:#59677c}
+.treasury-detail-grid{gap:10px}
+.treasury-detail-value{padding:12px}
+.treasury-detail-value small{font-size:9px}
+.treasury-detail-value strong{font-size:12px;font-variant-numeric:tabular-nums}
+.treasury-modal .form-actions{gap:9px}
+.treasury-modal .form-actions button{min-height:40px}
+@media(max-width:1050px){.modal-backdrop .modal-card.treasury-operation-modal{width:96vw;max-width:96vw}}
+@media(max-width:720px){.treasury-page .page-heading{align-items:flex-start}.treasury-page table{min-width:820px}.modal-backdrop .modal-card.treasury-operation-modal{width:96vw;max-width:96vw}.application-line{grid-template-columns:minmax(145px,1fr) minmax(92px,.7fr) minmax(92px,.7fr) auto;gap:7px}.application-editor{padding:11px}}
+@media(max-width:640px){.treasury-page .table-toolbar{padding:9px 11px}.treasury-page td{font-size:11px}.modal-backdrop .modal-card.treasury-modal,.modal-backdrop .modal-card.treasury-operation-modal{width:100vw;max-width:100vw;max-height:100dvh;height:100dvh;border-radius:0}.modal-backdrop .modal-card .treasury-form-grid{grid-template-columns:minmax(0,1fr);gap:10px}.treasury-form .form-field>span,.treasury-form .form-field>span>label{font-size:12px}.treasury-form input:not([type=checkbox]),.treasury-form select{height:42px;font-size:16px}.application-add-row{align-items:stretch;flex-direction:column}.application-add-row .secondary-button{width:100%}.application-line,.apply-balance-form .application-line{grid-template-columns:minmax(0,1fr) minmax(96px,.7fr);gap:8px}.application-line-heading{display:none}.application-line>.action-link{justify-self:start}.application-total{text-align:left;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}.application-total span{margin-left:0}.treasury-detail-grid{grid-template-columns:1fr 1fr}}

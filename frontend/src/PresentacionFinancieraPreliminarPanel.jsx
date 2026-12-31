@@ -190,7 +190,7 @@ export default function PresentacionFinancieraPreliminarPanel({ token, periods =
   if (!canView && !canManage) return null;
 
   return <section className="table-card accounting-drafts-section preliminary-financial-presentation" aria-labelledby="financial-presentation-title">
-    <header className="accounting-section-heading"><div><h2 id="financial-presentation-title">Presentación financiera preliminar por secciones</h2><p>Clasifica cuentas con nombres internos elegidos por la empresa; no asigna naturaleza contable.</p></div></header>
+    <header className="accounting-section-heading"><div><h2 id="financial-presentation-title" tabIndex="-1">Presentación financiera preliminar por secciones</h2><p>Clasifica cuentas con nombres internos elegidos por la empresa; no asigna naturaleza contable.</p></div></header>
     <div className="inline-info" role="note">Vista no oficial y no publicable. Solo agrupa débitos y créditos brutos de vouchers en borrador, separando cada moneda. No calcula activos, pasivos, patrimonio, ingresos, gastos ni saldos netos.</div>
     {error && <div className="inline-error" role="alert">{error}</div>}
     {loading ? <div className="table-loading" role="status">Cargando configuración de presentación…</div> : <>

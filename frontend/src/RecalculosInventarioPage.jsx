@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiRequest, collectionFrom, paginationFrom } from './api.js';
 import SelectorRemoto from './SelectorRemoto.jsx';
 import './recalculos-inventario.css';
+import './operaciones-compactas.css';
 
 const fechaActual = () => {
   const fecha = new Date();

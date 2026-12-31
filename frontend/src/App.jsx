@@ -99,9 +99,10 @@ const MODULES = [
     { name: 'nombre', label: 'Nombre del rol', required: true }, { name: 'descripcion', label: 'Descripción', type: 'textarea' },
   ], columns: [['name', 'Rol'], ['descripcion', 'Descripción'], ['codigo_sistema', 'Tipo']], },
   { id: 'terceros', label: 'Clientes y proveedores', icon: '▤', permission: 'terceros.ver', endpoint: '/terceros', key: 'terceros', recordKey: 'tercero', createPermission: 'terceros.crear', editPermission: 'terceros.editar', deletePermission: 'terceros.eliminar', fields: [
-    { name: 'razon_social', label: 'Razón social', required: true }, { name: 'nombre_comercial', label: 'Nombre comercial' },
-    { name: 'tipo_documento', label: 'Tipo de documento' }, { name: 'numero_documento', label: 'Número de documento' },
+    { name: 'razon_social', label: 'Razón social', required: true }, { name: 'nombre_comercial', label: 'Nombre comercial', help: 'Nombre corto sugerido desde la razón social; puedes editarlo.' },
+    { name: 'tipo_documento', label: 'Tipo de documento', type: 'select', options: [['6', 'RUC'], ['1', 'DNI']] }, { name: 'numero_documento', label: 'Número de documento' },
     { name: 'correo', label: 'Correo', type: 'email' }, { name: 'telefono', label: 'Teléfono' },
+    { name: 'direccion', label: 'Dirección fiscal', type: 'textarea', maxLength: 255, help: 'Domicilio sugerido del padrón SUNAT; verifica la fecha de corte al consultar.' },
     { name: 'es_cliente', label: 'Es cliente', type: 'checkbox' }, { name: 'es_proveedor', label: 'Es proveedor', type: 'checkbox' },
     { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
   ], columns: [['razon_social', 'Razón social'], ['numero_documento', 'Documento'], ['correo', 'Correo'], ['es_cliente', 'Cliente'], ['es_proveedor', 'Proveedor'], ['activo', 'Activo']], },
@@ -109,13 +110,13 @@ const MODULES = [
     { name: 'codigo', label: 'Código', required: true }, { name: 'nombre', label: 'Nombre', required: true }, { name: 'descripcion', label: 'Descripción', type: 'textarea' }, { name: 'activo', label: 'Activa', type: 'checkbox', defaultValue: true },
   ], columns: [['codigo', 'Código'], ['nombre', 'Categoría'], ['productos_count', 'Productos'], ['activo', 'Activa']], },
   { id: 'unidades', label: 'Unidades de medida', icon: '◫', permission: 'productos.ver', endpoint: '/unidades-medida', key: 'unidades_medida', recordKey: 'unidad_medida', createPermission: 'productos.crear', editPermission: 'productos.editar', deletePermission: 'productos.eliminar', fields: [
-    { name: 'codigo', label: 'Código', required: true }, { name: 'descripcion', label: 'Descripción', required: true }, { name: 'simbolo', label: 'Símbolo' }, { name: 'codigo_sunat', label: 'Código SUNAT (máx. 3 caracteres)', maxLength: 3, pattern: '[A-Za-z0-9]{1,3}' }, { name: 'activo', label: 'Activa', type: 'checkbox', defaultValue: true },
+    { name: 'codigo', label: 'Código interno', required: true, help: 'El catálogo estándar de SUNAT se carga automáticamente al abrir esta gestión. Crea aquí solo unidades particulares de tu empresa.' }, { name: 'descripcion', label: 'Descripción', required: true }, { name: 'simbolo', label: 'Abreviatura visible' }, { name: 'codigo_sunat', label: 'Código del Catálogo SUNAT', maxLength: 3, pattern: '[A-Za-z0-9]{1,3}', help: 'Las unidades oficiales precargadas ya tienen asignado su código SUNAT.' }, { name: 'activo', label: 'Activa', type: 'checkbox', defaultValue: true },
   ], columns: [['codigo', 'Código'], ['descripcion', 'Unidad'], ['simbolo', 'Símbolo'], ['codigo_sunat', 'Código SUNAT'], ['activo', 'Activa']], },
   { id: 'productos', label: 'Productos y servicios', icon: '▣', permission: 'productos.ver', endpoint: '/productos', key: 'productos', recordKey: 'producto', createPermission: 'productos.crear', editPermission: 'productos.editar', deletePermission: 'productos.eliminar', fields: [
     { name: 'codigo', label: 'Código interno', required: true }, { name: 'nombre', label: 'Nombre', required: true },
-    { name: 'tipo', label: 'Tipo', type: 'select', required: true, options: [['producto', 'Producto'], ['servicio', 'Servicio']] },
-    { name: 'unidad_medida_id', label: 'Unidad', type: 'select', required: true, remoteSearch: true, optionsEndpoint: '/unidades-medida', optionsKey: 'unidades_medida', optionLabel: 'descripcion', optionValue: 'id', selectedLabelPath: 'unidad_medida.descripcion' },
-    { name: 'categoria_id', label: 'Categoría', type: 'select', remoteSearch: true, optionsEndpoint: '/categorias-productos', optionsKey: 'categorias', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'categoria.nombre' },
+    { name: 'tipo', label: 'Tipo', type: 'select', required: true, help: 'Elige Producto para administrar existencias o Servicio para registrar una prestación.', options: [['producto', 'Producto'], ['servicio', 'Servicio']] },
+    { name: 'unidad_medida_id', label: 'Unidad', type: 'select', required: true, remoteSearch: true, help: 'Busca por nombre. Puedes crear una unidad propia desde los resultados si tienes permiso.', optionsEndpoint: '/unidades-medida', optionsKey: 'unidades_medida', optionLabel: 'descripcion', optionValue: 'id', selectedLabelPath: 'unidad_medida.descripcion' },
+    { name: 'categoria_id', label: 'Categoría', type: 'select', remoteSearch: true, help: 'Opcional. Puedes crear una categoría desde los resultados si tienes permiso.', optionsEndpoint: '/categorias-productos', optionsKey: 'categorias', optionLabel: 'nombre', optionValue: 'id', optional: true, selectedLabelPath: 'categoria.nombre' },
     { name: 'precio_venta', label: 'Precio de venta', type: 'number', required: true, step: '0.01' },
     { name: 'precio_compra_referencial', label: 'Costo referencial', type: 'number', step: '0.01' },
     { name: 'peso_unitario_kg', label: 'Peso unitario (kg)', type: 'number', min: '0', step: '0.000001', nullable: true, placeholder: 'Medición explícita' },
@@ -965,9 +966,9 @@ function App() {
             : activeModule?.id === 'importaciones'
               ? <ImportacionesPage key={`${company.id}-importaciones`} token={token} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule?.id === 'facturacion_venta'
-              ? <FacturacionVentaPage key={`${company.id}-facturacion-venta`} token={token} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
+              ? <FacturacionVentaPage key={`${company.id}-facturacion-venta`} token={token} user={user} company={company} permissions={permisosVisibles} readOnly={Boolean(subscription?.solo_lectura)} onNotice={notifyInCurrentContext} />
             : activeModule
-              ? <ResourcePage key={`${company.id}-${activeModule.id}`} module={activeModule} token={token} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
+              ? <ResourcePage key={`${company.id}-${activeModule.id}`} module={activeModule} token={token} user={user} company={company} permissions={permisosVisibles} onNotice={notifyInCurrentContext} />
             : null}
         </Suspense>
         <footer className="page-footer">CAMDIX ERP <span aria-hidden="true">•</span> Gestión empresarial segura</footer>
@@ -1393,6 +1394,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
         {canViewBanks && <section className="balance-section"><strong>Cuentas bancarias</strong>{treasurySaldos.data?.cuentas_bancarias?.length ? <DashboardMiniBars testId="dashboard-bank-bars" items={treasurySaldos.data.cuentas_bancarias.map((item) => ({ moneda: item.moneda, etiqueta: item.cuenta, detalle: etiquetaSaldoBase(item.saldo_moneda_base), valor: item.saldo, monto: reportAmount(item.saldo, item.moneda) }))} /> : <small className="balance-empty">No hay cuentas bancarias registradas.</small>}</section>}
       </>}
     </article>}</div>
+    <div className="dashboard-insights">
     {(canViewCxC || canViewCxP) && <article className="module-card treasury-balance-card financial-aging-summary"><header><div><span className="eyebrow">SALDOS · CORTE ACTUAL</span><h2>Cuentas por cobrar y pagar</h2></div><button className="text-button" onClick={() => onNavigate('antiguedad_saldos')}>Ver antigüedad →</button></header>
       {antiguedad.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando saldos pendientes…</div> : <>
         {canViewCxC && (antiguedad.errors.cobrar ? <div className="aging-inline-error" role="alert" aria-live="assertive" aria-atomic="true"><span>CxC: {antiguedad.errors.cobrar}</span><button type="button" className="text-button" aria-label="Reintentar antigüedad por cobrar" onClick={reintentarAntiguedad} disabled={antiguedad.loading}>Reintentar</button></div> : <section className="balance-section"><strong>Por cobrar</strong>{Object.keys(antiguedad.data.cobrar?.totales_por_moneda ?? {}).length ? <DashboardAgingRows reporte={antiguedad.data.cobrar} tipo="cobrar" /> : <small className="balance-empty">Sin saldos pendientes.</small>}</section>)}
@@ -1452,6 +1454,7 @@ function Dashboard({ token, company, user, permissions, modulosHabilitados, onNa
     {canViewFinancialSales && <article className="module-card treasury-balance-card financial-sales-summary"><header><div><span className="eyebrow">VENTAS CONFIRMADAS · COMERCIAL NO FISCAL</span><h2>Este mes</h2></div><button className="text-button" onClick={() => onNavigate('reportes')}>Ver reportes →</button></header>
       {ventasFinancieras.loading ? <div className="table-loading" role="status" aria-live="polite"><span className="spinner" aria-hidden="true" /> Consultando documentos confirmados…</div> : ventasFinancieras.error ? <div className="aging-inline-error" role="alert" aria-live="assertive"><span>No se pudo consultar el resumen de ventas. {ventasFinancieras.error}</span><button className="text-button" onClick={() => setReintentoVentasFinancieras((actual) => actual + 1)}>Reintentar</button></div> : ventasFinancieras.data?.por_moneda?.length ? <DashboardMetricTiles testId="dashboard-financial-sales-metrics" items={ventasFinancieras.data.por_moneda.map((totales) => ({ label: totales.moneda, value: reportAmount(totales.total, totales.moneda), detail: `${totales.cantidad_documentos} ${totales.cantidad_documentos === 1 ? 'documento' : 'documentos'}` }))} /> : <small className="balance-empty">Sin documentos confirmados este mes.</small>}
     </article>}
+    </div>
   </section>;
 }
 
@@ -2128,7 +2131,7 @@ function EmptyReport({ text }) {
   return <div className="report-empty">{text}</div>;
 }
 
-function FacturacionVentaPage({ token, company, permissions, readOnly, onNotice }) {
+function FacturacionVentaPage({ token, user, company, permissions, readOnly, onNotice }) {
   const secciones = [
     ...(permissions?.includes('ventas.documentos_financieros.ver')
       ? [{ id: 'documentos', label: 'Documentos de venta', permiso: 'ventas.documentos_financieros.ver' }]
@@ -2180,14 +2183,21 @@ function FacturacionVentaPage({ token, company, permissions, readOnly, onNotice 
     </nav>
     <div className="facturacion-panel" id="facturacion-panel" role="tabpanel" aria-labelledby={`facturacion-tab-${pestanaActiva}`} tabIndex={0}>
       {pestanaActiva === 'documentos' && <DocumentoFinancieroVentaPage token={token} company={company} permissions={permissions} onNotice={onNotice} />}
-      {pestanaActiva === 'notas_credito' && <ResourcePage module={MODULES.find((module) => module.id === 'notas_credito_venta')} token={token} company={company} permissions={permissions} onNotice={onNotice} />}
+      {pestanaActiva === 'notas_credito' && <ResourcePage module={MODULES.find((module) => module.id === 'notas_credito_venta')} token={token} user={user} company={company} permissions={permissions} onNotice={onNotice} />}
       {pestanaActiva === 'notas_debito' && <NotasDebitoVentaPage token={token} company={company} permissions={permissions} readOnly={readOnly} onNotice={onNotice} />}
     </div>
     <p className="facturacion-scope-note" role="note">Los documentos y notas disponibles aquí son comerciales no fiscales. La emisión real de facturas, boletas y notas electrónicas permanece deshabilitada; las validaciones CPE son simulaciones.</p>
   </section>;
 }
 
-function ResourcePage({ module: requestedModule, token, company, permissions, onNotice }) {
+function ResourceListPreferences({ moduleId, columns, pageSize, visibleColumnPaths, onPageSizeChange, onColumnToggle }) {
+  return <>
+    {RESOURCE_PAGINATED_MODULES.has(moduleId) && <label className="quote-filter page-size-filter"><span>Por página</span><select aria-label="Resultados por página" value={pageSize} onChange={(event) => onPageSizeChange(event.target.value)}><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>}
+    {columns.length > 1 && <details className="list-column-preferences"><summary>Columnas</summary><div className="list-column-menu" role="group" aria-label="Columnas visibles">{columns.map(([path, label]) => <label key={path}><input type="checkbox" checked={visibleColumnPaths.includes(path)} disabled={visibleColumnPaths.length === 1 && visibleColumnPaths.includes(path)} onChange={() => onColumnToggle(path)} />{label}</label>)}</div></details>}
+  </>;
+}
+
+function ResourcePage({ module: requestedModule, token, user, company, permissions, onNotice }) {
   const esGestionPedidosNotas = requestedModule.id === 'ventas';
   const [pestanaPedidosNotas, setPestanaPedidosNotas] = useState('pedidos');
   const module = esGestionPedidosNotas && pestanaPedidosNotas === 'notas'
@@ -2204,6 +2214,9 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
   const [dateRanges, setDateRanges] = useState({});
   const [activeFilter, setActiveFilter] = useState('');
   const [productTypeFilter, setProductTypeFilter] = useState('');
+  const [pageSize, setPageSize] = useState('25');
+  const [visibleColumnPaths, setVisibleColumnPaths] = useState(() => requestedModule.columns?.map(([path]) => path) ?? []);
+  const [sortState, setSortState] = useState({ path: '', direction: 'asc' });
   const [modal, setModal] = useState(null);
   const [actionToConfirm, setActionToConfirm] = useState(null);
   const [actionReason, setActionReason] = useState('');
@@ -2228,6 +2241,45 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
   const documentStatus = documentStatuses[module.id] ?? '';
   const dateConfig = RESOURCE_DATE_FILTERS[module.id];
   const dateRange = dateRanges[module.id] ?? EMPTY_DATE_RANGE;
+  const preferenceScope = `camdix:list:${user?.id ?? 'sesion'}:${company?.id ?? 'empresa'}:${module.id}`;
+  const pageSizePreferenceKey = `${preferenceScope}:page-size`;
+  const columnPreferenceKey = `${preferenceScope}:columns`;
+  const visibleColumns = (module.columns ?? []).filter(([path]) => visibleColumnPaths.includes(path));
+  const displayRows = useMemo(() => {
+    if (!sortState.path) return rows;
+    const collator = new Intl.Collator('es-PE', { numeric: true, sensitivity: 'base' });
+    return [...rows].sort((left, right) => {
+      const a = unwrap(getValue(left, fieldColumns(sortState.path)));
+      const b = unwrap(getValue(right, fieldColumns(sortState.path)));
+      const sortableNumber = (value) => {
+        const normalized = String(value).trim().replace(/^[A-Z]{3}\s*/i, '');
+        if (!/^-?\d[\d,]*(?:\.\d+)?$/.test(normalized)) return null;
+        return Number(normalized.replaceAll(',', ''));
+      };
+      const numberA = sortableNumber(a);
+      const numberB = sortableNumber(b);
+      const comparison = numberA !== null && numberB !== null ? numberA - numberB : collator.compare(String(a), String(b));
+      return sortState.direction === 'asc' ? comparison : -comparison;
+    });
+  }, [rows, sortState]);
+
+  useEffect(() => {
+    const allowedPaths = (module.columns ?? []).map(([path]) => path);
+    try {
+      const storedSize = localStorage.getItem(pageSizePreferenceKey);
+      if (['25', '50', '100'].includes(storedSize)) setPageSize(storedSize);
+      const storedColumns = JSON.parse(localStorage.getItem(columnPreferenceKey) ?? 'null');
+      if (Array.isArray(storedColumns)) {
+        const safeColumns = storedColumns.filter((path) => allowedPaths.includes(path));
+        setVisibleColumnPaths(safeColumns.length ? safeColumns : allowedPaths.slice(0, 1));
+      } else {
+        setVisibleColumnPaths(allowedPaths);
+      }
+    } catch {
+      setPageSize('25');
+      setVisibleColumnPaths(allowedPaths);
+    }
+  }, [pageSizePreferenceKey, columnPreferenceKey, module.columns]);
 
   async function exportarTerceros() {
     if (module.id !== 'terceros' || !may('terceros.ver') || !may('reportes.exportar') || exportingTerceros) return;
@@ -2295,7 +2347,7 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
       if (dateConfig?.hasta && dateRange.hasta) params.set(dateConfig.hasta, dateRange.hasta);
       if (RESOURCE_PAGINATED_MODULES.has(module.id)) {
         params.set('page', String(pageNumber));
-        params.set('por_pagina', supportsSearch ? '50' : '25');
+        params.set('por_pagina', pageSize);
       }
       if (module.id === 'cotizaciones') {
         if (quoteStatus) params.set('estado', quoteStatus);
@@ -2308,7 +2360,7 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
     } finally {
       if (currentRequestId === requestId.current) setLoading(false);
     }
-  }, [module.endpoint, module.id, token, query, pageNumber, quoteStatus, documentStatus, dateConfig, dateRange, supportsSearch, supportsActiveFilter, activeFilter, productTypeFilter]);
+  }, [module.endpoint, module.id, token, query, pageNumber, pageSize, quoteStatus, documentStatus, dateConfig, dateRange, supportsSearch, supportsActiveFilter, activeFilter, productTypeFilter]);
 
   useEffect(() => {
     // load() starts network I/O; its state updates happen after the asynchronous response.
@@ -2425,12 +2477,12 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
         onNotice={onNotice}
       />
       : <div className="table-card">
-      <div className="table-toolbar"><div><strong>{pageInfo?.total ?? rows.length} registros</strong><small>{loading ? 'Actualizando…' : 'Datos sincronizados con la API'}</small></div><div className="toolbar-controls">{module.id === 'cotizaciones' && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar cotizaciones por estado" value={quoteStatus} onChange={(event) => { setQuoteStatus(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="aceptada">Aceptada</option><option value="rechazada">Rechazada</option><option value="convertida">Convertida</option><option value="anulada">Anulada</option></select></label>}{RESOURCE_STATUS_FILTERS[module.id] && <label className="quote-filter"><span>Estado</span><select aria-label={`Filtrar ${module.id === 'compras' ? 'compras' : 'ventas'} por estado`} value={documentStatus} onChange={(event) => { setDocumentStatuses((current) => ({ ...current, [module.id]: event.target.value })); setPageNumber(1); }}><option value="">Todos</option>{RESOURCE_STATUS_FILTERS[module.id].map(([estado, label]) => <option key={estado} value={estado}>{label}</option>)}</select></label>}{dateConfig && <><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} desde</span><input type="date" aria-label={`${dateConfig.etiqueta} desde`} value={dateRange.desde} max={dateRange.hasta || undefined} onChange={(event) => { const desde = event.target.value; setDateRanges((current) => ({ ...current, [module.id]: { desde, hasta: current[module.id]?.hasta && current[module.id].hasta < desde ? "" : current[module.id]?.hasta ?? "" } })); setPageNumber(1); }} /></label><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} hasta</span><input type="date" aria-label={`${dateConfig.etiqueta} hasta`} value={dateRange.hasta} min={dateRange.desde || undefined} onChange={(event) => { setDateRanges((current) => ({ ...current, [module.id]: { ...(current[module.id] ?? { desde: "", hasta: "" }), hasta: event.target.value } })); setPageNumber(1); }} /></label></>}{module.id === 'productos' && <label className="quote-filter"><span>Tipo</span><select aria-label="Filtrar productos por tipo" value={productTypeFilter} onChange={(event) => { setProductTypeFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="producto">Productos</option><option value="servicio">Servicios</option></select></label>}{supportsActiveFilter && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar registros por estado" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="1">Activos</option><option value="0">Inactivos</option></select></label>}{supportsSearch && <label className="search-box"><span className="sr-only">Buscar registros</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPageNumber(1); }} placeholder="Buscar registros…" /></label>}<button className="icon-button refresh-button" aria-label="Actualizar" onClick={load}>↻</button></div></div>
+      <div className="table-toolbar"><div><strong>{pageInfo?.total ?? rows.length} registros</strong><small>{loading ? 'Actualizando…' : 'Datos sincronizados con la API'}</small></div><div className="toolbar-controls">{module.id === 'cotizaciones' && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar cotizaciones por estado" value={quoteStatus} onChange={(event) => { setQuoteStatus(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="borrador">Borrador</option><option value="aceptada">Aceptada</option><option value="rechazada">Rechazada</option><option value="convertida">Convertida</option><option value="anulada">Anulada</option></select></label>}{RESOURCE_STATUS_FILTERS[module.id] && <label className="quote-filter"><span>Estado</span><select aria-label={`Filtrar ${module.id === 'compras' ? 'compras' : 'ventas'} por estado`} value={documentStatus} onChange={(event) => { setDocumentStatuses((current) => ({ ...current, [module.id]: event.target.value })); setPageNumber(1); }}><option value="">Todos</option>{RESOURCE_STATUS_FILTERS[module.id].map(([estado, label]) => <option key={estado} value={estado}>{label}</option>)}</select></label>}{dateConfig && <><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} desde</span><input type="date" aria-label={`${dateConfig.etiqueta} desde`} value={dateRange.desde} max={dateRange.hasta || undefined} onChange={(event) => { const desde = event.target.value; setDateRanges((current) => ({ ...current, [module.id]: { desde, hasta: current[module.id]?.hasta && current[module.id].hasta < desde ? "" : current[module.id]?.hasta ?? "" } })); setPageNumber(1); }} /></label><label className="quote-filter date-filter"><span>{dateConfig.etiqueta} hasta</span><input type="date" aria-label={`${dateConfig.etiqueta} hasta`} value={dateRange.hasta} min={dateRange.desde || undefined} onChange={(event) => { setDateRanges((current) => ({ ...current, [module.id]: { ...(current[module.id] ?? { desde: "", hasta: "" }), hasta: event.target.value } })); setPageNumber(1); }} /></label></>}{module.id === 'productos' && <label className="quote-filter"><span>Tipo</span><select aria-label="Filtrar productos por tipo" value={productTypeFilter} onChange={(event) => { setProductTypeFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="producto">Productos</option><option value="servicio">Servicios</option></select></label>}{supportsActiveFilter && <label className="quote-filter"><span>Estado</span><select aria-label="Filtrar registros por estado" value={activeFilter} onChange={(event) => { setActiveFilter(event.target.value); setPageNumber(1); }}><option value="">Todos</option><option value="1">Activos</option><option value="0">Inactivos</option></select></label>}{supportsSearch && <label className="search-box"><span className="sr-only">Buscar registros</span><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => { setQuery(event.target.value); setPageNumber(1); }} placeholder="Buscar registros…" /></label>}<ResourceListPreferences moduleId={module.id} columns={module.columns ?? []} pageSize={pageSize} visibleColumnPaths={visibleColumnPaths} onPageSizeChange={(nextSize) => { setPageSize(nextSize); setPageNumber(1); try { localStorage.setItem(pageSizePreferenceKey, nextSize); } catch { /* La preferencia puede no persistir en una sesión privada. */ } }} onColumnToggle={(path) => { const nextColumns = visibleColumnPaths.includes(path) ? visibleColumnPaths.filter((currentPath) => currentPath !== path) : [...visibleColumnPaths, path]; if (nextColumns.length === 0) return; setVisibleColumnPaths(nextColumns); try { localStorage.setItem(columnPreferenceKey, JSON.stringify(nextColumns)); } catch { /* La preferencia puede no persistir en una sesión privada. */ } }} /><button className="icon-button refresh-button" aria-label="Actualizar" onClick={load}>↻</button></div></div>
       {error ? <div className="empty-state error-state"><span aria-hidden="true">!</span><strong>No se pudo cargar esta sección</strong><p>{error}</p><button className="secondary-button" onClick={load}>Reintentar</button></div>
         : loading ? <div className="table-loading"><span className="spinner" /> Cargando información…</div>
           : rows.length === 0 ? <div className="empty-state"><span aria-hidden="true">⌕</span><strong>No hay registros para mostrar</strong><p>Cuando haya información disponible en esta empresa, aparecerá aquí.</p></div>
-            : <div className="table-scroll"><table><caption className="sr-only">Registros de {title}</caption><thead><tr>{module.columns.map(([, label]) => <th key={label}>{label}</th>)}{hasRowActions && <th>Acciones</th>}</tr></thead><tbody>
-              {rows.map((row) => <tr key={row.id ?? JSON.stringify(row)}>{module.columns.map(([path, label]) => <td key={label}>{module.id === 'cotizaciones' && path === 'estado' && ['borrador', 'aceptada'].includes(row.estado) && !cotizacionVigente(row, company.zona_horaria) ? <span className="badge badge-neutral">Vencida</span> : path === 'codigo_sistema' ? (row.codigo_sistema ? <span className="badge badge-system">Sistema</span> : <span className="badge badge-neutral">Personalizado</span>) : path.endsWith('.activa') || path === 'activo' || path === 'controla_existencias' || path === 'es_cliente' || path === 'es_proveedor' ? <span className={`badge ${getValue(row, fieldColumns(path)) ? 'badge-positive' : 'badge-neutral'}`}>{unwrap(getValue(row, fieldColumns(path)))}</span> : unwrap(getValue(row, fieldColumns(path)))}</td>)}
+            : <div className="table-scroll"><table><caption className="sr-only">Registros de {title}</caption><thead><tr>{visibleColumns.map(([path, label]) => <th key={label} aria-sort={sortState.path === path ? (sortState.direction === 'asc' ? 'ascending' : 'descending') : 'none'}><button type="button" className="table-sort-button" onClick={() => setSortState((current) => ({ path, direction: current.path === path && current.direction === 'asc' ? 'desc' : 'asc' }))} aria-label={'Ordenar esta página por ' + label + (sortState.path === path && sortState.direction === 'asc' ? ' descendente' : ' ascendente')}>{label}<span aria-hidden="true">{sortState.path === path ? (sortState.direction === 'asc' ? '↑' : '↓') : '↕'}</span></button></th>)}{hasRowActions && <th>Acciones</th>}</tr></thead><tbody>
+              {displayRows.map((row) => <tr key={row.id ?? JSON.stringify(row)}>{visibleColumns.map(([path, label]) => <td key={label}>{module.id === 'cotizaciones' && path === 'estado' && ['borrador', 'aceptada'].includes(row.estado) && !cotizacionVigente(row, company.zona_horaria) ? <span className="badge badge-neutral">Vencida</span> : path === 'codigo_sistema' ? (row.codigo_sistema ? <span className="badge badge-system">Sistema</span> : <span className="badge badge-neutral">Personalizado</span>) : path.endsWith('.activa') || path === 'activo' || path === 'controla_existencias' || path === 'es_cliente' || path === 'es_proveedor' ? <span className={`badge ${getValue(row, fieldColumns(path)) ? 'badge-positive' : 'badge-neutral'}`}>{unwrap(getValue(row, fieldColumns(path)))}</span> : unwrap(getValue(row, fieldColumns(path)))}</td>)}
                 {hasRowActions && <td><div className="row-actions">
                   {(module.id === 'compras' || module.id === 'ventas') && row.estado === 'borrador' && may(module.id === 'compras' ? 'compras.aprobar' : 'ventas.aprobar') && <BotonAccion icono="aceptar" etiqueta="Aprobar" ariaLabel={`Aprobar ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'aprobar')} />}
                   {(module.id === 'compras' || module.id === 'ventas') && ['borrador', 'aprobada', 'aprobado'].includes(row.estado) && may(module.id === 'compras' ? 'compras.anular' : 'ventas.anular') && <BotonAccion icono="anular" etiqueta="Anular" danger ariaLabel={`Anular ${resourceRowTarget(module, row)}`} onClick={() => recordAction(row, 'anular')} />}
@@ -2460,7 +2512,7 @@ function ResourcePage({ module: requestedModule, token, company, permissions, on
     {module.id === 'usuarios' && may('usuarios.roles.gestionar') && <InvitacionesEmpresaPanel token={token} onNotice={onNotice} />}
     {['ventas', 'cotizaciones'].includes(module.id) && may('ventas.series.ver') && <SeriesDocumentosPanel token={token} canManage={may('ventas.series.gestionar')} onNotice={onNotice} />}
     {permissions === null && <p className="permission-footnote">No se pudo consultar la lista de permisos efectivos. Las operaciones de escritura se mantienen ocultas y el servidor autoriza cada solicitud.</p>}
-     {modal && <RecordModal key={`${module.id}-${modal.mode}-${modal.record?.id ?? 'nuevo'}`} module={module} token={token} company={company} record={modal.record ?? null} canApplyDiscounts={may('ventas.descuentos.aplicar')} canViewTax={may('configuracion.ver')} onSubmit={submit} onClose={() => setModal(null)} />}
+     {modal && <RecordModal key={`${module.id}-${modal.mode}-${modal.record?.id ?? 'nuevo'}`} module={module} token={token} company={company} record={modal.record ?? null} canApplyDiscounts={may('ventas.descuentos.aplicar')} canViewTax={may('configuracion.ver')} canCreateCatalog={may('productos.crear')} canCreateThirdParty={may('terceros.crear')} onSubmit={submit} onClose={() => setModal(null)} />}
     {workflow?.kind === 'servicio'
       ? <ServiceFulfillmentModal workflow={workflow} token={token} company={company} canRegister={may('ventas.servicios.registrar')} onClose={() => { setWorkflow(null); load(); }} onNotice={onNotice} />
       : workflow?.kind === 'convertir_cotizacion'
@@ -4136,7 +4188,16 @@ async function recordMembershipAction(row, token, onNotice, reload) {
   } catch (requestError) { onNotice({ type: 'error', text: requestError.message }); }
 }
 
-function RecordModal({ module, token, company, record, canApplyDiscounts, canViewTax, onSubmit, onClose }) {
+function sugerirNombreComercial(razonSocial) {
+  const completa = String(razonSocial ?? '').trim().replace(/\s+/g, ' ');
+  const corta = completa
+    .replace(/\s+(?:S\.?\s*A\.?\s*C\.?|S\.?\s*A\.?\s*A\.?|S\.?\s*A\.?|S\.?\s*R\.?\s*L\.?|E\.?\s*I\.?\s*R\.?\s*L\.?)$/i, '')
+    .replace(/[\s,.-]+$/g, '')
+    .trim();
+  return corta || completa;
+}
+
+function RecordModal({ module, token, company, record, canApplyDiscounts, canViewTax, canCreateCatalog, canCreateThirdParty, onSubmit, onClose }) {
   const [values, setValues] = useState(() => {
     const fechaEmpresarial = fechaISOEnZona(new Date(), company.zona_horaria);
     return Object.fromEntries((module.fields ?? []).map((field) => {
@@ -4159,11 +4220,109 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
   })));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [lookupRuc, setLookupRuc] = useState({ status: 'idle', message: '' });
+  const lookupRequest = useRef(0);
+  const lookupDatosRuc = useRef({ numero: '', razonSocial: '', direccion: '' });
+  const nombreComercialTocado = useRef(Boolean(String(record?.nombre_comercial ?? '').trim()));
+  const nombreComercialGenerado = useRef('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [documentCurrency, setDocumentCurrency] = useState(() => record?.moneda ?? company.codigo_moneda);
   const [cotizacionPrevia, setCotizacionPrevia] = useState(null);
+  const [relatedForm, setRelatedForm] = useState(null);
+  const [relatedLabels, setRelatedLabels] = useState({});
+  const [relatedSaving, setRelatedSaving] = useState(false);
+  const [relatedMessage, setRelatedMessage] = useState('');
+  const [relatedErrors, setRelatedErrors] = useState({});
   const cotizacionPreviaRequest = useRef(0);
   const currentTaxCode = record?.tipo_afectacion_tributaria;
+
+  function relatedCatalogConfig(field) {
+    if (module.id === 'productos' && canCreateCatalog && field.name === 'unidad_medida_id') return {
+      endpoint: '/unidades-medida',
+      responseKey: 'unidad_medida',
+      title: 'Unidad personalizada',
+      actionLabel: 'Crear unidad personalizada',
+      fields: [
+        { name: 'codigo', label: 'Código interno', required: true, maxLength: 30 },
+        { name: 'descripcion', label: 'Descripción', required: true, maxLength: 120 },
+        { name: 'simbolo', label: 'Abreviatura visible', required: true, maxLength: 20 },
+      ],
+    };
+    if (module.id === 'productos' && canCreateCatalog && field.name === 'categoria_id') return {
+      endpoint: '/categorias-productos',
+      responseKey: 'categoria',
+      title: 'Categoría',
+      actionLabel: 'Crear categoría',
+      fields: [
+        { name: 'codigo', label: 'Código interno', required: true, maxLength: 30 },
+        { name: 'nombre', label: 'Nombre', required: true, maxLength: 120 },
+        { name: 'descripcion', label: 'Descripción', required: false, maxLength: 500 },
+      ],
+    };
+    if (field.name === 'tercero_id' && ['ventas', 'cotizaciones', 'compras'].includes(module.id) && canCreateThirdParty) {
+      const tipo = field.optionsEndpoint?.includes('tipo=proveedor') ? 'proveedor' : 'cliente';
+      return {
+        endpoint: '/terceros',
+        responseKey: 'tercero',
+        title: tipo === 'proveedor' ? 'Nuevo proveedor' : 'Nuevo cliente',
+        actionLabel: tipo === 'proveedor' ? 'Crear proveedor' : 'Crear cliente',
+        help: `Se agregara como ${tipo} en esta empresa y quedara seleccionado en el documento. Puedes completar el documento despues.`,
+        flags: { es_cliente: tipo === 'cliente', es_proveedor: tipo === 'proveedor' },
+        fields: [
+          { name: 'razon_social', label: 'Razón social', required: true, maxLength: 200 },
+          { name: 'nombre_comercial', label: 'Nombre comercial', maxLength: 200 },
+          { name: 'correo', label: 'Correo', type: 'email', maxLength: 255 },
+          { name: 'telefono', label: 'Teléfono', maxLength: 30 },
+        ],
+      };
+    }
+    return null;
+  }
+
+  function openRelatedCatalog(field, searchTerm) {
+    const config = relatedCatalogConfig(field);
+    if (!config) return;
+    setRelatedForm({ field: field.name, config, values: Object.fromEntries(config.fields.map((item) => [item.name, ['descripcion', 'nombre', 'razon_social'].includes(item.name) ? searchTerm : ''])) });
+    setRelatedMessage('');
+    setRelatedErrors({});
+  }
+
+  function changeRelatedCatalog(name, value) {
+    setRelatedForm((current) => current ? { ...current, values: { ...current.values, [name]: value } } : current);
+    setRelatedErrors((current) => ({ ...current, [name]: undefined }));
+  }
+
+  async function saveRelatedCatalog() {
+    if (!relatedForm || relatedSaving) return;
+    setRelatedSaving(true);
+    setRelatedMessage('');
+    setRelatedErrors({});
+    try {
+      const response = await apiRequest(relatedForm.config.endpoint, {
+        token,
+        method: 'POST',
+        body: { ...relatedForm.values, ...relatedForm.config.flags, activo: true },
+      });
+      const created = response?.[relatedForm.config.responseKey];
+      if (!created?.id) throw new Error('La API no devolvió el registro creado.');
+      const visibleLabel = relatedForm.field === 'tercero_id'
+        ? created.razon_social
+        : relatedForm.field === 'unidad_medida_id'
+        ? `${created.codigo} — ${created.descripcion}`
+        : `${created.codigo} — ${created.nombre}`;
+      const field = { name: relatedForm.field };
+      change(field, { target: { value: String(created.id) } });
+      setRelatedLabels((current) => ({ ...current, [relatedForm.field]: visibleLabel }));
+      setRelatedForm(null);
+    } catch (requestError) {
+      const errors = requestError.payload?.errors;
+      const tieneErroresDeCampo = errors && typeof errors === 'object';
+      setRelatedErrors(tieneErroresDeCampo ? errors : {});
+      setRelatedMessage(tieneErroresDeCampo ? 'Revisa los campos marcados.' : requestError.message || 'No se pudo crear el registro relacionado.');
+    } finally {
+      setRelatedSaving(false);
+    }
+  }
 
   useEffect(() => {
     if (module.id !== 'cotizaciones') return undefined;
@@ -4254,18 +4413,126 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
 
   function change(field, event) {
     const value = field.type === 'checkbox' ? event.target.checked : event.target.value;
+    if (module.id === 'terceros' && ['numero_documento', 'tipo_documento'].includes(field.name)) {
+      lookupRequest.current += 1;
+      setLookupRuc({ status: 'idle', message: '' });
+    }
     clearValidation(field.name);
+    if (module.id === 'terceros' && field.name === 'nombre_comercial') {
+      nombreComercialTocado.current = true;
+      nombreComercialGenerado.current = '';
+    }
+    if (module.id === 'terceros' && field.name === 'numero_documento') {
+      const datosPrevios = lookupDatosRuc.current;
+      const nombreGeneradoPrevio = nombreComercialGenerado.current;
+      const nombreComercialFueSugerido = !nombreComercialTocado.current && Boolean(nombreGeneradoPrevio);
+      setValues((previous) => {
+        const correspondeAlDatoConsultado = previous.numero_documento === datosPrevios.numero;
+        return {
+          ...previous,
+          numero_documento: value,
+          ...(correspondeAlDatoConsultado && previous.razon_social === datosPrevios.razonSocial ? { razon_social: '' } : {}),
+          ...(correspondeAlDatoConsultado && datosPrevios.direccion && previous.direccion === datosPrevios.direccion ? { direccion: '' } : {}),
+          ...(correspondeAlDatoConsultado && nombreComercialFueSugerido && previous.nombre_comercial === nombreGeneradoPrevio ? { nombre_comercial: '' } : {}),
+        };
+      });
+      nombreComercialGenerado.current = '';
+      lookupDatosRuc.current = { numero: '', razonSocial: '', direccion: '' };
+      return;
+    }
     if (field.name === 'moneda') setDocumentCurrency(value);
     if (field.name === 'condicion_pago' && value === 'credito') {
       setInstallments((current) => current.length ? current : [{ fecha_vencimiento: '', porcentaje: '100' }]);
     }
+    const proponerNombreComercial = module.id === 'terceros'
+      && field.name === 'razon_social'
+      && !nombreComercialTocado.current
+      && (!String(values.nombre_comercial ?? '').trim() || values.nombre_comercial === nombreComercialGenerado.current);
+    const nombreComercialSugerido = proponerNombreComercial ? sugerirNombreComercial(value) : null;
+    if (proponerNombreComercial) nombreComercialGenerado.current = nombreComercialSugerido;
     setValues((previous) => ({
       ...previous,
       [field.name]: value,
+      ...(proponerNombreComercial ? { nombre_comercial: nombreComercialSugerido } : {}),
       ...(field.name === 'fecha' && previous.fecha !== value && ['ventas', 'cotizaciones'].includes(module.id) ? { tipo_cambio: '' } : {}),
       ...(field.name === 'moneda' && previous.moneda !== value ? { tipo_cambio: '' } : {}),
       ...(module.id === 'productos' && field.name === 'tipo' ? { controla_existencias: value === 'producto' } : {}),
     }));
+  }
+
+  async function consultarRucSunat() {
+    if (module.id !== 'terceros') return;
+    const numero = String(values.numero_documento ?? '').trim();
+    const tipoDocumento = values.tipo_documento || (/^\d{11}$/.test(numero) ? '6' : /^\d{8}$/.test(numero) ? '1' : '');
+    if (!tipoDocumento) {
+      setLookupRuc({ status: 'error', message: 'Ingresa un RUC de 11 dígitos o un DNI de 8 dígitos para identificar el tipo de documento.' });
+      return;
+    }
+
+    if (!values.tipo_documento) {
+      setValues((previous) => ({ ...previous, tipo_documento: tipoDocumento }));
+    }
+
+    if (tipoDocumento === '1') {
+      if (!/^\d{8}$/.test(numero)) {
+        setLookupRuc({ status: 'error', message: 'Ingresa un DNI de 8 dígitos.' });
+        return;
+      }
+      setLookupRuc({ status: 'error', message: 'La consulta de DNI requiere acceso autorizado de RENIEC. Puedes completar esos datos manualmente.' });
+      return;
+    }
+
+    if (!/^\d{11}$/.test(numero)) {
+      setLookupRuc({ status: 'error', message: 'Ingresa un RUC de 11 dígitos para consultarlo en SUNAT.' });
+      return;
+    }
+
+    const requestId = ++lookupRequest.current;
+    setLookupRuc({ status: 'loading', message: 'Consultando SUNAT…' });
+    try {
+      const response = await apiRequest('/terceros/consulta-ruc', {
+        token,
+        method: 'POST',
+        body: { numero_documento: numero },
+      });
+      if (requestId !== lookupRequest.current) return;
+      const datos = response?.consulta;
+      if (!datos?.razon_social || String(datos.numero_documento) !== numero) {
+        throw new Error('SUNAT no devolvió datos utilizables para ese RUC.');
+      }
+
+      const direccionVaciaAlConsultar = !String(values.direccion ?? '').trim();
+      const proponerNombreComercial = !nombreComercialTocado.current
+        && (!String(values.nombre_comercial ?? '').trim() || values.nombre_comercial === nombreComercialGenerado.current);
+      const nombreComercialSugerido = sugerirNombreComercial(datos.razon_social);
+      if (proponerNombreComercial) nombreComercialGenerado.current = nombreComercialSugerido;
+      setValues((previous) => ({
+        ...previous,
+        tipo_documento: '6',
+        numero_documento: datos.numero_documento,
+        razon_social: datos.razon_social,
+        ...(proponerNombreComercial ? { nombre_comercial: nombreComercialSugerido } : {}),
+        ...(datos.direccion && !String(previous.direccion ?? '').trim() ? { direccion: datos.direccion } : {}),
+      }));
+      lookupDatosRuc.current = {
+        numero: String(datos.numero_documento),
+        razonSocial: String(datos.razon_social),
+        direccion: direccionVaciaAlConsultar ? String(datos.direccion ?? '') : '',
+      };
+      const fechaPadron = datos.fecha_corte_padron ? String(datos.fecha_corte_padron).split('-').reverse().join('/') : null;
+      setLookupRuc({
+        status: 'success',
+        message: [
+          `Razón social actualizada desde SUNAT (estado: ${datos.estado_ruc || 'sin dato'}).`,
+          datos.direccion && fechaPadron ? `Domicilio sugerido del padrón SUNAT al ${fechaPadron}; revísalo antes de guardar.` : 'No hay domicilio disponible en el padrón local; puedes completarlo manualmente.',
+          'Se sugirió un nombre comercial corto a partir de la razón social; puedes editarlo.',
+        ].join(' '),
+      });
+    } catch (requestError) {
+      if (requestId === lookupRequest.current) {
+        setLookupRuc({ status: 'error', message: requestError.message || 'No se pudieron consultar los datos en SUNAT.' });
+      }
+    }
   }
 
   async function save(event) {
@@ -4320,10 +4587,14 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     } finally { setBusy(false); }
   }
 
-  const campos = module.fields.filter((field) => field.name !== 'descuento_documento_porcentaje' || canApplyDiscounts).map((field) => {
+  const numeroDocumentoParaConsulta = String(values.numero_documento ?? '').trim();
+  const tipoDocumentoParaConsulta = values.tipo_documento || (/^\d{11}$/.test(numeroDocumentoParaConsulta) ? '6' : /^\d{8}$/.test(numeroDocumentoParaConsulta) ? '1' : '');
+  const campos = module.fields.filter((field) => (field.name !== 'descuento_documento_porcentaje' || canApplyDiscounts)
+    && !(module.id === 'terceros' && field.type === 'checkbox')).map((field) => {
     const esCampoTipoCambio = field.name === 'tipo_cambio' && ['ventas', 'cotizaciones'].includes(module.id);
     if (esCampoTipoCambio && documentCurrency === company.codigo_moneda) return null;
     const validation = validationFor(field.name);
+    const relatedConfig = relatedCatalogConfig(field);
 
     return <Field key={field.name} label={field.label} required={field.required} inputId={validation.id} error={validation.message} errorId={validation.errorId} remoteControl={field.remoteSearch}>
       {esCampoTipoCambio && documentCurrency === 'USD' && company.codigo_moneda === 'PEN' ? <TipoCambioSunatField
@@ -4336,7 +4607,17 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
         onChange={(value) => change(field, { target: { value } })}
       />
         : esCampoTipoCambio ? <input id={validation.id} {...validation.attributes} inputMode="decimal" value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} placeholder={`Unidades de ${company.codigo_moneda} por 1 ${documentCurrency}`} />
-        : field.type === 'textarea' ? <textarea id={validation.id} {...validation.attributes} rows={field.json ? 5 : 3} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />
+        : module.id === 'terceros' && field.name === 'numero_documento' ? <>
+          <div className="document-lookup-control">
+            <input id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} maxLength={20} inputMode="numeric" autoComplete="off" />
+            {tipoDocumentoParaConsulta !== '1' && <button type="button" className="secondary-button document-lookup-button" onClick={consultarRucSunat} disabled={busy || lookupRuc.status === 'loading'}>
+              {lookupRuc.status === 'loading' ? 'Consultando…' : 'Consultar SUNAT'}
+            </button>}
+          </div>
+          {tipoDocumentoParaConsulta === '1' && <small className="document-lookup-help">La consulta automática de DNI no está habilitada; completa la razón social manualmente.</small>}
+          {lookupRuc.message && <small className={`document-lookup-message ${lookupRuc.status}`} role="status" aria-live="polite">{lookupRuc.message}</small>}
+        </>
+        : field.type === 'textarea' ? <textarea id={validation.id} {...validation.attributes} rows={field.json ? 5 : 3} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} maxLength={field.maxLength} />
         : field.type === 'checkbox' ? <span className="check-field"><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => change(field, event)} /><span>Sí, habilitar</span></span>
           : field.type === 'select' && field.taxOptions && !canViewTax ? <input id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} maxLength="10" placeholder="Código de afectación" />
         : field.type === 'select' && field.remoteSearch ? <SelectorRemoto
@@ -4348,12 +4629,14 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
           optionValue={field.optionValue}
           label={field.label}
           value={values[field.name]}
-          initialLabel={field.selectedLabelPath ? String(getValue(record, field.selectedLabelPath.split('.')) ?? '') : ''}
+          initialLabel={relatedLabels[field.name] ?? (field.selectedLabelPath ? String(getValue(record, field.selectedLabelPath.split('.')) ?? '') : '')}
           required={field.required}
           optional={field.optional}
           disabled={busy}
           attributes={validation.attributes}
-          appearance={module.nestedItems ? 'chosen' : 'native'}
+          appearance="chosen"
+          onCreateMissing={relatedConfig ? (searchTerm) => openRelatedCatalog(field, searchTerm) : undefined}
+          createMissingLabel={relatedConfig?.actionLabel}
           onChange={(value, seleccion) => {
             change(field, { target: { value } });
             if (field.name === 'lista_precio_id') {
@@ -4365,13 +4648,59 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
         />
           : field.type === 'select' ? <select id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} disabled={busy || (module.id === 'cotizaciones' && field.name === 'moneda' && Boolean(values.lista_precio_id))}><option value="">{field.optional ? 'Sin asignar' : 'Selecciona una opción'}</option>{(field.options ?? choices[field.name] ?? []).map((option) => <option key={option[0]} value={option[0]}>{option[1]}</option>)}</select>
               : <input id={validation.id} {...validation.attributes} type={field.type ?? 'text'} inputMode={field.inputMode} min={field.type === 'number' ? '0' : undefined} step={field.step} minLength={field.minLength} maxLength={field.maxLength} pattern={field.pattern} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} />}
+      {relatedForm?.field === field.name && <fieldset className="inline-related-master" aria-busy={relatedSaving}>
+        <legend>{relatedForm.config.title}</legend>
+        <p className="inline-related-master-help">{relatedForm.config.help ?? 'Se guardara en esta empresa y quedara seleccionado en el producto. El catalogo estandar SUNAT se carga por separado.'}</p>
+        {relatedForm.config.fields.map((relatedField) => {
+          const inputId = `related-${module.id}-${field.name}-${relatedField.name}`;
+          const message = Array.isArray(relatedErrors[relatedField.name]) ? relatedErrors[relatedField.name][0] : relatedErrors[relatedField.name];
+          const errorId = `${inputId}-error`;
+          return <Field key={relatedField.name} label={relatedField.label} required={relatedField.required} inputId={inputId} error={message} errorId={errorId}>
+            <input id={inputId} type={relatedField.type ?? 'text'} value={relatedForm.values[relatedField.name] ?? ''} onChange={(event) => changeRelatedCatalog(relatedField.name, event.target.value)} maxLength={relatedField.maxLength} required={relatedField.required} aria-invalid={Boolean(message)} aria-describedby={message ? errorId : undefined} disabled={relatedSaving} />
+          </Field>;
+        })}
+        {relatedMessage && <p className="inline-related-master-error" role="alert">{relatedMessage}</p>}
+        <div className="inline-related-master-actions"><button type="button" className="secondary-button" onClick={() => { setRelatedForm(null); setRelatedMessage(''); setRelatedErrors({}); }} disabled={relatedSaving}>Cancelar</button><button type="button" className="primary-button" onClick={saveRelatedCatalog} disabled={relatedSaving}>{relatedSaving ? 'Guardando…' : 'Guardar y seleccionar'}</button></div>
+      </fieldset>}
+      {field.help && <small className="document-lookup-help">{field.help}</small>}
     </Field>;
   });
 
+  const seccionesProducto = module.id === 'productos' ? [
+    {
+      titulo: 'Identificación',
+      ayuda: 'Completa código, nombre, tipo y unidad. La unidad es obligatoria; categoría y código de barras son opcionales.',
+      nombres: ['codigo', 'nombre', 'tipo', 'unidad_medida_id', 'categoria_id', 'codigo_barras'],
+    },
+    {
+      titulo: 'Precios y características',
+      ayuda: 'El precio de venta es el precio habitual. Costo, peso y volumen son referenciales y pueden dejarse vacíos.',
+      nombres: ['precio_venta', 'precio_compra_referencial', 'tipo_afectacion_tributaria', 'peso_unitario_kg', 'volumen_unitario_m3'],
+    },
+    {
+      titulo: 'Inventario y estado',
+      ayuda: 'Activa solo los controles que usarás. Lotes, vencimientos y series requieren seguimiento en operaciones de almacén.',
+      nombres: ['controla_existencias', 'controla_lotes', 'controla_vencimientos', 'controla_series', 'activo'],
+    },
+  ].map((seccion) => ({ ...seccion, campos: campos.filter((campo) => seccion.nombres.includes(campo.key)) })) : [];
   return <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title"><header className="modal-head"><div><span className="eyebrow">{module.id === 'cotizaciones' && record ? 'EDITAR BORRADOR' : record ? 'EDITAR REGISTRO' : 'NUEVO REGISTRO'}</span><h2 id="modal-title">{module.id === 'cotizaciones' ? record ? `Editar cotización ${record.numero}` : 'Nueva cotización' : record ? `Editar ${module.label.toLowerCase()}` : `Crear en ${module.label.toLowerCase()}`}</h2></div><ModalMaximizeButton /><button className="icon-button" onClick={onClose} aria-label="Cerrar">×</button></header>
     {error && <div className="notice error" role="alert" aria-live="assertive" aria-atomic="true"><span aria-hidden="true">!</span><p>{error}</p></div>}
     <form className="stack-form modal-form" onSubmit={save}>
-      {module.nestedItems ? <fieldset className="document-header-fieldset"><legend>Cabecera del documento</legend><div className="document-header-grid">{campos}</div></fieldset> : campos}
+      {module.nestedItems ? <fieldset className="document-header-fieldset"><legend>Cabecera del documento</legend><div className="document-header-grid">{campos}</div></fieldset> : module.id === 'productos' ? <div className="product-form-sections">{seccionesProducto.map((seccion, index) => <fieldset className="product-form-section" key={seccion.titulo}><legend>{index + 1}. {seccion.titulo}</legend><p>{seccion.ayuda}</p><div className="product-form-grid">{seccion.campos}</div></fieldset>)}</div> : module.id === 'terceros' ? <div className="tercero-form-layout">
+        <div className="tercero-form-grid">{campos}</div>
+        <div className="tercero-flags-grid">
+          <fieldset className="tercero-flags-group"><legend>Tipo de relación</legend><div className="tercero-flags-options">
+            {[['es_cliente', 'Cliente'], ['es_proveedor', 'Proveedor']].map(([name, label]) => {
+              const validation = validationFor(name);
+              return <div className="tercero-flag-wrap" key={name}><label className="tercero-flag-option" htmlFor={validation.id}><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[name])} onChange={(event) => change({ name, type: 'checkbox' }, event)} /><span>{label}</span></label>{validation.message && <span className="field-validation-error" id={validation.errorId}>{validation.message}</span>}</div>;
+            })}
+          </div></fieldset>
+          <fieldset className="tercero-flags-group"><legend>Estado</legend>{(() => {
+            const validation = validationFor('activo');
+            return <div className="tercero-flag-wrap"><label className="tercero-flag-option" htmlFor={validation.id}><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values.activo)} onChange={(event) => change({ name: 'activo', type: 'checkbox' }, event)} /><span>Activo</span></label>{validation.message && <span className="field-validation-error" id={validation.errorId}>{validation.message}</span>}</div>;
+          })()}</fieldset>
+        </div>
+      </div> : campos}
       {['ventas', 'cotizaciones'].includes(module.id) && values.condicion_pago === 'credito' && <fieldset className="installments-fieldset"><legend>Programación de cuotas</legend><p className="installments-help">Las fechas deben ser posteriores a la fecha del documento y estar en orden. El backend calcula cada importe; aquí solo se envían fechas y porcentajes.</p>
         {installments.map((item, index) => {
           const fechaPath = `cuotas.${index}.fecha_vencimiento`;
