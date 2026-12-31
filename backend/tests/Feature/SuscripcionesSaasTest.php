@@ -55,6 +55,7 @@ class SuscripcionesSaasTest extends TestCase
             ->assertJsonPath('suscripcion.puede_escribir', false)
             ->assertJsonPath('suscripcion.solo_lectura', true);
         $this->withToken($token)->getJson('/api/terceros')->assertOk();
+        $this->withToken($token)->postJson('/api/cotizaciones/previsualizar', [])->assertUnprocessable();
         $this->withToken($token)->postJson('/api/terceros', [])->assertForbidden()
             ->assertJsonPath('message', 'La suscripción no está vigente. La empresa conserva acceso de solo lectura; contacta a la administración de plataforma para renovarla.');
     }

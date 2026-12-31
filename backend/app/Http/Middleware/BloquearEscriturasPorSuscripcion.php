@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Controllers\Api\CotizacionVentaController;
 use App\Models\Empresa;
 use App\Services\SuscripcionSaasService;
 use Closure;
@@ -15,7 +16,8 @@ class BloquearEscriturasPorSuscripcion
     public function handle(Request $request, Closure $next): Response
     {
         if (! config('suscripciones.bloquear_escrituras_vencidas', true)
-            || in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)) {
+            || in_array($request->getMethod(), ['GET', 'HEAD', 'OPTIONS'], true)
+            || $request->route()?->getActionName() === CotizacionVentaController::class.'@previsualizar') {
             return $next($request);
         }
 

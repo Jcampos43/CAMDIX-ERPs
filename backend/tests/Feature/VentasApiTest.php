@@ -11,6 +11,7 @@ use App\Models\PedidoVenta;
 use App\Models\Producto;
 use App\Models\User;
 use App\Services\ProvisionarAdministradorInicialService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Auth;
@@ -39,6 +40,7 @@ class VentasApiTest extends TestCase
 
     protected function tearDown(): void
     {
+        Carbon::setTestNow();
         $this->registrar->setPermissionsTeamId(null);
 
         parent::tearDown();
@@ -46,6 +48,7 @@ class VentasApiTest extends TestCase
 
     public function test_consulta_tipo_de_cambio_sunat_usa_la_publicacion_mas_reciente_aplicable_y_devuelve_compra_y_venta(): void
     {
+        Carbon::setTestNow('2026-12-28 12:00:00');
         [, , $token] = $this->prepararAdministrador();
         Http::fake([
             'https://estadisticas.bcrp.gob.pe/estadisticas/series/api/PD04639PD-PD04640PD/json/*' => Http::response([
