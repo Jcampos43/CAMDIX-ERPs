@@ -83,6 +83,53 @@ class CatalogoProductosApiTest extends TestCase
         $this->assertDatabaseMissing('categorias_productos', ['id' => $padre->id]);
     }
 
+    public function test_consulta_aprovisiona_categorias_iniciales_una_sola_vez_y_permite_personalizarlas(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('91111111112');
+
+        $this->solicitudConToken($token)->getJson('/api/categorias-productos?por_pagina=100')
+            ->assertOk()
+            ->assertJsonPath('categorias.total', 5);
+
+        $this->assertDatabaseHas('categorias_productos', [
+            'empresa_id' => $empresa->id,
+            'codigo' => 'CAT-MERCADERIA',
+            'nombre' => 'Mercadería',
+        ]);
+        $this->assertDatabaseHas('categorias_productos', [
+            'empresa_id' => $empresa->id,
+            'codigo' => 'CAT-SERVICIOS',
+            'nombre' => 'Servicios',
+        ]);
+
+        $mercaderia = $empresa->categoriasProductos()->where('codigo', 'CAT-MERCADERIA')->firstOrFail();
+        $mercaderia->update(['nombre' => 'Artículos de venta']);
+
+        $this->solicitudConToken($token)->getJson('/api/categorias-productos?por_pagina=100')
+            ->assertOk()
+            ->assertJsonPath('categorias.total', 5)
+            ->assertJsonFragment(['id' => $mercaderia->id, 'nombre' => 'Artículos de venta']);
+
+        $this->assertDatabaseCount('categorias_productos', 5);
+    }
+
+    public function test_categoria_inicial_se_aprovisiona_solo_en_la_empresa_consultada(): void
+    {
+        [, $empresaA, $tokenA] = $this->prepararAdministrador('91111111113');
+        [, $empresaB] = $this->prepararAdministrador('91111111114');
+
+        $this->solicitudConToken($tokenA)->getJson('/api/categorias-productos?por_pagina=100')->assertOk();
+
+        $this->assertDatabaseCount('categorias_productos', 5);
+        $this->assertSame(5, $empresaA->categoriasProductos()->count());
+        $this->assertSame(0, $empresaB->categoriasProductos()->count());
+        $this->assertSame('1', $empresaA->configuraciones()->where('clave', 'catalogo_categorias_iniciales_version')->value('valor'));
+        $this->assertDatabaseMissing('empresa_configuraciones', [
+            'empresa_id' => $empresaB->id,
+            'clave' => 'catalogo_categorias_iniciales_version',
+        ]);
+    }
+
     public function test_categoria_rechaza_codigo_duplicado_y_padre_de_otra_empresa(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador('91222222221');

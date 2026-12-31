@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\CategoriaProducto;
 use App\Models\Empresa;
+use App\Services\CatalogoCategoriasInicialesService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ use Illuminate\Validation\ValidationException;
 
 class CategoriaProductoController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, CatalogoCategoriasInicialesService $catalogoInicial): JsonResponse
     {
         $this->authorize('productos.ver');
         $filtros = $request->validate([
@@ -23,7 +24,10 @@ class CategoriaProductoController extends Controller
             'por_pagina' => ['sometimes', 'integer', 'between:1,100'],
         ]);
 
-        $consulta = $this->empresaDelContexto($request)->categoriasProductos()
+        $empresa = $this->empresaDelContexto($request);
+        $catalogoInicial->asegurarParaEmpresa($empresa);
+
+        $consulta = $empresa->categoriasProductos()
             ->with('categoriaPadre')
             ->withCount(['productos' => fn ($consulta) => $consulta->withTrashed()])
             ->orderBy('nombre')

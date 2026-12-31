@@ -1402,3 +1402,9 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 - Mantener los indicadores clave arriba y agrupar los resúmenes secundarios en una cuadrícula: tres columnas desde escritorio mediano, cuatro desde 1600 px y una en móvil. Dar dos columnas al gráfico de antigüedad cuando haya espacio suficiente.
 - Usar mini gráficos solo cuando la API entregue datos; mostrar estados vacíos compactos y explícitos cuando no hay registros. No inventar valores ni reemplazar errores o permisos faltantes por ceros.
 - Las respuestas mock de Playwright sirven para revisar distribución, contraste y desbordamiento; no cuentan como verificación de cifras ni de integración con MariaDB.
+
+## Categorías iniciales de productos y servicios
+
+- Al consultar las categorías de una empresa por primera vez, `CatalogoCategoriasInicialesService` crea de forma transaccional y aislada cinco categorías editables: Mercadería, Materias primas, Insumos, Productos terminados y Servicios.
+- La marca de versión se guarda en `empresa_configuraciones`; una categoría inicial que el usuario cambie o elimine no se repone en cada consulta. La provisión no actualiza categorías existentes, no cruza empresas y no requiere migración.
+- Son agrupaciones operativas sugeridas por CAMDIX, no categorías tributarias ni un catálogo oficial de SUNAT. Cada empresa puede renombrarlas, desactivarlas, eliminarlas si no tienen productos asociados o crear las suyas.

@@ -1,5 +1,11 @@
 # Progreso de CAMDIX ERP
 
+## Categorías iniciales de productos y servicios — 2026-12-31
+
+- Al abrir la gestión de categorías o el selector de categoría en productos, la API crea una sola vez cinco opciones editables por empresa: Mercadería, Materias primas, Insumos, Productos terminados y Servicios.
+- `empresa_configuraciones` guarda la versión de aprovisionamiento. Las categorías existentes no se pisan; las modificaciones y eliminaciones manuales no se revierten en consultas posteriores. La operación está aislada por empresa y no requiere migración.
+- Estas categorías son sugerencias operativas de CAMDIX, no una clasificación oficial de SUNAT. Prueba dirigida `CatalogoProductosApiTest`: **16/16, 194 aserciones**, incluida idempotencia, personalización y aislamiento. Pint y `git diff --check` aprobados.
+
 ## Rediseño transversal de interfaz y UX — 2026-12-31
 
 - Se aplico un sistema visual empresarial compartido y compacto, con superficies claras y acento naranja coherente entre Inicio y el espacio de trabajo. Se normalizaron ancho/padding de contenido, tablas, filtros, columnas y altura de modales; la cotizacion distingue cabecera de lineas, deja cantidades vacias y presenta precio y totales sin cambiar la autoridad de calculo del backend.

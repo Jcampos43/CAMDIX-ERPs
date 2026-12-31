@@ -1,4 +1,9 @@
 # Plan maestro de finalización de CAMDIX ERP
+## Categorías iniciales de productos y servicios — 2026-12-31
+
+- La primera consulta de categorías aprovisiona cinco agrupaciones operativas editables por empresa, con marca de versión en `empresa_configuraciones`. No pisa datos existentes, no vuelve a crear una categoría eliminada y no requiere DDL.
+- Prueba dirigida `CatalogoProductosApiTest`: **16/16, 194 aserciones**; permisos y aislamiento permanecen bajo `empresa_actual`. No son categorías tributarias/SUNAT.
+
 ## Reorganizacion integral de interfaz — 2026-12-31
 
 - Cobertura visual automatizada preparada para todas las rutas empresariales visibles registradas por la navegacion. Los cambios abarcan Inicio, Comercial, Compras, Almacenes, Tesoreria, Fabricacion, Importaciones, Contabilidad preliminar, Activos fijos, Maestros y Administracion.
