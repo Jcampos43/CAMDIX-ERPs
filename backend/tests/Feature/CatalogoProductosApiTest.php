@@ -581,6 +581,67 @@ class CatalogoProductosApiTest extends TestCase
         ]);
     }
 
+    public function test_trazabilidad_de_producto_es_opcional_y_no_combina_lotes_con_series(): void
+    {
+        [, $empresa, $token] = $this->prepararAdministrador('91888888883');
+        $unidad = $this->crearUnidad($empresa, 'UND-TRAZA', 'NIU');
+
+        $this->solicitudConToken($token)->postJson('/api/productos', [
+            'codigo' => 'TRAZA-DOS-MODOS',
+            'nombre' => 'Producto con dos trazabilidades',
+            'tipo' => 'producto',
+            'unidad_medida_id' => $unidad->id,
+            'precio_venta' => '1.00',
+            'controla_lotes' => true,
+            'controla_series' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['controla_series']);
+
+        $this->assertDatabaseMissing('productos', ['empresa_id' => $empresa->id, 'codigo' => 'TRAZA-DOS-MODOS']);
+
+        $this->solicitudConToken($token)->postJson('/api/productos', [
+            'codigo' => 'TRAZA-LOTE',
+            'nombre' => 'Producto por lote con vencimiento',
+            'tipo' => 'producto',
+            'unidad_medida_id' => $unidad->id,
+            'precio_venta' => '1.00',
+            'controla_lotes' => true,
+            'controla_vencimientos' => true,
+        ])->assertCreated()
+            ->assertJsonPath('producto.controla_existencias', true)
+            ->assertJsonPath('producto.controla_lotes', true)
+            ->assertJsonPath('producto.controla_series', false)
+            ->assertJsonPath('producto.controla_vencimientos', true);
+
+        $this->solicitudConToken($token)->postJson('/api/productos', [
+            'codigo' => 'TRAZA-SERIE',
+            'nombre' => 'Producto por serie',
+            'tipo' => 'producto',
+            'unidad_medida_id' => $unidad->id,
+            'precio_venta' => '1.00',
+            'controla_existencias' => true,
+            'controla_series' => true,
+        ])->assertCreated()
+            ->assertJsonPath('producto.controla_lotes', false)
+            ->assertJsonPath('producto.controla_series', true)
+            ->assertJsonPath('producto.controla_vencimientos', false);
+
+        $this->solicitudConToken($token)->postJson('/api/productos', [
+            'codigo' => 'TRAZA-NINGUNA',
+            'nombre' => 'Producto sin trazabilidad individual',
+            'tipo' => 'producto',
+            'unidad_medida_id' => $unidad->id,
+            'precio_venta' => '1.00',
+            'controla_existencias' => true,
+        ])->assertCreated()
+            ->assertJsonPath('producto.controla_existencias', true)
+            ->assertJsonPath('producto.controla_lotes', false)
+            ->assertJsonPath('producto.controla_series', false)
+            ->assertJsonPath('producto.controla_vencimientos', false);
+
+        $this->assertDatabaseHas('productos', ['empresa_id' => $empresa->id, 'codigo' => 'TRAZA-SERIE']);
+        $this->assertDatabaseHas('productos', ['empresa_id' => $empresa->id, 'codigo' => 'TRAZA-NINGUNA']);
+    }
+
     public function test_exportar_catalogo_incluye_productos_y_servicios_con_filtros_y_aislamiento(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador('91999999991');

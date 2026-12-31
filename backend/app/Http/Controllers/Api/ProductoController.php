@@ -401,6 +401,12 @@ class ProductoController extends Controller
                 'controla_vencimientos' => 'El control de vencimientos requiere control de lotes.',
             ]);
         }
+
+        if ($controlaLotes && $controlaSeries) {
+            throw ValidationException::withMessages([
+                'controla_series' => 'Elige una sola modalidad de trazabilidad: lotes o números de serie.',
+            ]);
+        }
     }
 
     /** @param array<string, mixed> $datos */

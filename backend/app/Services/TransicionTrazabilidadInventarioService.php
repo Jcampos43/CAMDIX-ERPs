@@ -53,6 +53,7 @@ class TransicionTrazabilidadInventarioService
             $controlaLotes = $normalizados['controla_lotes'];
             $controlaVencimientos = $normalizados['controla_vencimientos'];
             $controlaSeries = $normalizados['controla_series'];
+            abort_if($controlaLotes && $controlaSeries, 422, 'La transición debe elegir lotes o números de serie, no ambos.');
             abort_if($controlaVencimientos && ! $controlaLotes, 422, 'El seguimiento de vencimientos requiere seguimiento de lotes.');
             abort_if(! $controlaLotes && ! $controlaSeries, 422, 'La transición debe activar lotes o números de serie.');
 

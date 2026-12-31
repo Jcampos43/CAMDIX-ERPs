@@ -1080,6 +1080,7 @@ El rol `administrador` es el único con permisos protegidos de administración. 
 ## Decisiones vigentes de inventario y fabricacion
 
 - El control de lotes, series y vencimientos se configura por producto. Los productos serializados usan cantidades enteras y cada numero de serie es unico por empresa y producto.
+- El saldo físico se controla por almacén, independientemente de la trazabilidad. En productos, la trazabilidad individual es opcional: sin lote ni serie significa que no se identifica cada unidad; si se activa, se elige lote o número de serie, nunca ambos. El vencimiento se captura por lote y requiere ese modo. La API debe rechazar configuraciones que combinen lote y serie.
 - Las salidas eligen FEFO cuando el producto controla vencimientos y FIFO para lotes sin vencimiento. La seleccion fisica no cambia el promedio ponderado movil ni la politica de valorizacion vigente.
 - Un lote vencido no puede salir por venta ni consumo productivo. Se permiten solo devoluciones, cuarentena y bajas autorizadas con trazabilidad. Si el producto controla lotes, el codigo es obligatorio; si controla vencimientos, tambien lo es su fecha.
 - La seleccion manual de lote/serie requiere el permiso empresarial correspondiente, motivo y auditoria. No se inventan lotes ni series para saldos historicos: cualquier transicion requiere una operacion explicita, reconciliada y trazable.

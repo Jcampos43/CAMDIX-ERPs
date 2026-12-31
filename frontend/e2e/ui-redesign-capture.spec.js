@@ -144,7 +144,8 @@ test('el modal de producto explica los pasos y conserva una distribución adapta
   await expect(dialog.locator('.product-form-section')).toHaveCount(3);
   await expect(dialog.locator('.product-form-section').nth(0)).toContainText('La unidad es obligatoria');
   await expect(dialog.locator('.product-form-section').nth(1)).toContainText('pueden dejarse vacíos');
-  await expect(dialog.locator('.product-form-section').nth(2)).toContainText('Activa solo los controles que usarás');
+  await expect(dialog.locator('.product-form-section').nth(2)).toContainText('El stock se controla por almacén');
+  await expect(dialog.locator('.product-form-section').nth(2)).toContainText('lote y serie no se combinan');
 
   for (const viewport of [
     { width: 1366, height: 768, label: '1366x768' },
@@ -166,6 +167,41 @@ test('el modal de producto explica los pasos y conserva una distribución adapta
   expect(await dialog.locator('.product-form-grid').first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.screenshot({ path: `${root}/modal-producto-375x812.png` });
+});
+
+test('el formulario de producto distingue stock por almacén de la trazabilidad opcional', async ({ page }) => {
+  await prepararDemoFicticia(page);
+  await page.goto('/#/maestros/productos-y-servicios');
+  await page.getByRole('button', { name: 'Nuevo registro' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Tipo').selectOption('producto');
+
+  const stock = dialog.getByRole('checkbox', { name: /Controla existencias por almacén/ });
+  const lotes = dialog.getByRole('checkbox', { name: /Trazabilidad por lote/ });
+  const vencimientos = dialog.getByRole('checkbox', { name: /Vencimiento de los lotes/ });
+  const series = dialog.getByRole('checkbox', { name: /Trazabilidad por número de serie/ });
+
+  await expect(stock).toBeChecked();
+  await expect(lotes).not.toBeChecked();
+  await expect(series).not.toBeChecked();
+  await expect(vencimientos).toBeDisabled();
+  await expect(dialog).toContainText('Si no marcas lote ni serie, el producto queda sin trazabilidad individual.');
+
+  await lotes.check();
+  await expect(vencimientos).toBeEnabled();
+  await vencimientos.check();
+  await series.check();
+  await expect(series).toBeChecked();
+  await expect(lotes).not.toBeChecked();
+  await expect(vencimientos).not.toBeChecked();
+
+  await series.uncheck();
+  await expect(lotes).not.toBeChecked();
+  await expect(series).not.toBeChecked();
+  await stock.uncheck();
+  await expect(lotes).toBeDisabled();
+  await expect(series).toBeDisabled();
+  await expect(vencimientos).toBeDisabled();
 });
 
 test('dashboard groups summaries and avoids long panels on desktop', async ({ page }) => {

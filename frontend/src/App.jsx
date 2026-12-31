@@ -122,10 +122,10 @@ const MODULES = [
     { name: 'peso_unitario_kg', label: 'Peso unitario (kg)', type: 'number', min: '0', step: '0.000001', nullable: true, placeholder: 'Medición explícita' },
     { name: 'volumen_unitario_m3', label: 'Volumen unitario (m³)', type: 'number', min: '0', step: '0.000001', nullable: true, placeholder: 'Medición explícita' },
     { name: 'codigo_barras', label: 'Código de barras' }, { name: 'tipo_afectacion_tributaria', label: 'Afectación tributaria', type: 'select', optional: true, taxOptions: true, optionsEndpoint: '/configuracion/afectaciones-tributarias', optionsKey: 'afectaciones' },
-    { name: 'controla_existencias', label: 'Controla existencias', type: 'checkbox' },
-    { name: 'controla_lotes', label: 'Controla lotes', type: 'checkbox' },
-    { name: 'controla_vencimientos', label: 'Controla vencimientos', type: 'checkbox' },
-    { name: 'controla_series', label: 'Controla números de serie', type: 'checkbox' },
+    { name: 'controla_existencias', label: 'Controla existencias por almacén', type: 'checkbox', checkLabel: 'Llevar el saldo en cada almacén', help: 'Esto controla cuánto hay en cada almacén. Puedes usarlo sin lotes ni números de serie.' },
+    { name: 'controla_lotes', label: 'Trazabilidad por lote', type: 'checkbox', checkLabel: 'Identificar grupos con un código de lote', help: 'Al activarlo se desactiva la trazabilidad por serie. Si no marcas lote ni serie, el producto queda sin trazabilidad individual.' },
+    { name: 'controla_vencimientos', label: 'Vencimiento de los lotes', type: 'checkbox', checkLabel: 'Registrar una fecha de vencimiento por lote', help: 'Solo está disponible cuando usas trazabilidad por lote.' },
+    { name: 'controla_series', label: 'Trazabilidad por número de serie', type: 'checkbox', checkLabel: 'Identificar cada unidad con su propio número', help: 'Al activarlo se desactiva la trazabilidad por lote. No se combina con lotes.' },
     { name: 'activo', label: 'Activo', type: 'checkbox', defaultValue: true },
   ], columns: [['codigo', 'Código'], ['nombre', 'Producto'], ['tipo', 'Tipo'], ['unidad_medida.descripcion', 'Unidad'], ['precio_venta', 'Precio'], ['peso_unitario_kg', 'Peso (kg)'], ['volumen_unitario_m3', 'Volumen (m³)'], ['controla_existencias', 'Controla stock'], ['controla_lotes', 'Lotes'], ['controla_vencimientos', 'Vencimientos'], ['controla_series', 'Series'], ['activo', 'Activo']], },
   { id: 'listas_precios', label: 'Listas de precios', icon: '＄', permission: 'productos.ver', endpoint: '/listas-precios', key: 'listas_precios', recordKey: 'lista_precio', createPermission: 'productos.gestionar_precios', editPermission: 'productos.gestionar_precios', deletePermission: 'productos.gestionar_precios', fields: [
@@ -4456,7 +4456,19 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
       ...(proponerNombreComercial ? { nombre_comercial: nombreComercialSugerido } : {}),
       ...(field.name === 'fecha' && previous.fecha !== value && ['ventas', 'cotizaciones'].includes(module.id) ? { tipo_cambio: '' } : {}),
       ...(field.name === 'moneda' && previous.moneda !== value ? { tipo_cambio: '' } : {}),
-      ...(module.id === 'productos' && field.name === 'tipo' ? { controla_existencias: value === 'producto' } : {}),
+      ...(module.id === 'productos' && field.name === 'tipo' ? {
+        controla_existencias: value === 'producto',
+        ...(value !== 'producto' ? { controla_lotes: false, controla_vencimientos: false, controla_series: false } : {}),
+      } : {}),
+      ...(module.id === 'productos' && field.name === 'controla_existencias' && !value
+        ? { controla_lotes: false, controla_vencimientos: false, controla_series: false }
+        : {}),
+      ...(module.id === 'productos' && field.name === 'controla_lotes'
+        ? value ? { controla_series: false } : { controla_vencimientos: false }
+        : {}),
+      ...(module.id === 'productos' && field.name === 'controla_series' && value
+        ? { controla_lotes: false, controla_vencimientos: false }
+        : {}),
     }));
   }
 
@@ -4596,6 +4608,13 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     const validation = validationFor(field.name);
     const relatedConfig = relatedCatalogConfig(field);
 
+    const deshabilitadoPorTrazabilidad = module.id === 'productos' && (
+      (['controla_lotes', 'controla_series'].includes(field.name)
+        && (values.tipo !== 'producto' || !values.controla_existencias)
+        && !values[field.name])
+      || (field.name === 'controla_vencimientos' && !values.controla_lotes && !values.controla_vencimientos)
+    );
+
     return <Field key={field.name} label={field.label} required={field.required} inputId={validation.id} error={validation.message} errorId={validation.errorId} remoteControl={field.remoteSearch}>
       {esCampoTipoCambio && documentCurrency === 'USD' && company.codigo_moneda === 'PEN' ? <TipoCambioSunatField
         id={validation.id}
@@ -4618,7 +4637,7 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
           {lookupRuc.message && <small className={`document-lookup-message ${lookupRuc.status}`} role="status" aria-live="polite">{lookupRuc.message}</small>}
         </>
         : field.type === 'textarea' ? <textarea id={validation.id} {...validation.attributes} rows={field.json ? 5 : 3} value={values[field.name]} onChange={(event) => change(field, event)} required={field.required} maxLength={field.maxLength} />
-        : field.type === 'checkbox' ? <span className="check-field"><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => change(field, event)} /><span>Sí, habilitar</span></span>
+        : field.type === 'checkbox' ? <span className="check-field"><input id={validation.id} {...validation.attributes} type="checkbox" checked={Boolean(values[field.name])} onChange={(event) => change(field, event)} disabled={busy || deshabilitadoPorTrazabilidad} /><span>{field.checkLabel ?? 'Sí, habilitar'}</span></span>
           : field.type === 'select' && field.taxOptions && !canViewTax ? <input id={validation.id} {...validation.attributes} value={values[field.name]} onChange={(event) => change(field, event)} maxLength="10" placeholder="Código de afectación" />
         : field.type === 'select' && field.remoteSearch ? <SelectorRemoto
           id={validation.id}
@@ -4679,7 +4698,7 @@ function RecordModal({ module, token, company, record, canApplyDiscounts, canVie
     },
     {
       titulo: 'Inventario y estado',
-      ayuda: 'Activa solo los controles que usarás. Lotes, vencimientos y series requieren seguimiento en operaciones de almacén.',
+      ayuda: 'El stock se controla por almacén y no exige trazabilidad individual. Puedes dejarla sin activar, elegir lotes o elegir números de serie; lote y serie no se combinan. El vencimiento se registra por lote.',
       nombres: ['controla_existencias', 'controla_lotes', 'controla_vencimientos', 'controla_series', 'activo'],
     },
   ].map((seccion) => ({ ...seccion, campos: campos.filter((campo) => seccion.nombres.includes(campo.key)) })) : [];

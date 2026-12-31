@@ -110,6 +110,39 @@ class InventarioTrazabilidadApiTest extends TestCase
         $this->assertDatabaseCount('inventario_lotes', 0);
     }
 
+    public function test_transicion_historica_no_permite_combinar_lotes_y_series(): void
+    {
+        [$almacen, , $producto, $token] = $this->prepararArticulo();
+        $this->registrarSaldo($token, $almacen->id, $producto->id, '2');
+
+        $this->solicitudConToken($token)->postJson('/api/inventario/trazabilidad/transiciones', [
+            'producto_id' => $producto->id,
+            'controla_lotes' => true,
+            'controla_vencimientos' => false,
+            'controla_series' => true,
+            'clave_idempotencia' => '9c8e5a81-02ca-4212-98b0-711f4d28a8e7',
+            'motivo' => 'Prueba de exclusividad de trazabilidad',
+            'detalles' => [[
+                'almacen_id' => $almacen->id,
+                'cantidad_contada' => '2',
+                'lotes' => [[
+                    'codigo_lote' => 'TRAZA-EXCLUYENTE',
+                    'cantidad' => '2',
+                    'fecha_ingreso' => '2026-01-01',
+                ]],
+            ]],
+        ])->assertUnprocessable();
+
+        $this->assertDatabaseCount('transiciones_trazabilidad_inventario', 0);
+        $this->assertDatabaseCount('inventario_lotes', 0);
+        $this->assertDatabaseCount('inventario_series', 0);
+        $this->assertDatabaseHas('productos', [
+            'id' => $producto->id,
+            'controla_lotes' => false,
+            'controla_series' => false,
+        ]);
+    }
+
     public function test_catalogos_y_acciones_de_trazabilidad_quedan_aislados_por_empresa(): void
     {
         [, $empresaA, $tokenA] = $this->prepararAdministrador();
