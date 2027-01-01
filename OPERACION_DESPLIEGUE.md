@@ -256,3 +256,9 @@ Para ejecutar el preflight sin iniciar nada:
 ```
 
 No correr E2E con escrituras contra la demo de aceptación; continuar usando el esquema E2E aislado. Las credenciales temporales permanecen fuera de Git y protegidas para el usuario Windows local.
+
+## Certificados CA para BCRPData en PHP Windows
+
+PHP cURL usa OpenSSL y no necesariamente el almacén de certificados de Windows. Si BCRPData falla con un error de certificado, configurar `curl.cainfo` y `openssl.cafile` en el `php.ini` de PHP 8.3 con un bundle CA aprobado por el entorno y reiniciar Laravel, el scheduler y los workers. En esta estación el bundle local se deriva del almacén de raíces confiables de Windows; permanece fuera del repositorio. No desactivar la verificación TLS ni usar `verify=false`.
+
+La sincronización diaria se ejecuta con `schedule:work` a las 06:15, hora de Lima. En una fecha que BCRPData no publica, la pantalla debe identificarla como sin publicación y mostrar aparte la fecha real de la publicación anterior cuando exista. Para usar la demo local, iniciar explícitamente con `.\iniciar-camdix.ps1 -BaseDatos 'camdix_erp_demo_20261216_d4388109'`; el inicio predeterminado sigue apuntando a `camdix_erp` y no se migró en esta etapa.

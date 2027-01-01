@@ -23,24 +23,30 @@ class NotaDebitoVentaServiceTest extends TestCase
 
     public function test_emision_agrega_un_vencimiento_a_la_cuenta_existente_sin_crear_otra_deuda_base(): void
     {
-        [$empresa, $usuario] = $this->prepararEmpresa();
-        [$documento, $cuenta] = $this->prepararDocumentoYCuenta($empresa, $usuario);
+        $this->travelTo('2026-12-31 12:00:00');
 
-        $nota = app(NotaDebitoVentaService::class)->emitir($empresa, $usuario, $this->datos($documento->id, '25.00', 'NDV-TEST-001'));
-        $cuentaActualizada = CuentaPorCobrar::query()->findOrFail($cuenta->id)->load('cuotas.notaDebitoVenta.reversion');
-        app(LiquidacionFinancieraService::class)->anexarSaldoCuenta($cuentaActualizada);
+        try {
+            [$empresa, $usuario] = $this->prepararEmpresa();
+            [$documento, $cuenta] = $this->prepararDocumentoYCuenta($empresa, $usuario);
 
-        $this->assertSame('comercial_no_fiscal', $nota->naturaleza);
-        $this->assertSame('25.00', $nota->importe_total);
-        $this->assertSame('25.00', $nota->cuota->importe);
-        $this->assertSame('125.00', $cuentaActualizada->saldo_pendiente);
-        $this->assertSame('25.00', $cuentaActualizada->importe_debitos);
-        $this->assertSame('125.00', $cuentaActualizada->importe_total_ajustado);
-        $antiguedad = app(AntiguedadSaldosService::class)->generar($empresa, 'cobrar', '2026-12-31');
-        $this->assertSame(2, $antiguedad['paginacion']['total']);
-        $this->assertSame('125.00', $antiguedad['totales_por_moneda']['PEN']['total']);
-        $this->assertDatabaseCount('cuentas_por_cobrar', 1);
-        $this->assertDatabaseCount('cuentas_por_cobrar_cuotas', 2);
+            $nota = app(NotaDebitoVentaService::class)->emitir($empresa, $usuario, $this->datos($documento->id, '25.00', 'NDV-TEST-001'));
+            $cuentaActualizada = CuentaPorCobrar::query()->findOrFail($cuenta->id)->load('cuotas.notaDebitoVenta.reversion');
+            app(LiquidacionFinancieraService::class)->anexarSaldoCuenta($cuentaActualizada);
+
+            $this->assertSame('comercial_no_fiscal', $nota->naturaleza);
+            $this->assertSame('25.00', $nota->importe_total);
+            $this->assertSame('25.00', $nota->cuota->importe);
+            $this->assertSame('125.00', $cuentaActualizada->saldo_pendiente);
+            $this->assertSame('25.00', $cuentaActualizada->importe_debitos);
+            $this->assertSame('125.00', $cuentaActualizada->importe_total_ajustado);
+            $antiguedad = app(AntiguedadSaldosService::class)->generar($empresa, 'cobrar', '2026-12-31');
+            $this->assertSame(2, $antiguedad['paginacion']['total']);
+            $this->assertSame('125.00', $antiguedad['totales_por_moneda']['PEN']['total']);
+            $this->assertDatabaseCount('cuentas_por_cobrar', 1);
+            $this->assertDatabaseCount('cuentas_por_cobrar_cuotas', 2);
+        } finally {
+            $this->travelBack();
+        }
     }
 
     public function test_emision_es_idempotente_y_no_duplica_la_nota_ni_el_vencimiento(): void

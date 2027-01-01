@@ -93,6 +93,25 @@ class TiposCambioApiTest extends TestCase
         $this->assertDatabaseCount('tipos_cambio_oficiales', 2);
     }
 
+    public function test_asocia_compra_y_venta_por_nombre_cuando_bcrpdata_entrega_venta_primero(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        Http::fake([
+            'https://estadisticas.bcrp.gob.pe/estadisticas/series/api/PD04639PD-PD04640PD/json/*' => Http::response([
+                'config' => ['title' => 'Tipo de cambio', 'series' => [
+                    ['name' => 'Tipo de cambio - TC Sistema bancario SBS (S/ por US$) - Venta', 'dec' => '3'],
+                    ['name' => 'Tipo de cambio - TC Sistema bancario SBS (S/ por US$) - Compra', 'dec' => '3'],
+                ]],
+                'periods' => [['name' => '26.Dic.26', 'values' => ['3.425', '3.415']]],
+            ]),
+        ]);
+
+        $this->solicitudConToken($token)->getJson('/api/tipos-cambio?fecha=2026-12-26')
+            ->assertOk()
+            ->assertJsonPath('consulta.tasa_compra', '3.4150000000')
+            ->assertJsonPath('consulta.tasa_venta', '3.4250000000');
+    }
+
     public function test_falla_de_conexion_no_reutiliza_una_tasa_anterior_como_si_estuviera_vigente(): void
     {
         [, , $token] = $this->prepararAdministrador();

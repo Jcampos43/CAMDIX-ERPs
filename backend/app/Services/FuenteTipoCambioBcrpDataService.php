@@ -47,13 +47,27 @@ class FuenteTipoCambioBcrpDataService
             throw new FuenteTipoCambioNoDisponibleException('La respuesta de BCRPData no tiene la estructura de series esperada.');
         }
 
-        $nombresSeries = array_map(static fn (mixed $serie): string => is_array($serie) ? (string) ($serie['name'] ?? '') : '', $series);
-        if (! str_contains($nombresSeries[0], 'Sistema bancario SBS')
-            || ! str_contains($nombresSeries[0], 'Compra')
-            || ! str_contains($nombresSeries[1], 'Sistema bancario SBS')
-            || ! str_contains($nombresSeries[1], 'Venta')) {
+        $indicesCompra = [];
+        $indicesVenta = [];
+        foreach ($series as $indice => $serie) {
+            $nombre = is_array($serie) ? (string) ($serie['name'] ?? '') : '';
+            if (! str_contains($nombre, 'Sistema bancario SBS')) {
+                continue;
+            }
+            if (str_contains($nombre, 'Compra')) {
+                $indicesCompra[] = $indice;
+            }
+            if (str_contains($nombre, 'Venta')) {
+                $indicesVenta[] = $indice;
+            }
+        }
+
+        if (count($indicesCompra) !== 1 || count($indicesVenta) !== 1 || $indicesCompra[0] === $indicesVenta[0]) {
             throw new FuenteTipoCambioNoDisponibleException('BCRPData devolvió series que no corresponden a compra y venta SBS.');
         }
+
+        $indiceCompra = $indicesCompra[0];
+        $indiceVenta = $indicesVenta[0];
 
         $tasas = [];
         foreach ($periodos as $periodo) {
@@ -62,8 +76,8 @@ class FuenteTipoCambioBcrpDataService
             }
 
             $fecha = $this->fechaPeriodo((string) ($periodo['name'] ?? ''));
-            $compra = $this->decimalPublicado($periodo['values'][0]);
-            $venta = $this->decimalPublicado($periodo['values'][1]);
+            $compra = $this->decimalPublicado($periodo['values'][$indiceCompra]);
+            $venta = $this->decimalPublicado($periodo['values'][$indiceVenta]);
             if ($fecha === null) {
                 throw new FuenteTipoCambioNoDisponibleException('BCRPData devolvió una fecha con formato no reconocido.');
             }
