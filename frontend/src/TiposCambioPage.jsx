@@ -23,7 +23,7 @@ export default function TiposCambioPage({ token, canManage = false, onNotice }) 
   const [historial, setHistorial] = useState([]);
   const [cargando, setCargando] = useState(false);
   const [actualizando, setActualizando] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [intento, setIntento] = useState(0);
   const fechaHasta = useMemo(() => fecha || fechaLocal(), [fecha]);
   const fechaDesde = useMemo(() => `${fechaHasta.slice(0, 7)}-01`, [fechaHasta]);
@@ -40,7 +40,11 @@ export default function TiposCambioPage({ token, canManage = false, onNotice }) 
       setHistorial(respuesta.historial?.data ?? []);
     } catch (requestError) {
       if (!signal?.aborted) {
-        setError(requestError.message || 'No se pudo consultar el historial oficial.');
+        setError({
+          code: requestError.payload?.code ?? null,
+          message: requestError.payload?.message || requestError.message || 'No se pudo consultar el historial oficial.',
+          status: requestError.status ?? null,
+        });
         setConsulta(null);
       }
     } finally {
@@ -72,7 +76,11 @@ export default function TiposCambioPage({ token, canManage = false, onNotice }) 
       onNotice?.({ type: 'success', text: `${respuesta.message} Publicaciones: ${respuesta.actualizacion?.filas_publicadas ?? 0}.` });
       setIntento((valor) => valor + 1);
     } catch (requestError) {
-      setError(requestError.message || 'No se pudo actualizar desde BCRPData.');
+      setError({
+        code: requestError.payload?.code ?? null,
+        message: requestError.payload?.message || requestError.message || 'No se pudo actualizar desde BCRPData.',
+        status: requestError.status ?? null,
+      });
     } finally {
       setActualizando(false);
     }
@@ -94,7 +102,7 @@ export default function TiposCambioPage({ token, canManage = false, onNotice }) 
       </form>}
     </div>
 
-    {error && <div className="tipo-cambio-error" role="alert"><strong>No se pudo verificar la fuente.</strong><span>{error}</span><button type="button" className="secondary-button" onClick={() => setIntento((valor) => valor + 1)}>Reintentar consulta</button></div>}
+    {error && <div className="tipo-cambio-error" role="alert"><strong>{error.code === 'tipo_cambio_esquema_no_disponible' ? 'Historial no instalado en este entorno.' : error.code === 'fuente_tipo_cambio_no_disponible' || error.code === 'tipo_cambio_sunat_no_disponible' ? 'No se pudo verificar la fuente oficial.' : error.status === 0 ? 'No se pudo conectar con la API.' : 'No se pudo cargar el historial.'}</strong><span>{error.message}</span><button type="button" className="secondary-button" onClick={() => setIntento((valor) => valor + 1)}>Reintentar consulta</button></div>}
 
     {!error && consulta && <section className={`tipo-cambio-result ${consulta.estado === 'publicada' ? 'is-published' : 'is-unpublished'}`} aria-live="polite">
       <div><span className="eyebrow">{consulta.estado === 'publicada' ? 'PUBLICACIÓN OFICIAL' : 'SIN PUBLICACIÓN EN LA FECHA'}</span><h2>{fecha}</h2></div>

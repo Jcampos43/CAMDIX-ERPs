@@ -10,8 +10,10 @@ use App\Services\FuenteTipoCambioBcrpDataService;
 use App\Services\TipoCambioService;
 use App\Services\TipoCambioSunatService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 
 class TipoCambioController extends Controller
@@ -42,6 +44,10 @@ class TipoCambioController extends Controller
             'moneda_destino' => ['sometimes', 'string', Rule::in(['PEN'])],
         ]);
 
+        if (! $this->historialDisponible()) {
+            return $this->respuestaHistorialNoDisponible();
+        }
+
         $monedaOrigen = $datos['moneda_origen'] ?? 'USD';
         $monedaDestino = $datos['moneda_destino'] ?? 'PEN';
         $fecha = $datos['fecha'] ?? null;
@@ -61,21 +67,25 @@ class TipoCambioController extends Controller
             ], 422);
         }
 
-        $consulta = null;
-        if ($fecha !== null) {
-            try {
+        try {
+            $consulta = null;
+            if ($fecha !== null) {
                 $consulta = $this->tipoCambioService->consultar($fecha, $monedaOrigen, $monedaDestino);
-            } catch (FuenteTipoCambioNoDisponibleException) {
-                return response()->json([
-                    'message' => 'No se pudo conectar con la fuente oficial BCRPData. No se aplicó una tasa anterior como si estuviera vigente.',
-                    'code' => 'fuente_tipo_cambio_no_disponible',
-                ], 503);
             }
+
+            $historial = $this->tipoCambioService->historial($desde, $hasta, $monedaOrigen, $monedaDestino);
+        } catch (FuenteTipoCambioNoDisponibleException) {
+            return response()->json([
+                'message' => 'No se pudo conectar con la fuente oficial BCRPData. No se aplicó una tasa anterior como si estuviera vigente.',
+                'code' => 'fuente_tipo_cambio_no_disponible',
+            ], 503);
+        } catch (QueryException) {
+            return $this->respuestaHistorialNoDisponible();
         }
 
         return response()->json([
             'consulta' => $consulta,
-            'historial' => $this->tipoCambioService->historial($desde, $hasta, $monedaOrigen, $monedaDestino),
+            'historial' => $historial,
             'fuente' => [
                 'nombre' => TipoCambioService::FUENTE,
                 'descripcion' => 'BCRPData, series oficiales del sistema bancario SBS.',
@@ -98,6 +108,10 @@ class TipoCambioController extends Controller
             'tasa_venta' => ['prohibited'],
         ]);
 
+        if (! $this->historialDisponible()) {
+            return $this->respuestaHistorialNoDisponible();
+        }
+
         if ((int) $datos['anio'] === (int) now($empresa->zona_horaria)->year
             && (int) $datos['mes'] > (int) now($empresa->zona_horaria)->month) {
             return response()->json([
@@ -118,6 +132,8 @@ class TipoCambioController extends Controller
                 'message' => 'El periodo solicitado no es válido o todavía no ha ocurrido.',
                 'code' => 'tipo_cambio_periodo_invalido',
             ], 422);
+        } catch (QueryException) {
+            return $this->respuestaHistorialNoDisponible();
         }
 
         return response()->json([
@@ -138,6 +154,10 @@ class TipoCambioController extends Controller
             'moneda' => ['required', 'string', Rule::in(['USD'])],
         ]);
 
+        if (! $this->historialDisponible()) {
+            return $this->respuestaHistorialNoDisponible();
+        }
+
         try {
             return response()->json([
                 'tipo_cambio' => $this->tiposCambio->consultar(
@@ -151,6 +171,25 @@ class TipoCambioController extends Controller
                 'message' => 'No se pudo verificar la tasa oficial publicada por SUNAT/BCRPData. Reintenta la consulta; no se usó una tasa manual ni una publicación anterior no verificada.',
                 'code' => 'tipo_cambio_sunat_no_disponible',
             ], 503);
+        } catch (QueryException) {
+            return $this->respuestaHistorialNoDisponible();
         }
+    }
+
+    private function historialDisponible(): bool
+    {
+        try {
+            return Schema::hasTable('tipos_cambio_oficiales');
+        } catch (QueryException) {
+            return false;
+        }
+    }
+
+    private function respuestaHistorialNoDisponible(): JsonResponse
+    {
+        return response()->json([
+            'message' => 'El historial de tipos de cambio no está instalado en esta base de datos. Solicita al administrador completar la instalación del sistema; no se usará una tasa manual ni una publicación anterior como si fuera oficial.',
+            'code' => 'tipo_cambio_esquema_no_disponible',
+        ], 503);
     }
 }

@@ -10,6 +10,7 @@ use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -205,6 +206,28 @@ class TiposCambioApiTest extends TestCase
         $this->solicitudConToken($tokenCompras)->getJson('/api/tipos-cambio?fecha=2026-12-26')
             ->assertOk()
             ->assertJsonPath('consulta.tasa_venta', '3.4250000000');
+    }
+
+    public function test_endpoints_informan_si_falta_el_esquema_sin_exponer_sql_ni_detalles_de_la_base(): void
+    {
+        [, , $token] = $this->prepararAdministrador();
+        Schema::dropIfExists('tipos_cambio_oficiales');
+
+        $this->solicitudConToken($token)->getJson('/api/tipos-cambio?fecha=2026-12-26')
+            ->assertStatus(503)
+            ->assertJsonPath('code', 'tipo_cambio_esquema_no_disponible')
+            ->assertJsonMissingPath('exception')
+            ->assertJsonMissingPath('sql');
+
+        $this->solicitudConToken($token)->postJson('/api/tipos-cambio/actualizar', [
+            'anio' => 2026,
+            'mes' => 12,
+        ])->assertStatus(503)->assertJsonPath('code', 'tipo_cambio_esquema_no_disponible');
+
+        $respuesta = $this->solicitudConToken($token)->getJson('/api/tipos-cambio?fecha=2026-12-26');
+        $this->assertStringNotContainsString('SQLSTATE', $respuesta->getContent());
+        $this->assertStringNotContainsString('select * from', strtolower($respuesta->getContent()));
+        $this->assertStringNotContainsString('camdix_erp_demo', strtolower($respuesta->getContent()));
     }
 
     /** @param list<array{name: string, values: list<string>}> $periodos

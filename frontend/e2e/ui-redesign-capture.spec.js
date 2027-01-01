@@ -204,6 +204,45 @@ test('el formulario de producto distingue stock por almacén de la trazabilidad 
   await expect(vencimientos).toBeDisabled();
 });
 
+test('product table starts compact and restores its recommended columns', async ({ page }) => {
+  await prepararDemoFicticia(page);
+  await page.goto('/#/maestros/productos-y-servicios');
+  const table = page.locator('.table-card table');
+  await expect(table.getByRole('cell', { name: 'Mango deshidratado' })).toBeVisible();
+
+  const headerText = async () => (await table.locator('thead').innerText()).toLocaleLowerCase('es-PE');
+  await expect.poll(headerText).toContain('código');
+  await expect.poll(headerText).toContain('controla stock');
+  await expect.poll(headerText).toContain('acciones');
+  expect(await headerText()).not.toContain('peso (kg)');
+  expect(await headerText()).not.toContain('volumen (m³)');
+
+  await page.getByText('Columnas', { exact: true }).click();
+  await page.getByRole('group', { name: 'Columnas visibles' }).getByLabel('Peso (kg)').check();
+  await expect.poll(headerText).toContain('peso (kg)');
+  await page.getByRole('button', { name: 'Restaurar columnas recomendadas' }).click();
+  await expect.poll(headerText).not.toContain('peso (kg)');
+});
+
+test('missing exchange-rate schema is explained without showing database diagnostics', async ({ page }) => {
+  await prepararDemoFicticia(page);
+  await page.route('**/api/tipos-cambio?*', (route) => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      code: 'tipo_cambio_esquema_no_disponible',
+      message: 'El historial no está instalado en esta base de datos. Solicita al administrador completar la instalación del sistema.',
+    }),
+  }));
+
+  await page.goto('/#/maestros/tipos-de-cambio');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Historial no instalado en este entorno.');
+  await expect(alert).toContainText('Solicita al administrador completar la instalación');
+  await expect(alert).not.toContainText('SQLSTATE');
+  await expect(alert).not.toContainText('camdix_erp_demo');
+});
+
 test('dashboard groups summaries and avoids long panels on desktop', async ({ page }) => {
   test.setTimeout(90_000);
   const root = process.env.CAMDIX_UI_CAPTURE_DIR || 'test-results/ui-captures/antes';
