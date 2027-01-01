@@ -11,7 +11,7 @@ Este documento describe controles previos a desplegar CAMDIX ERP en un entorno a
 - `backend/config/cors.php` aplica CORS solo a `api/*`. Por defecto `CORS_ALLOWED_ORIGINS` esta vacio, por lo que no se habilita acceso desde otro origen; los comodines y el envio de credenciales/cookies estan deshabilitados.
 - La navegación empresarial del cliente agrupa las pantallas funcionales por rutas hash y filtra opciones con permisos efectivos y módulos del plan. Contabilidad y ejecución/costeo de fabricación no implementados permanecen ocultos; fórmulas y órdenes planificadas se consultan en Almacenes. El portal global conserva el prefijo exacto `/plataforma`. La verificación automatizada de navegación no reemplaza la aceptación manual con teclado y lector de pantalla.
 - `composer run setup` es una preparacion local que instala dependencias de desarrollo de backend y frontend con sus lockfiles y compila ambos proyectos; no crea `.env`, no rota `APP_KEY` ni ejecuta migraciones. No usarlo como instalador de produccion.
-- Para desarrollo en Windows, `iniciar-camdix.ps1` comprueba PHP 8.3.37, Node/npm, XAMPP MariaDB 10.4.32, el esquema esperado y los requisitos de inicio. No lee credenciales para mostrarlas, no ejecuta migraciones y no modifica `.env`. `scripts/iniciar-desarrollo.ps1` lanza Laravel, queue, Vite de Laravel en 5174 y React en 5173; `Ctrl+C` detiene el conjunto. Pail se omite porque la extensión `pcntl` no está disponible en PHP de Windows.
+- Para desarrollo en Windows, `iniciar-camdix.ps1` comprueba PHP 8.3.37, Node/npm, XAMPP MariaDB 10.4.32, el esquema esperado y los requisitos de inicio. No lee credenciales para mostrarlas, no ejecuta migraciones y no modifica `.env`. `scripts/iniciar-desarrollo.ps1` lanza Laravel, queue, scheduler, Vite de Laravel en 5174 y React en 5173; el scheduler sincroniza los tipos de cambio diariamente a las 06:15 hora de Lima cuando BCRPData está disponible. `Ctrl+C` detiene el conjunto. Pail se omite porque la extensión `pcntl` no está disponible en PHP de Windows.
 
 ## Inicio local en Windows
 
@@ -25,7 +25,7 @@ Set-Location 'D:\CAMDIX-ERP\CAMDIX-ERP'
 
 El script exige que la conexión efectiva corresponda a MariaDB 10.4.32 bajo XAMPP y a `camdix_erp`; no ejecuta migraciones. Para un esquema demo local ya existente y aprobado, permite `-BaseDatos 'camdix_erp_demo_nombre'`. React queda en `http://127.0.0.1:5173`, Laravel/API en `http://127.0.0.1:8000` (`/up` es el health check). Presiona `Ctrl+C` en la misma ventana para detener todos los servicios del conjunto.
 
-Como alternativa manual, en terminales separadas inicia `php artisan serve --host=127.0.0.1 --port=8000` usando `D:\tools\php83\php.exe` y `npm run dev -- --host=127.0.0.1 --port=5173 --strictPort` desde `frontend/`. Configura `DB_DATABASE` en el proceso PHP, no en un archivo compartido, cuando uses un esquema demo aislado.
+Como alternativa manual, en terminales separadas inicia `php artisan serve --host=127.0.0.1 --port=8000` y `php artisan schedule:work` usando `D:\tools\php83\php.exe`, además de `npm run dev -- --host=127.0.0.1 --port=5173 --strictPort` desde `frontend/`. Configura `DB_DATABASE` en los procesos PHP, no en un archivo compartido, cuando uses un esquema demo aislado. La sincronización diaria requiere que `schedule:work` permanezca activo y que BCRPData responda.
 
 ## Lista previa a cualquier release
 

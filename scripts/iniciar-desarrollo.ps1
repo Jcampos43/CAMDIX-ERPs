@@ -41,7 +41,7 @@ foreach ($commandName in @('node', 'npm')) {
 }
 
 if ($CheckOnly) {
-    Write-Host "Preflight dev correcto: PHP $phpVersion; API, Laravel Vite, React Vite y concurrently disponibles."
+    Write-Host "Preflight dev correcto: PHP $phpVersion; API, scheduler de Laravel, Laravel Vite, React Vite y concurrently disponibles."
     exit 0
 }
 
@@ -49,12 +49,13 @@ $originalPath = $env:Path
 $env:Path = "$phpDirectory$([System.IO.Path]::PathSeparator)$originalPath"
 $concurrentlyArguments = @(
     '-c',
-    '#93c5fd,#c4b5fd,#fb7185,#fdba74,#a3e635',
+    '#93c5fd,#c4b5fd,#a3e635,#fb7185,#fdba74',
     'php artisan serve',
     'php artisan queue:listen --tries=1 --timeout=0',
+    'php artisan schedule:work',
     'npm run dev -- --host=127.0.0.1 --port=5174 --strictPort',
     'npm --prefix ../frontend run dev -- --host=127.0.0.1 --port=5173 --strictPort',
-    '--names=server,queue,laravel-vite,react-vite',
+    '--names=server,queue,scheduler,laravel-vite,react-vite',
     '--kill-others'
 )
 $concurrentlyExitCode = 0

@@ -395,6 +395,7 @@ function App() {
   const initialRoute = obtenerRutaERP(window.location.hash);
   const [page, setPageState] = useState(() => initialRoute.page);
   const [routePath, setRoutePath] = useState(() => initialRoute.route);
+  const notificationRoute = useRef(initialRoute.route);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('camdix_sidebar_collapsed') === 'true');
   const [openNavigationGroup, setOpenNavigationGroup] = useState(() => initialRoute.group);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
@@ -412,6 +413,8 @@ function App() {
   const correoRestablecimiento = parametrosUrl.get('email') ?? '';
   const setPage = useCallback((nextPage) => {
     const item = obtenerRutaPorPagina(nextPage);
+    notificationRoute.current = item.route;
+    setNotice(null);
     setPageState(item.page);
     setRoutePath(item.route);
     setOpenNavigationGroup(item.group);
@@ -422,6 +425,8 @@ function App() {
   useEffect(() => {
     const syncRoute = () => {
       const item = obtenerRutaERP(window.location.hash);
+      notificationRoute.current = item.route;
+      setNotice(null);
       setPageState(item.page);
       setRoutePath(item.route);
       setOpenNavigationGroup(item.group);
@@ -456,11 +461,13 @@ function App() {
     };
   }, [mobileNavigationOpen]);
   const notificationScopeAtRender = notificationScope.current;
+  const notificationRouteAtRender = routePath;
   const notifyInCurrentContext = useCallback((nextNotice) => {
     if (notificationScope.current !== notificationScopeAtRender) return;
+    if (notificationRoute.current !== notificationRouteAtRender) return;
     if (!token || sessionStorage.getItem('camdix_token') !== token) return;
     setNotice(nextNotice);
-  }, [notificationScopeAtRender, token]);
+  }, [notificationRouteAtRender, notificationScopeAtRender, token]);
 
   const clearSession = useCallback(() => {
     sessionGeneration.current += 1;

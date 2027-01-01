@@ -243,6 +243,29 @@ test('missing exchange-rate schema is explained without showing database diagnos
   await expect(alert).not.toContainText('camdix_erp_demo');
 });
 
+test('success notice from one management screen clears after navigation', async ({ page }) => {
+  await prepararDemoFicticia(page);
+  await page.route('**/api/permisos/efectivos', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ empresa_id: company.id, permisos: [...permisosAplicacion(), 'configuracion.gestionar'] }),
+  }));
+  await page.route('**/api/tipos-cambio/actualizar', (route) => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ message: 'Historial de prueba sincronizado.', actualizacion: { filas_publicadas: 1 } }),
+  }));
+
+  await page.reload();
+  await page.goto('/#/maestros/tipos-de-cambio');
+  await page.getByRole('button', { name: 'Actualizar publicación' }).click();
+  const successNotice = page.getByRole('status').filter({ hasText: 'Historial de prueba sincronizado.' });
+  await expect(successNotice).toBeVisible();
+
+  await page.goto('/#/maestros/productos-y-servicios');
+  await expect(successNotice).toHaveCount(0);
+});
+
 test('dashboard groups summaries and avoids long panels on desktop', async ({ page }) => {
   test.setTimeout(90_000);
   const root = process.env.CAMDIX_UI_CAPTURE_DIR || 'test-results/ui-captures/antes';
